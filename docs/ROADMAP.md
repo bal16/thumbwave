@@ -22,9 +22,9 @@ Goal: prove the core mechanics work and select libraries before building the MVP
   Create a virtual gamepad via `uinput` with FF (`UI_BEGIN/END_FF_UPLOAD`, `UI_BEGIN/END_FF_ERASE`, `EV_FF` effect map) using a candidate library or a thin `unix` `ioctl` wrapper. Test standard VID/PID identity (e.g., Xbox 360 `0x045e:0x028e` vs custom).
   *Done when:* `evtest` sees the device and `fftest` triggers logged upload/play/stop/erase events with strong and weak magnitudes. *(Verified via `spikes/t01-uinput-ff` pure-Go stdlib thin `ioctl` wrapper, `CGO_ENABLED=0`, non-root, and `-selftest` exercising `EVIOCSFF`/`EV_FF`/`FF_GAIN`/`EVIOCRMFF`; `fftest` binary not installed on host.)*
 
-- [ ] **T0.2 Rumble from a real game.**
+- [x] **T0.2 Rumble from a real game.**
   Run a real game or emulator that triggers rumble against the T0.1 virtual gamepad.
-  *Done when:* logs show rumble effects played by the game; record the game, version, and how it detected the controller (Steam, Proton, SDL).
+  *Done when:* logs show rumble effects played by the game; record the game, version, and how it detected the controller (Steam, Proton, SDL). *(Verified with **Eden `0.2.1-3`** [Nintendo Switch emulator, yuzu fork] via **SDL2** against `"Microsoft X-Box 360 pad"` `0x045e:0x028e`: captured `FF_UPLOAD` `strong=0xf332 weak=0xd41c len=65535ms` + `FF_PLAY id=0 count=1` on button down, and stop via `FF_UPLOAD` `strong=0x0000 weak=0x0000` + `FF_PLAY id=0 count=1` on button up.)*
 
 - [ ] **T0.3 Minimal Android app & Compose multitouch check.**
   Small Kotlin app: test single-surface Compose `Canvas` + `pointerInput` multitouch responsiveness, send button state over UDP to host, and vibrate on host packet.
@@ -126,6 +126,7 @@ Goal: prove the core mechanics work and select libraries before building the MVP
 | Dec 2026 | MVP manual pairing uses copy-paste pairing URI | Preserves full `Noise_IK` security with no extra PAKE/SAS protocol; mDNS + 6-digit SAS deferred to Phase 4 | Accepted |
 | Dec 2026 | UDP `udp_master_secret`: 32-byte host CSPRNG sent inside Noise-encrypted `SlotAssigned`, then `HKDF-SHA256(ikm=udp_master_secret, salt=handshake_hash, info=label)` | `flynn/noise@v1.1.0` does not export `ck`/ASK (`ChannelBinding()` returns only public `handshake_hash`). Fixed vectors verified in `spikes/t06-noise-aead` (msg1 96B, msg2 48B, all AEAD/replay negative checks pass). | Go verified; Kotlin interop pending |
 | Dec 2026 | `T0.4` host UDP-to-`uinput` overhead baseline | Loopback harness (`spikes/t04-latency`, 250 Hz, `CGO_ENABLED=0`) measured `host_uinput_delta` p50 ~3 µs, p95 ~6–7 µs, 0% loss — host path overhead is negligible. | Loopback verified; Wi-Fi/USB pending |
+| Dec 2026 | Real-emulator rumble verified on Eden `0.2.1-3` (SDL2) with Xbox 360 VID/PID (`0x045e:0x028e`) | Eden detected `"Microsoft X-Box 360 pad"` cleanly via SDL2 and emitted `FF_UPLOAD` (`0xf332`/`0xd41c`, `65535ms`) + `FF_PLAY`. Importantly, SDL2 stops rumble by re-uploading `id=0` with `strong=0, weak=0` + `FF_PLAY` instead of sending `EV_FF` stop — `T1.5` must map `FF_PLAY` with zero magnitudes to `RumbleOp = Stop`. | Verified on Eden `0.2.1-3` |
 | Dec 2026 | `uinput` FF uses a thin pure-Go `ioctl` wrapper (`CGO_ENABLED=0`, zero external deps) | Proven in `spikes/t01-uinput-ff`; avoids unmaintained third-party Go uinput forks and gives full control over `UI_BEGIN/END_FF_UPLOAD`, `ERASE`, `FF_GAIN`, and Go netpoller (`O_NONBLOCK`) shutdown. Kernel `ff-core` emits an extra `EV_FF` stop right before `UI_FF_ERASE`, so `Stop` must be idempotent. | Verified (`-selftest`, non-root) |
 | | | | |
 

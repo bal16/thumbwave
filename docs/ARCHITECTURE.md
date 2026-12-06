@@ -181,7 +181,7 @@ Rules and kernel notes:
 - **Generic `uinput` FF kernel handshake:** Configure `ff_effects_max` (e.g., 16) at device creation and open `/dev/uinput` with `O_NONBLOCK` (using Go's netpoller/`epoll` so `Close()` cleanly unblocks reads). Continuously handle:
   - `EV_UINPUT` / `UI_FF_UPLOAD`: execute `UI_BEGIN_FF_UPLOAD`, store `ff_effect` parameters in an in-memory map keyed by `effect.id`, set `retval = 0`, execute `UI_END_FF_UPLOAD`.
   - `EV_UINPUT` / `UI_FF_ERASE`: execute `UI_BEGIN_FF_ERASE`, remove `effect.id` from the map, set `retval = 0`, execute `UI_END_FF_ERASE`.
-  - `EV_FF`: resolve `effect_id` against the effect map (applying `FF_GAIN` scaling if received) and emit `Play` (`value > 0`) or `Stop` (`value == 0`) on `Feedback()`. Note: Linux `ff-core` automatically emits an extra `EV_FF` stop (`value == 0`) immediately before `UI_FF_ERASE` even if the effect is already idle, so `Stop` handling must be idempotent.
+  - `EV_FF`: resolve `effect_id` against the effect map (applying `FF_GAIN` scaling if received) and emit `Play` (`value > 0`) or `Stop` (`value == 0`) on `Feedback()`. Note: Linux `ff-core` automatically emits an extra `EV_FF` stop (`value == 0`) immediately before `UI_FF_ERASE` even if the effect is already idle (so `Stop` must be idempotent), and SDL2/Eden stops rumble by re-uploading `id=0` with `strong=0, weak=0` + `FF_PLAY` (so `FF_PLAY` with zero magnitudes must emit `Stop`).
 - **Virtual device identity (VID/PID):** Verify a standard gamepad VID/PID and axis/button layout (e.g., Xbox 360-compatible `0x045e:0x028e` vs custom) in Phase 0 so SDL2/SDL3, Proton, and Steam Input map controls reliably.
 
 ## 7. Host Concurrency & Daemon Lifecycle (Go)
