@@ -35,6 +35,8 @@ Core principles:
 | ADR-005 | **Local** UI haptics, **host-driven** game haptics | Accepted | Buttons remain responsive regardless of network latency or jitter | Host-echoed button haptics |
 | ADR-006 | Daemon runs as a **user service**, not root | Proposed | Access to `/dev/uinput` and `/dev/uhid` is granted cleanly via udev rules (`uaccess` or `input` group) | Running as root (discouraged) |
 | ADR-007 | DualSense backend path decided in Phase 3: custom Go + `/dev/uhid` vs **companion process** using `inputtino` | Open | No mature Go equivalent to `inputtino` exists | cgo bindings to C++ |
+| ADR-008 | Control channel (TCP) uses **UTF-8 JSON** inside Noise frames | Accepted | Low-frequency control messages (~12 types); avoids `protoc` + Gradle codegen overhead; easy to debug; high-rate data stays custom binary over UDP | Protobuf, CBOR |
+| ADR-009 | Local host API uses **HTTP/JSON over Unix domain socket** | Accepted | Built into Go `net/http` (zero extra deps), testable via `curl --unix-socket`, reusable for future local web UI (`T4.4`) | JSON-RPC, NDJSON |
 
 ## 3. Candidate Libraries
 
@@ -63,6 +65,7 @@ All candidates require **[VERIFY]** (maintenance status, license, feature covera
 | Discovery | `NsdManager` (mDNS; use `registerServiceInfoCallback` on API 34+, serialized `resolveService` on API <34) |
 | QR scanning | Google Code Scanner (ML Kit); fallback: manual pairing for devices without Google Play Services |
 | Noise Protocol | `java-noise` **[VERIFY Phase 0]** |
+| Control JSON | `kotlinx.serialization` (JSON) |
 | UDP AEAD & HKDF | `javax.crypto.Cipher` (`ChaCha20-Poly1305`, API 28+) or Tink / Lazysodium **[VERIFY Phase 0]** |
 | Keep screen awake & Wi-Fi | `FLAG_KEEP_SCREEN_ON` (controller screen only), `WifiManager.WifiLock` (`WIFI_MODE_FULL_LOW_LATENCY`, API 29+) |
 
@@ -186,7 +189,7 @@ Rules and kernel notes:
 ### Shared Daemon Goroutines
 - `udpDemuxer`: single goroutine reading the shared UDP port (`47801`), looking up active sessions by `session_id`, and dispatching datagrams to the session's `dataHandler`.
 - `tcpListener`: accepts Noise control connections and enforces unpaired idle timeouts.
-- `localAPI`: serves CLI/TUI/GUI requests over the Unix socket (`$XDG_RUNTIME_DIR/thumbwave/thumbwaved.sock`, mode `0600`; fallback `/tmp/thumbwave-$UID/` if unset; cleans up stale sockets on startup via dial-check).
+- `localAPI`: serves CLI/TUI/GUI requests via **HTTP/JSON** over the Unix socket (`$XDG_RUNTIME_DIR/thumbwave/thumbwaved.sock`, mode `0600`; fallback `/tmp/thumbwave-$UID/` if unset; cleans up stale sockets on startup via dial-check). MVP endpoints: `POST /v1/pair`, `GET /v1/status`, `GET /v1/devices`, `DELETE /v1/devices/{id}`.
 
 ### Per-Session Goroutines
 - `controlReader`: reads and dispatches TCP control messages.
@@ -248,8 +251,6 @@ Active / Reconnecting -> Disconnected (timeout or Disconnect)
 ## 12. Open Technical Questions (Resolved at `T0.8` or Phase 3)
 
 1. Go `uinput` FF library vs thin custom `golang.org/x/sys/unix` `ioctl` wrapper (Phase 0).
-2. `java-noise` compatibility across target Android versions (Phase 0).
-3. Control channel encoding (`Protobuf` vs `JSON`/`CBOR`) and local Unix socket API format (HTTP/JSON vs JSON-RPC) (`T0.8`).
-4. UDP `udp_master_secret` source (host CSPRNG in `SlotAssigned` vs Noise ASK/chaining-key export) and manual pairing UX (`T0.8`).
-5. MVP connection medium (Wi-Fi vs USB tethering vs TCP-only `TCP_NODELAY` over `adb reverse`) (`T0.8`).
-6. DualSense backend path: custom Go + `/dev/uhid` vs `inputtino` companion process (Phase 3).
+2. `java-noise` compatibility across target Android versions and whether both Noise libraries expose chaining-key/ASK export for `udp_master_secret` (fallback: host CSPRNG in `SlotAssigned`) (`T0.6`).
+3. MVP connection medium: Wi-Fi vs USB tethering vs TCP-only `TCP_NODELAY` over `adb reverse` (`T0.8`).
+4. DualSense backend path: custom Go + `/dev/uhid` vs `inputtino` companion process (Phase 3).

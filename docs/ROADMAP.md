@@ -47,7 +47,7 @@ Goal: prove the core mechanics work and select libraries before building the MVP
   *Done when:* Generic mode behavior with and without Steam Input is documented.
 
 - [ ] **T0.8 Phase 0 gate decision.**
-  Finalize and record decisions in `ARCHITECTURE.md`, `PROTOCOL.md`, and Decision Log: Go `uinput` & mDNS libraries, Kotlin Noise library, control channel encoding (Protobuf vs JSON/CBOR), local Unix socket API contract, `udp_master_secret` source, manual pairing UX, minimum Android SDK, target metrics, and MVP connection medium. Decide go / no-go.
+  Finalize and record decisions in `ARCHITECTURE.md`, `PROTOCOL.md`, and Decision Log: Go `uinput` & mDNS libraries, Kotlin Noise library, `udp_master_secret` export vs fallback (based on `T0.6`), minimum Android SDK, target metrics, and MVP connection medium. Decide go / no-go.
   *Done when:* all Blocking Open Questions below are resolved and documented.
 
 ---
@@ -56,7 +56,7 @@ Goal: prove the core mechanics work and select libraries before building the MVP
 
 ### Foundation
 
-- [ ] **T1.1 Repository skeleton & CI.** Structure per `ARCHITECTURE.md` Section 4, Go module, Gradle project, control schema tooling (per `T0.8`), basic CI (build, race tests, lint). *Done when:* `go test -race ./...` and `./gradlew testDebugUnitTest assembleDebug lintDebug` pass.
+- [ ] **T1.1 Repository skeleton & CI.** Structure per `ARCHITECTURE.md` Section 4, Go module, Gradle project, basic CI (build, race tests, lint). *Done when:* `go test -race ./...` and `./gradlew testDebugUnitTest assembleDebug lintDebug` pass.
 - [ ] **T1.2 Protocol codec, control messages, and test vectors.** Encode/decode UDP binary messages (`INPUT_STATE`, `RUMBLE`, `PING`/`PONG`), datagram header, anti-replay 4-step pipeline, and TCP control messages in Go and Kotlin using shared test vectors in `protocol/testdata/`. *Done when:* both sides pass identical vectors.
 - [ ] **T1.3 Encryption and handshake.** Noise_IK over TCP control channel (2-byte BE length framing, unpaired idle timeout), directional UDP key derivation, UDP AEAD datagrams, and per-effect out-of-order `RUMBLE` protection. *Done when:* packets are unreadable without keys, replayed/forged/stale packets are rejected without mutating state.
 
@@ -66,7 +66,7 @@ Goal: prove the core mechanics work and select libraries before building the MVP
 - [ ] **T1.5 Generic backend.** Virtual gamepad + non-blocking `uinput` FF kernel handshake (`UI_BEGIN/END_FF_UPLOAD`, `ERASE`, effect table, `FF_GAIN`), emitting effects via `Feedback()`. *Done when:* passes T0.1 criteria through the `Backend` interface with `-race` clean.
 - [ ] **T1.6 Session, UDP demuxer, and player slots.** Central UDP demuxer, session state machine, session superseding by client static key, `watchdog`, neutral input reset, and effect cancellation on disconnect. *Done when:* session unit tests pass against the fake backend (T1.4), and disconnect/supersede scenarios cancel effects and preserve/free slots cleanly.
 - [ ] **T1.7 Pairing and device store.** Single-use expiring CSPRNG tokens, rate-limited `PairRequest`, trusted client public key persistence, device listing and revocation (terminating active sessions of revoked keys). *Done when:* expired, reused, or revoked keys are rejected.
-- [ ] **T1.8 Local control API & daemon wiring (`cmd/thumbwaved`).** Unix socket API (`0600` in `$XDG_RUNTIME_DIR/thumbwave/`), mDNS `_thumbwave._tcp` advertisement, full daemon entrypoint wiring, and `SIGINT`/`SIGTERM` graceful shutdown. *Done when:* daemon starts cleanly, advertises via mDNS, serves local API requests, and shuts down cleanly without leaving stale sockets or virtual devices.
+- [ ] **T1.8 Local control API & daemon wiring (`cmd/thumbwaved`).** HTTP/JSON Unix socket API (`0600` in `$XDG_RUNTIME_DIR/thumbwave/`: `POST /v1/pair`, `GET /v1/status`, `GET /v1/devices`, `DELETE /v1/devices/{id}`), mDNS `_thumbwave._tcp` advertisement, full daemon entrypoint wiring, and `SIGINT`/`SIGTERM` graceful shutdown. *Done when:* daemon starts cleanly, advertises via mDNS, serves local API requests (verifiable via `curl --unix-socket`), and shuts down cleanly without leaving stale sockets or virtual devices.
 - [ ] **T1.9 `thumbwavectl` CLI (`pair`, `doctor`, `status`, `devices`/`revoke`) & udev rules.** Thin CLI over the local Unix socket API; render QR + manual pairing code; ship canonical udev rules file; `doctor` checks `/dev/uinput` permissions, active session group membership (`id -Gn`), udev rules, and kernel modules with actionable fixes. *Done when:* `pair`, `status`, `devices`/`revoke`, and `doctor` work end-to-end against `thumbwaved`.
 
 ### Android Client
@@ -121,6 +121,10 @@ Goal: prove the core mechanics work and select libraries before building the MVP
 |---|---|---|---|
 | Dec 2026 | Application name: Thumbwave | Project owner choice | Store/trademark availability not yet fully checked |
 | Dec 2026 | Go host, native Kotlin client | See ADR-001 and ADR-002 | Libraries not yet verified (Phase 0) |
+| Dec 2026 | TCP control channel uses UTF-8 JSON (ADR-008) | Low-frequency control messages; avoids `protoc` tooling overhead while UDP stays binary | Accepted |
+| Dec 2026 | Local Unix socket API uses HTTP/JSON (ADR-009) | Built into Go `net/http`, zero extra deps, `curl`-testable, reusable for web UI | Accepted |
+| Dec 2026 | MVP manual pairing uses copy-paste pairing URI | Preserves full `Noise_IK` security with no extra PAKE/SAS protocol; mDNS + 6-digit SAS deferred to Phase 4 | Accepted |
+| Dec 2026 | UDP `udp_master_secret`: try Noise standard export in `T0.6`, fallback to host CSPRNG in `SlotAssigned` | Prefer standard Noise derivation if libraries expose it cleanly; otherwise portable fallback | Pending `T0.6` |
 | | | | |
 
 ## Blocking Open Questions (Resolve at `T0.8` before Phase 1)
@@ -129,5 +133,3 @@ Goal: prove the core mechanics work and select libraries before building the MVP
 2. MVP connection medium (Wi-Fi only vs Wi-Fi + USB).
 3. Available test phones (at least 2 models).
 4. Minimum Android SDK version (API 28 vs API 30 vs API 31).
-5. Control channel encoding (`Protobuf` vs `JSON`/`CBOR`) & local Unix socket API format (HTTP/JSON vs JSON-RPC).
-6. UDP `udp_master_secret` source (host CSPRNG in `SlotAssigned` vs Noise ASK/chaining-key) & manual pairing UX.

@@ -33,7 +33,7 @@ thumbwave://pair?v=0&host=<ip:port>&pk=<host_static_pk_base64url>&tok=<one_time_
 
 - `tok` is at least 128-bit CSPRNG (base64url), short-lived *(proposed: 120 seconds)*, and single-use.
 - `host` may contain a comma-separated list of candidate LAN `ip:port` addresses (IPv6 formatted per RFC 3986 `[addr]:port`; non-LAN virtual bridges like Docker excluded). Clients dial candidates in parallel (Happy Eyeballs) or with a ≤ 1 s per-candidate timeout.
-- The app must provide manual pairing as a fallback (exact UX/security format finalized in `T0.8`).
+- The app must provide manual pairing as a fallback (MVP: copy-paste the same compact `thumbwave://pair?...` pairing string as QR, preserving full `Noise_IK` security without a separate PAKE/SAS protocol; mDNS + 6-digit SAS may be considered in Phase 4).
 
 ### 2.2 Handshake and Key Derivation
 
@@ -46,7 +46,7 @@ thumbwave://pair?v=0&host=<ip:port>&pk=<host_static_pk_base64url>&tok=<one_time_
 - **UDP session key derivation:** Two distinct 32-byte keys are derived via `HKDF-SHA256(ikm = udp_master_secret, salt = handshake_hash, info = UTF8(label))`:
   - `k_c2h` with label `"thumbwave-udp-c2h-v0"` (client → host)
   - `k_h2c` with label `"thumbwave-udp-h2c-v0"` (host → client)
-  - *(Open Decision for `T0.8`: source of `udp_master_secret` — either a 32-byte host CSPRNG secret sent inside Noise-encrypted `SlotAssigned` [library-portable] or Noise chaining-key/ASK export if supported by both libraries. Never derive solely from the public `handshake_hash`.)*
+  - **Source of `udp_master_secret`:** Prefer standard Noise key export (chaining key / Additional Symmetric Keys) if both Go and Kotlin libraries expose it cleanly in `T0.6`; otherwise fall back to a 32-byte host CSPRNG secret sent inside Noise-encrypted `SlotAssigned`. Never derive solely from the public `handshake_hash`.
 
 **[VERIFY]** `Noise_IK_25519_ChaChaPoly_SHA256` interoperability between `flynn/noise` and `java-noise` (or chosen Kotlin library) using fixed test vectors.
 
@@ -174,7 +174,7 @@ Inside each decrypted Noise transport message (outer 2-byte BE length ≤ 65535)
 
 ```text
 u8   msg_type
-...  payload (encoding finalized in T0.8: Protobuf or JSON/CBOR)
+...  payload (UTF-8 JSON; Go encoding/json, Kotlin kotlinx.serialization)
 ```
 
 Max plaintext payload *(proposed)*: 65000 bytes.
