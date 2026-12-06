@@ -28,31 +28,32 @@ Core principles:
 
 | ID | Decision | Status | Rationale | Alternatives |
 |---|---|---|---|---|
-| ADR-001 | Host daemon written in **Go** | Proposed | Simple networking/concurrency, single static binary (`CGO_ENABLED=0`), approachable learning curve | Rust, C++ (easier DualSense path via `inputtino`) |
-| ADR-002 | Android client written in **native Kotlin** | Proposed | Direct access to `VibrationEffect`, `SensorManager`, `NsdManager`, and low-latency touch handling | Flutter (haptic plugins exist but are less mature) |
-| ADR-003 | Transport: **TCP** for control (Noise) + **UDP** for high-rate data (AEAD with derived keys) | Proposed | Stale input/motion packets should be dropped, not retransmitted; control messages must be reliable | QUIC datagrams (limited/complex Android ecosystem) |
+| ADR-001 | Host daemon written in **Go** | Accepted | Simple networking/concurrency, single static binary (`CGO_ENABLED=0`), approachable learning curve; proven in Phase 0 (`T0.1`–`T0.7`) | Rust, C++ (easier DualSense path via `inputtino`) |
+| ADR-002 | Android client written in **native Kotlin** (`minSdk 30` / Android 11) | Accepted | Direct access to `VibrationEffect.Composition` (API 30+), `WIFI_MODE_FULL_LOW_LATENCY` (API 29+), `ChaCha20-Poly1305` (API 28+), `SensorManager`, `NsdManager` | Flutter; `minSdk 28` (no composition primitives) |
+| ADR-003 | Transport: **TCP** for control (Noise) + **UDP** for high-rate data (AEAD with derived keys) over **Wi-Fi LAN & USB tethering** | Accepted | Stale input/motion packets dropped; control reliable; USB tethering exposes a standard IP interface so TCP+UDP works identically on Wi-Fi and USB with zero protocol divergence | QUIC datagrams; custom TCP-only framing over `adb reverse` |
 | ADR-004 | Controller backends behind a **pluggable interface** | Accepted | Adding controller modes requires implementing a new backend without touching session or protocol logic | Monolithic uinput handler |
 | ADR-005 | **Local** UI haptics, **host-driven** game haptics | Accepted | Buttons remain responsive regardless of network latency or jitter | Host-echoed button haptics |
-| ADR-006 | Daemon runs as a **user service**, not root | Proposed | Access to `/dev/uinput` and `/dev/uhid` is granted cleanly via udev rules (`uaccess` or `input` group) | Running as root (discouraged) |
+| ADR-006 | Daemon runs as a **user service**, not root | Accepted | Access to `/dev/uinput` and `/dev/uhid` is granted cleanly via udev rules (`uaccess` or `input` group); verified non-root in `T0.1`/`T0.2`/`T0.7` | Running as root (discouraged) |
 | ADR-007 | DualSense backend path decided in Phase 3: custom Go + `/dev/uhid` vs **companion process** using `inputtino` | Open | No mature Go equivalent to `inputtino` exists | cgo bindings to C++ |
 | ADR-008 | Control channel (TCP) uses **UTF-8 JSON** inside Noise frames | Accepted | Low-frequency control messages (~12 types); avoids `protoc` + Gradle codegen overhead; easy to debug; high-rate data stays custom binary over UDP | Protobuf, CBOR |
 | ADR-009 | Local host API uses **HTTP/JSON over Unix domain socket** | Accepted | Built into Go `net/http` (zero extra deps), testable via `curl --unix-socket`, reusable for future local web UI (`T4.4`) | JSON-RPC, NDJSON |
+| ADR-010 | Host Go core libraries: thin stdlib/unix `ioctl` for `uinput` FF, `flynn/noise v1.1.0`, `x/crypto`, `grandcat/zeroconf` | Accepted | Zero CGO (`CGO_ENABLED=0`), verified in `T0.1`/`T0.2`/`T0.6`/`T0.7`; `grandcat/zeroconf` supports LAN/USB interface filtering for `_thumbwave._tcp` | Third-party Go `uinput` forks; `hashicorp/mdns` |
 
 ## 3. Candidate Libraries
 
 All candidates require **[VERIFY]** (maintenance status, license, feature coverage) before adoption.
 
-### Host (Go)
+### Host (Go) — Locked at `T0.8`
 
-| Need | Candidates |
+| Need | Selected Library / Approach |
 |---|---|
-| `uinput` + force feedback (Generic) | `ThomasT75/uinput`, `viamrobotics/evdev`, `jbdemonte/virtual-device`, or thin custom `golang.org/x/sys/unix` `ioctl` wrapper **[VERIFY Phase 0]** |
-| `uhid` (DualSense, Phase 3) | `psanford/uhid` (last released 2021) or `inputtino` companion process **[VERIFY Phase 3]** |
-| Noise Protocol (TCP control) | `flynn/noise` **[VERIFY Phase 0]** |
-| UDP AEAD & key derivation | `golang.org/x/crypto/chacha20poly1305` and `golang.org/x/crypto/hkdf` |
+| `uinput` + force feedback (Generic) | Thin pure-Go `ioctl` wrapper (`CGO_ENABLED=0`, zero external deps; proven in `T0.1`/`T0.2`/`T0.7`) |
+| `uhid` (DualSense, Phase 3) | `psanford/uhid` or `inputtino` companion process **[VERIFY Phase 3]** |
+| Noise Protocol (TCP control) | `github.com/flynn/noise v1.1.0` (verified in `T0.6`) |
+| UDP AEAD & key derivation | `golang.org/x/crypto/chacha20poly1305` and `golang.org/x/crypto/hkdf` (verified in `T0.6`) |
 | QUIC / WebTransport (optional, web) | `quic-go`, `webtransport-go` |
-| mDNS | Select an actively maintained Go package **[VERIFY Phase 0]** |
-| CLI | `cobra` or equivalent |
+| mDNS | `github.com/grandcat/zeroconf` (pure Go, interface filtering for LAN + USB tethering) |
+| CLI | Go stdlib `flag` or `cobra` |
 | TUI (optional) | Bubble Tea |
 
 ### Client (Kotlin)
@@ -248,9 +249,8 @@ Active / Reconnecting -> Disconnected (timeout or Disconnect)
 - **Latency:** RTT/2 + host receive-to-`uinput` delta harness (avoids cross-device clock skew; see `ROADMAP.md`, `T0.4`).
 - **Crypto interop:** Go ↔ Kotlin Noise handshake + derived UDP AEAD test vectors.
 
-## 12. Open Technical Questions (Resolved at `T0.8` or Phase 3)
+## 12. Open Technical Questions (Pre-`T1.10` Android Gate & Phase 3)
 
-1. Go `uinput` FF library vs thin custom `golang.org/x/sys/unix` `ioctl` wrapper (Phase 0).
-2. `java-noise` compatibility across target Android versions and Go ↔ Kotlin interop against the `T0.6` fixed test vectors (`udp_master_secret` source already locked to host CSPRNG in `SlotAssigned` because `flynn/noise@v1.1.0` does not export `ck`/ASK).
-3. MVP connection medium: Wi-Fi vs USB tethering vs TCP-only `TCP_NODELAY` over `adb reverse` (`T0.8`).
-4. DualSense backend path: custom Go + `/dev/uhid` vs `inputtino` companion process (Phase 3).
+1. `java-noise` compatibility on Android (`minSdk 30`) and Go ↔ Kotlin interop against the `T0.6` fixed test vectors (verified before `T1.10`).
+2. Compose single-surface multitouch performance (`T0.3`) and real-device rumble mapping + UI-vs-game arbitration across 2 phones (`T0.5`) (verified before `T1.10`).
+3. DualSense backend path: custom Go + `/dev/uhid` vs `inputtino` companion process (Phase 3, `T3.1`).

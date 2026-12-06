@@ -46,9 +46,9 @@ Goal: prove the core mechanics work and select libraries before building the MVP
   Verify whether the virtual device is double-detected or misbehaves under Steam Input.
   *Done when:* Generic mode behavior with and without Steam Input is documented. *(Verified with native Linux Steam: `"Microsoft X-Box 360 pad"` `0x045e:0x028e` is detected cleanly as a single `Xbox 360 Controller` on `XInput slot 0` with no double-detection, exact built-in SDL mapping `configset_controller_xbox360.vdf`, and working Steam rumble `FF_UPLOAD` `0x7fff/0x7fff` → stop via `0x0000/0x0000` + `FF_PLAY`. Note: Steam Settings UI may require reopening/restarting to reflect newly hotplugged virtual devices.)*
 
-- [ ] **T0.8 Phase 0 gate decision.**
+- [x] **T0.8 Phase 0 gate decision.**
   Finalize and record decisions in `ARCHITECTURE.md`, `PROTOCOL.md`, and Decision Log: Go `uinput` & mDNS libraries, Kotlin Noise library, `udp_master_secret` export vs fallback (based on `T0.6`), minimum Android SDK, target metrics, and MVP connection medium. Decide go / no-go.
-  *Done when:* all Blocking Open Questions below are resolved and documented.
+  *Done when:* all Blocking Open Questions below are resolved and documented. *(**Conditional GO for Host MVP `T1.1`–`T1.9`:** Go host libraries, protocol, `minSdk 30`, Wi-Fi + USB tethering medium, and Eden/Steam targets are locked. Android-side spikes `T0.3`, `T0.4` Wi-Fi/USB, `T0.5`, and Kotlin `T0.6` interop are deferred to the **Pre-`T1.10` Android Gate**.)*
 
 ---
 
@@ -129,11 +129,14 @@ Goal: prove the core mechanics work and select libraries before building the MVP
 | Dec 2026 | Real-emulator rumble verified on Eden `0.2.1-3` (SDL2) with Xbox 360 VID/PID (`0x045e:0x028e`) | Eden detected `"Microsoft X-Box 360 pad"` cleanly via SDL2 and emitted `FF_UPLOAD` (`0xf332`/`0xd41c`, `65535ms`) + `FF_PLAY`. Importantly, SDL2 stops rumble by re-uploading `id=0` with `strong=0, weak=0` + `FF_PLAY` instead of sending `EV_FF` stop — `T1.5` must map `FF_PLAY` with zero magnitudes to `RumbleOp = Stop`. | Verified on Eden `0.2.1-3` |
 | Dec 2026 | Steam Input compatibility verified for Generic Xbox 360 identity (`0x045e:0x028e`) | Native Linux Steam detected a single `Xbox 360 Controller` (`XInput slot 0`, no double-detection, exact built-in SDL mapping) and delivered rumble (`0x7fff/0x7fff`, stop via `0x0000/0x0000` + `FF_PLAY`). Locks Xbox 360 `0x045e:0x028e` as the default Generic backend identity. | Verified on native Linux Steam |
 | Dec 2026 | `uinput` FF uses a thin pure-Go `ioctl` wrapper (`CGO_ENABLED=0`, zero external deps) | Proven in `spikes/t01-uinput-ff`; avoids unmaintained third-party Go uinput forks and gives full control over `UI_BEGIN/END_FF_UPLOAD`, `ERASE`, `FF_GAIN`, and Go netpoller (`O_NONBLOCK`) shutdown. Kernel `ff-core` emits an extra `EV_FF` stop right before `UI_FF_ERASE`, so `Stop` must be idempotent. | Verified (`-selftest`, non-root) |
+| Dec 2026 | `T0.8` Gate: **Conditional GO** for Host MVP (`T1.1`–`T1.9`); MVP medium = **Wi-Fi LAN + USB tethering**; `minSdk = 30` (Android 11); Go mDNS = `grandcat/zeroconf` | USB tethering provides a standard IP interface so TCP+UDP works identically on Wi-Fi and USB with zero protocol divergence (`thumbwavectl pair` includes USB tethering interfaces while excluding virtual bridges). `minSdk 30` gives native `ChaCha20-Poly1305` + `VibrationEffect.Composition` + `WIFI_MODE_FULL_LOW_LATENCY`. Android spikes (`T0.3`, `T0.4` cross-device, `T0.5`, Kotlin `T0.6`) deferred to Pre-`T1.10` gate. | Host Go verified; Android gate pending |
 | | | | |
 
-## Blocking Open Questions (Resolve at `T0.8` before Phase 1)
+## Blocking Open Questions
 
-1. First target game and emulator.
-2. MVP connection medium (Wi-Fi only vs Wi-Fi + USB).
-3. Available test phones (at least 2 models).
-4. Minimum Android SDK version (API 28 vs API 30 vs API 31).
+### Host MVP (`T1.1`–`T1.9`) — **UNBLOCKED**
+All Phase 0 host risks (`T0.1`, `T0.2`, `T0.4` loopback, `T0.6` Go, `T0.7`) and library/protocol decisions (`T0.8`) are resolved.
+
+### Pre-`T1.10` Android Gate (Resolve before starting `T1.10`–`T1.15`)
+1. Identify at least 2 Android test phones (API 30+).
+2. Complete Android spikes: `T0.3` (Compose multitouch + UDP), `T0.4` (Wi-Fi & USB tethering RTT), `T0.5` (rumble mapping & UI-vs-game arbitration), and `T0.6` (Kotlin `java-noise` interop against Go fixed vectors).

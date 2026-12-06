@@ -46,7 +46,7 @@ The following numbers are **initial targets** to be validated in Phase 0 and adj
 
 ### In MVP (Phase 1)
 
-Single player, Generic mode, QR/manual pairing with encryption, basic controller layout, local UI haptics, in-game rumble forwarded to the phone, vibration failsafe, and a host readiness check (`thumbwavectl doctor`).
+Single player, Generic mode (Xbox 360 identity `0x045e:0x028e`), **Wi-Fi LAN and USB tethering** transport, QR/manual pairing with encryption, basic controller layout (`minSdk 30` / Android 11+), local UI haptics, in-game rumble forwarded to the phone, vibration failsafe, and a host readiness check (`thumbwavectl doctor`).
 
 ### Post-MVP
 
@@ -162,11 +162,12 @@ It has not yet been verified whether competitors forward in-game rumble back to 
 
 ## 13. Open Decisions
 
-See `ROADMAP.md` (*Blocking Open Questions*) for the canonical gate checklist resolved at `T0.8`:
+Resolved at `T0.8`:
+- Target emulator/game #1: **Eden `0.2.1-3`** + **Steam** (verified).
+- MVP connection medium: **Wi-Fi LAN + USB tethering** (same TCP+UDP protocol).
+- Minimum Android SDK: **API 30 (Android 11)**.
 
-1. First target game and emulator for testing.
-2. MVP connection medium (Wi-Fi only, USB only, or both).
-3. Default rumble mapping strategy and UI-vs-game haptic arbitration rule.
-4. Behavior when switching controller mode while a game is running.
-5. Minimum supported Android SDK version (API 28 vs API 30 vs API 31).
-6. Priority of the lightweight web client and any future iOS client.
+Remaining open:
+1. Default rumble mapping strategy and UI-vs-game haptic arbitration rule (resolved in `T0.5` before `T1.10`).
+2. Behavior when switching controller mode while a game is running (Phase 2/3).
+3. Priority of the lightweight web client and any future iOS client (Phase 4).
