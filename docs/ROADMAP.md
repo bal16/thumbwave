@@ -124,7 +124,8 @@ Goal: prove the core mechanics work and select libraries before building the MVP
 | Dec 2026 | TCP control channel uses UTF-8 JSON (ADR-008) | Low-frequency control messages; avoids `protoc` tooling overhead while UDP stays binary | Accepted |
 | Dec 2026 | Local Unix socket API uses HTTP/JSON (ADR-009) | Built into Go `net/http`, zero extra deps, `curl`-testable, reusable for web UI | Accepted |
 | Dec 2026 | MVP manual pairing uses copy-paste pairing URI | Preserves full `Noise_IK` security with no extra PAKE/SAS protocol; mDNS + 6-digit SAS deferred to Phase 4 | Accepted |
-| Dec 2026 | UDP `udp_master_secret`: try Noise standard export in `T0.6`, fallback to host CSPRNG in `SlotAssigned` | Prefer standard Noise derivation if libraries expose it cleanly; otherwise portable fallback | Pending `T0.6` |
+| Dec 2026 | UDP `udp_master_secret`: 32-byte host CSPRNG sent inside Noise-encrypted `SlotAssigned`, then `HKDF-SHA256(ikm=udp_master_secret, salt=handshake_hash, info=label)` | `flynn/noise@v1.1.0` does not export `ck`/ASK (`ChannelBinding()` returns only public `handshake_hash`). Fixed vectors verified in `spikes/t06-noise-aead` (msg1 96B, msg2 48B, all AEAD/replay negative checks pass). | Go verified; Kotlin interop pending |
+| Dec 2026 | `T0.4` host UDP-to-`uinput` overhead baseline | Loopback harness (`spikes/t04-latency`, 250 Hz, `CGO_ENABLED=0`) measured `host_uinput_delta` p50 ~3 µs, p95 ~6–7 µs, 0% loss — host path overhead is negligible. | Loopback verified; Wi-Fi/USB pending |
 | Dec 2026 | `uinput` FF uses a thin pure-Go `ioctl` wrapper (`CGO_ENABLED=0`, zero external deps) | Proven in `spikes/t01-uinput-ff`; avoids unmaintained third-party Go uinput forks and gives full control over `UI_BEGIN/END_FF_UPLOAD`, `ERASE`, `FF_GAIN`, and Go netpoller (`O_NONBLOCK`) shutdown. Kernel `ff-core` emits an extra `EV_FF` stop right before `UI_FF_ERASE`, so `Stop` must be idempotent. | Verified (`-selftest`, non-root) |
 | | | | |
 

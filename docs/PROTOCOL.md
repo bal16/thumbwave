@@ -46,7 +46,7 @@ thumbwave://pair?v=0&host=<ip:port>&pk=<host_static_pk_base64url>&tok=<one_time_
 - **UDP session key derivation:** Two distinct 32-byte keys are derived via `HKDF-SHA256(ikm = udp_master_secret, salt = handshake_hash, info = UTF8(label))`:
   - `k_c2h` with label `"thumbwave-udp-c2h-v0"` (client → host)
   - `k_h2c` with label `"thumbwave-udp-h2c-v0"` (host → client)
-  - **Source of `udp_master_secret`:** Prefer standard Noise key export (chaining key / Additional Symmetric Keys) if both Go and Kotlin libraries expose it cleanly in `T0.6`; otherwise fall back to a 32-byte host CSPRNG secret sent inside Noise-encrypted `SlotAssigned`. Never derive solely from the public `handshake_hash`.
+  - **Source of `udp_master_secret`:** Host generates a fresh 32-byte CSPRNG secret per session and sends it inside Noise-encrypted `SlotAssigned` (locked in `T0.6` Go spike: `flynn/noise@v1.1.0` does not export `ck` or ASK, only `ChannelBinding()` which is the public `handshake_hash`). Never derive UDP keys solely from the public `handshake_hash`.
 
 **[VERIFY]** `Noise_IK_25519_ChaChaPoly_SHA256` interoperability between `flynn/noise` and `java-noise` (or chosen Kotlin library) using fixed test vectors.
 

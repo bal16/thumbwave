@@ -251,6 +251,6 @@ Active / Reconnecting -> Disconnected (timeout or Disconnect)
 ## 12. Open Technical Questions (Resolved at `T0.8` or Phase 3)
 
 1. Go `uinput` FF library vs thin custom `golang.org/x/sys/unix` `ioctl` wrapper (Phase 0).
-2. `java-noise` compatibility across target Android versions and whether both Noise libraries expose chaining-key/ASK export for `udp_master_secret` (fallback: host CSPRNG in `SlotAssigned`) (`T0.6`).
+2. `java-noise` compatibility across target Android versions and Go ↔ Kotlin interop against the `T0.6` fixed test vectors (`udp_master_secret` source already locked to host CSPRNG in `SlotAssigned` because `flynn/noise@v1.1.0` does not export `ck`/ASK).
 3. MVP connection medium: Wi-Fi vs USB tethering vs TCP-only `TCP_NODELAY` over `adb reverse` (`T0.8`).
 4. DualSense backend path: custom Go + `/dev/uhid` vs `inputtino` companion process (Phase 3).
