@@ -91,3 +91,13 @@ Work on T1.3 from docs/ROADMAP.md.
 Read docs/PROTOCOL.md Sections 2 and 3.1, and docs/ARCHITECTURE.md Section 10.
 Write tests first. Do not change the protocol. Summarize any assumptions at the end.
 ```
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked in GitHub Issues (`bal16/thumbwave`) using the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context layout (`GLOSSARY.md` at repo root and `docs/adr/` for ADRs). See `docs/agents/domain.md`.
