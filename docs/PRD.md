@@ -1,7 +1,7 @@
 # PRD: Thumbwave
 
-Status: Draft 0.2 · December 2026
-Related documents: `ARCHITECTURE.md`, `PROTOCOL.md`, `ROADMAP.md`, `AGENTS.md`
+Status: Draft 0.3 · December 2026
+Related documents: `ARCHITECTURE.md`, `PROTOCOL.md`, `ROADMAP.md`, `GLOSSARY.md`, `AGENTS.md`
 
 ## 1. Summary
 
@@ -162,9 +162,11 @@ It has not yet been verified whether competitors forward in-game rumble back to 
 
 ## 13. Open Decisions
 
+See `ROADMAP.md` (*Blocking Open Questions*) for the canonical gate checklist resolved at `T0.8`:
+
 1. First target game and emulator for testing.
 2. MVP connection medium (Wi-Fi only, USB only, or both).
-3. Default rumble mapping strategy.
+3. Default rumble mapping strategy and UI-vs-game haptic arbitration rule.
 4. Behavior when switching controller mode while a game is running.
-5. Minimum supported Android SDK version (recommended: API 28 / Android 9 or API 30 / Android 11).
+5. Minimum supported Android SDK version (API 28 vs API 30 vs API 31).
 6. Priority of the lightweight web client and any future iOS client.

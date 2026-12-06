@@ -1,42 +1,42 @@
 # ROADMAP: Thumbwave
 
-Status: Draft 0.2 · December 2026
-Related documents: `PRD.md`, `ARCHITECTURE.md`, `PROTOCOL.md`, `AGENTS.md`
+Status: Draft 0.3 · December 2026
+Related documents: `PRD.md`, `ARCHITECTURE.md`, `PROTOCOL.md`, `GLOSSARY.md`, `AGENTS.md`
 
 Usage: work on **one task ID per session**. Each task has testable **completion criteria**. Check `[x]` only after verifying the criteria in practice.
 
 ## Definition of Done (Applies to All Tasks)
 
-- Build and tests are green.
+- Build and tests are green (`go test -race ./...`, `gofmt`, `./gradlew testDebugUnitTest assembleDebug lintDebug`).
 - Claimed behavior has actually been executed (not merely compiled).
-- Affected documents (`PROTOCOL.md`, `ARCHITECTURE.md`) are updated.
+- Affected documents (`PROTOCOL.md`, `ARCHITECTURE.md`, `GLOSSARY.md`) are updated.
 - Assumptions and unverified items are recorded in the Decision Log.
 
 ---
 
-## Phase 0: De-Risking Spike (Throwaway Code Allowed)
+## Phase 0: De-Risking Spike (Throwaway Code in `spikes/`)
 
-Goal: prove the core mechanics work and select libraries before building the MVP. Spike code may be discarded.
+Goal: prove the core mechanics work and select libraries before building the MVP. All spike code lives in `spikes/` and is never imported by `host/` or `android/`.
 
 - [ ] **T0.1 Virtual gamepad with force feedback (Go).**
-  Create a virtual gamepad via `uinput` with FF capabilities using a candidate library (see `ARCHITECTURE.md` Section 3) or a thin `ioctl` wrapper; log upload, play, stop, and erase cycles. Test standard VID/PID identity (e.g., Xbox 360-compatible vs custom).
-  *Done when:* `evtest` sees the device and `fftest` triggers logged FF events with strong and weak magnitudes.
+  Create a virtual gamepad via `uinput` with FF (`UI_BEGIN/END_FF_UPLOAD`, `UI_BEGIN/END_FF_ERASE`, `EV_FF` effect map) using a candidate library or a thin `unix` `ioctl` wrapper. Test standard VID/PID identity (e.g., Xbox 360 `0x045e:0x028e` vs custom).
+  *Done when:* `evtest` sees the device and `fftest` triggers logged upload/play/stop/erase events with strong and weak magnitudes.
 
 - [ ] **T0.2 Rumble from a real game.**
   Run a real game or emulator that triggers rumble against the T0.1 virtual gamepad.
   *Done when:* logs show rumble effects played by the game; record the game, version, and how it detected the controller (Steam, Proton, SDL).
 
-- [ ] **T0.3 Minimal Android app.**
-  Small Kotlin app: send one button over UDP to the host, and vibrate when receiving a packet from the host.
-  *Done when:* pressing the button on the phone triggers an event on the host, and a host command vibrates the phone.
+- [ ] **T0.3 Minimal Android app & Compose multitouch check.**
+  Small Kotlin app: test single-surface Compose `Canvas` + `pointerInput` multitouch responsiveness, send button state over UDP to host, and vibrate on host packet.
+  *Done when:* simultaneous multi-finger touches register without dropped pointers, button presses trigger host events, and host packets vibrate the phone.
 
-- [ ] **T0.4 Latency measurement.**
-  Build a measurement harness: timestamp on touch (client), receive timestamp (host), and virtual device event timestamp. Measure p50 and p95 over Wi-Fi, and over USB if feasible.
-  *Done when:* latency table per medium is recorded. Note: `adb reverse` forwards TCP only, so USB requires either USB tethering (for UDP) or a TCP-only `TCP_NODELAY` test over `adb reverse`.
+- [ ] **T0.4 Latency measurement (clock-skew safe).**
+  Build an RTT measurement harness: client touch → UDP → host `uinput` write → UDP echo → client (report `RTT/2` plus host-side receive-to-`uinput` delta; avoids cross-device clock skew). Measure p50 and p95 over Wi-Fi (with `WIFI_MODE_FULL_LOW_LATENCY`), and over USB (USB tethering or TCP-only `TCP_NODELAY` over `adb reverse`) if feasible.
+  *Done when:* latency table per medium is recorded.
 
-- [ ] **T0.5 Rumble mapping experiment.**
-  Test three mapping strategies (combined, split by character, dominant) on at least 2 different phones. Record `hasAmplitudeControl()` and supported composition primitives.
-  *Done when:* default strategy recommendation and tested phone list are documented.
+- [ ] **T0.5 Rumble mapping & UI-haptic arbitration experiment.**
+  Test three mapping strategies (combined, split by character, dominant) plus UI-vs-game haptic arbitration on at least 2 different phones. Record `hasAmplitudeControl()`, `VibratorManager` behavior, and supported composition primitives.
+  *Done when:* default strategy, arbitration rule, and tested phone list are documented.
 
 - [ ] **T0.6 Noise + UDP AEAD interop (Go ↔ Kotlin).**
   Complete a `Noise_IK_25519_ChaChaPoly_SHA256` handshake between `flynn/noise` and `java-noise` (or chosen alternative) with fixed vectors, derive directional UDP keys, and exchange encrypted messages both ways.
@@ -47,8 +47,8 @@ Goal: prove the core mechanics work and select libraries before building the MVP
   *Done when:* Generic mode behavior with and without Steam Input is documented.
 
 - [ ] **T0.8 Phase 0 gate decision.**
-  Update ADRs, target metrics (latency, transmit rate, timeouts), minimum Android SDK, and MVP connection medium; decide go / no-go.
-  *Done when:* `ARCHITECTURE.md`, `PROTOCOL.md`, and Decision Log are updated.
+  Finalize and record decisions in `ARCHITECTURE.md`, `PROTOCOL.md`, and Decision Log: Go `uinput` & mDNS libraries, Kotlin Noise library, control channel encoding (Protobuf vs JSON/CBOR), local Unix socket API contract, `udp_master_secret` source, manual pairing UX, minimum Android SDK, target metrics, and MVP connection medium. Decide go / no-go.
+  *Done when:* all Blocking Open Questions below are resolved and documented.
 
 ---
 
@@ -56,38 +56,38 @@ Goal: prove the core mechanics work and select libraries before building the MVP
 
 ### Foundation
 
-- [ ] **T1.1 Repository skeleton.** Structure per `ARCHITECTURE.md` Section 4, Go module, Gradle project, basic CI (build + test). *Done when:* `go test ./...` and `./gradlew test` pass.
-- [ ] **T1.2 Protocol codec and test vectors.** Encode/decode `INPUT_STATE`, `RUMBLE`, `PING`/`PONG`, datagram header, and anti-replay window in Go and Kotlin using shared test vectors. *Done when:* both sides pass identical vectors.
-- [ ] **T1.3 Encryption and handshake.** Noise over TCP control channel, directional UDP key derivation, UDP AEAD datagrams, and out-of-order `RUMBLE` protection. *Done when:* packets are unreadable without keys and replayed/stale packets are rejected.
+- [ ] **T1.1 Repository skeleton & CI.** Structure per `ARCHITECTURE.md` Section 4, Go module, Gradle project, control schema tooling (per `T0.8`), basic CI (build, race tests, lint). *Done when:* `go test -race ./...` and `./gradlew testDebugUnitTest assembleDebug lintDebug` pass.
+- [ ] **T1.2 Protocol codec, control messages, and test vectors.** Encode/decode UDP binary messages (`INPUT_STATE`, `RUMBLE`, `PING`/`PONG`), datagram header, anti-replay 4-step pipeline, and TCP control messages in Go and Kotlin using shared test vectors in `protocol/testdata/`. *Done when:* both sides pass identical vectors.
+- [ ] **T1.3 Encryption and handshake.** Noise_IK over TCP control channel (2-byte BE length framing, unpaired idle timeout), directional UDP key derivation, UDP AEAD datagrams, and per-effect out-of-order `RUMBLE` protection. *Done when:* packets are unreadable without keys, replayed/forged/stale packets are rejected without mutating state.
 
 ### Host
 
-- [ ] **T1.4 Internal model and backend interface.** `model`, `Backend`, and a fake backend for unit tests. *Done when:* session tests run cleanly against the fake backend.
-- [ ] **T1.5 Generic backend.** Virtual gamepad + non-blocking FF event loop, emitting effects via `Feedback()`. *Done when:* passes T0.1 criteria through the `Backend` interface.
-- [ ] **T1.6 Session and player slots.** State machine, `watchdog`, slot allocation, neutral input reset, and effect cancellation on disconnect. *Done when:* disconnecting a client cancels active effects, resets inputs, and frees the slot.
-- [ ] **T1.7 Pairing and device store.** Single-use expiring tokens, trusted client public key storage, device listing and revocation. *Done when:* expired or reused tokens are rejected.
-- [ ] **T1.8 `thumbwavectl pair` and `doctor`.** Render QR + manual code in terminal; check `/dev/uinput` permissions, active session group membership (`id -Gn`), udev rules, and kernel modules with actionable fixes. *Done when:* `doctor` accurately diagnoses missing permissions and shows fix steps.
-- [ ] **T1.9 Local control API.** Unix socket (`0600` in `$XDG_RUNTIME_DIR/thumbwave/`) for status and commands. *Done when:* `thumbwavectl status` displays active sessions.
+- [ ] **T1.4 Internal model and backend interface.** `model` (`ClientCaps`, `InputState`, `Motion`, `RumbleEffect`, `Feedback`), `Backend`, `MotionSink`, and a fake backend for unit tests. *Done when:* unit tests validate `model` invariants and fake `Backend` contract (input recording, feedback emission, `Close` semantics).
+- [ ] **T1.5 Generic backend.** Virtual gamepad + non-blocking `uinput` FF kernel handshake (`UI_BEGIN/END_FF_UPLOAD`, `ERASE`, effect table, `FF_GAIN`), emitting effects via `Feedback()`. *Done when:* passes T0.1 criteria through the `Backend` interface with `-race` clean.
+- [ ] **T1.6 Session, UDP demuxer, and player slots.** Central UDP demuxer, session state machine, session superseding by client static key, `watchdog`, neutral input reset, and effect cancellation on disconnect. *Done when:* session unit tests pass against the fake backend (T1.4), and disconnect/supersede scenarios cancel effects and preserve/free slots cleanly.
+- [ ] **T1.7 Pairing and device store.** Single-use expiring CSPRNG tokens, rate-limited `PairRequest`, trusted client public key persistence, device listing and revocation (terminating active sessions of revoked keys). *Done when:* expired, reused, or revoked keys are rejected.
+- [ ] **T1.8 Local control API & daemon wiring (`cmd/thumbwaved`).** Unix socket API (`0600` in `$XDG_RUNTIME_DIR/thumbwave/`), mDNS `_thumbwave._tcp` advertisement, full daemon entrypoint wiring, and `SIGINT`/`SIGTERM` graceful shutdown. *Done when:* daemon starts cleanly, advertises via mDNS, serves local API requests, and shuts down cleanly without leaving stale sockets or virtual devices.
+- [ ] **T1.9 `thumbwavectl` CLI (`pair`, `doctor`, `status`, `devices`/`revoke`) & udev rules.** Thin CLI over the local Unix socket API; render QR + manual pairing code; ship canonical udev rules file; `doctor` checks `/dev/uinput` permissions, active session group membership (`id -Gn`), udev rules, and kernel modules with actionable fixes. *Done when:* `pair`, `status`, `devices`/`revoke`, and `doctor` work end-to-end against `thumbwaved`.
 
 ### Android Client
 
-- [ ] **T1.10 Session and networking.** State machine, TCP control + UDP data, auto-reconnect, lifecycle hooks (`onPause`/`onStop`), and vibration failsafe. *Done when:* connection loss or app backgrounding stops vibration within the failsafe timeout.
-- [ ] **T1.11 Controller screen.** Buttons, d-pad, dual sticks, dual triggers, pointer-ID multitouch, periodic full-state sends + immediate button-change sends. *Done when:* simultaneous multi-finger inputs register accurately on the host.
-- [ ] **T1.12 Haptic capability detection and UI haptics.** Startup detection, fallback strategies, local per-button haptics. *Done when:* buttons vibrate locally even when disconnected from the host.
-- [ ] **T1.13 Game haptics.** Map `RUMBLE` to phone vibration per selected strategy, with update throttling to prevent vibrator stutter. *Done when:* a real game (from T0.2) vibrates the phone reliably.
-- [ ] **T1.14 In-app pairing.** QR scanner (with manual code fallback), host public key persistence, paired host list. *Done when:* PRD US-1 acceptance criteria pass end-to-end.
+- [ ] **T1.10 Session, networking, and mDNS discovery.** ViewModel/service-scoped state machine, TCP control + UDP data, `NsdManager` discovery, `WifiLock`, auto-reconnect, lifecycle hooks (`onPause`/`onStop`), and vibration failsafe. *Done when:* connection loss or app backgrounding stops vibration within 500 ms and resets host input to neutral.
+- [ ] **T1.11 Controller screen.** Buttons, d-pad, dual sticks, dual triggers, single-surface pointer-ID multitouch (`Cancel` reset, edge gesture exclusion), periodic full-state sends + immediate button-change sends. *Done when:* simultaneous multi-finger inputs register accurately on the host without stuck controls.
+- [ ] **T1.12 Haptic capability detection and UI haptics.** Startup detection (`VibratorManager`/`VibrationAttributes`), fallback strategies, local per-button haptics. *Done when:* buttons vibrate locally even when disconnected from the host.
+- [ ] **T1.13 Game haptics (`RumbleMixer`).** Per-`effect_id` state table, `delay_ms`/`duration_ms` scheduling, multi-effect mixing, update throttling, and UI-vs-game haptic arbitration. *Done when:* a real game (from T0.2) vibrates the phone reliably without button presses cutting off rumble.
+- [ ] **T1.14 In-app pairing.** QR scanner + manual pairing fallback, host public key persistence, paired & discovered host list. *Done when:* PRD US-1 acceptance criteria pass end-to-end.
 - [ ] **T1.15 Basic settings.** Toggles for UI haptics and game haptics, intensity slider, rumble mapping strategy selector. *Done when:* changes take effect immediately.
 
 ### Phase 1 Sign-Off
 
-- [ ] **T1.16 MVP acceptance test.** Run all P0 user stories (US-1 through US-5) on real hardware and measure PRD Section 4 metrics. *Done when:* results are recorded in the Decision Log.
+- [ ] **T1.16 MVP acceptance test.** Run all P0 user stories (US-1 through US-5) on real hardware, measure PRD Section 4 metrics (p95 latency, ≤ 10 min onboarding time from fresh setup, 0 failsafe failures, extended play session stability). *Done when:* results are recorded in the Decision Log.
 
 ---
 
 ## Phase 2: Motion for Emulators
 
-- [ ] **T2.1 Client gyro & accelerometer.** Capture sensors, transmit `MOTION`, bias calibration, orientation reset, sensitivity, and conditional activation (e.g., hold-to-aim). *Done when:* sensor data appears accurately in host logs.
-- [ ] **T2.2 DSU motion server.** Cemuhook-compatible UDP server with Android-to-DSU axis conversion. *Done when:* a target emulator reads phone motion accurately.
+- [ ] **T2.1 Client gyro & accelerometer.** Dedicated `HandlerThread` sensor capture (`TYPE_GYROSCOPE`, `TYPE_ACCELEROMETER`, verify `HIGH_SAMPLING_RATE_SENSORS`), `SetMotionConfig` handling, bias calibration, orientation reset, sensitivity, and conditional activation. *Done when:* sensor data appears accurately in host logs.
+- [ ] **T2.2 DSU motion sidecar server.** Cemuhook-compatible UDP server implementing `MotionSink` with Android-to-DSU axis conversion. *Done when:* a target emulator reads phone motion accurately.
 - [ ] **T2.3 Generic + DSU mode and emulator presets.** *Done when:* per-game presets can be selected and persisted.
 - [ ] **T2.4 Per-game profiles.** Host storage and synchronization to client via `ProfileSync`. *Done when:* switching profiles updates mode and settings.
 
@@ -107,11 +107,11 @@ Goal: prove the core mechanics work and select libraries before building the MVP
 
 - [ ] **T4.1 Layout editor** with per-profile persistence.
 - [ ] **T4.2 Multiplayer** (multiple phones, multiple virtual slots).
-- [ ] **T4.3 Diagnostics and telemetry** (RTT, packet loss, fallback reasons).
+- [ ] **T4.3 Diagnostics and telemetry** (RTT, packet loss, fallback reasons, crash-free session tracking).
 - [ ] **T4.4 Host TUI or local web UI** (optional).
 - [ ] **T4.5 Lightweight web client** (optional): WebSocket first, buttons and sticks only.
-- [ ] **T4.6 Additional transport mediums** (USB tethering or TCP-over-`adb reverse`).
-- [ ] **T4.7 Packaging** (binaries, systemd user unit, udev rules, installation guide).
+- [ ] **T4.6 Additional transport mediums** (USB tethering or TCP-only over `adb reverse`).
+- [ ] **T4.7 Packaging** (release binaries, systemd user unit, distro packages, installation guide).
 
 ---
 
@@ -123,9 +123,11 @@ Goal: prove the core mechanics work and select libraries before building the MVP
 | Dec 2026 | Go host, native Kotlin client | See ADR-001 and ADR-002 | Libraries not yet verified (Phase 0) |
 | | | | |
 
-## Blocking Open Questions
+## Blocking Open Questions (Resolve at `T0.8` before Phase 1)
 
 1. First target game and emulator.
-2. MVP connection medium (Wi-Fi vs USB).
+2. MVP connection medium (Wi-Fi only vs Wi-Fi + USB).
 3. Available test phones (at least 2 models).
-4. Minimum Android SDK version.
+4. Minimum Android SDK version (API 28 vs API 30 vs API 31).
+5. Control channel encoding (`Protobuf` vs `JSON`/`CBOR`) & local Unix socket API format (HTTP/JSON vs JSON-RPC).
+6. UDP `udp_master_secret` source (host CSPRNG in `SlotAssigned` vs Noise ASK/chaining-key) & manual pairing UX.

@@ -1,16 +1,16 @@
 # ARCHITECTURE: Thumbwave
 
-Status: Draft 0.2 · December 2026
-Related documents: `PRD.md`, `PROTOCOL.md`, `ROADMAP.md`, `AGENTS.md`
+Status: Draft 0.3 · December 2026
+Related documents: `PRD.md`, `PROTOCOL.md`, `ROADMAP.md`, `GLOSSARY.md`, `AGENTS.md`
 
-This document records technology decisions and system structure. Items marked **[VERIFY]** are unproven and must be validated in Phase 0 before being relied upon.
+This document records technology decisions and system structure. Items marked **[VERIFY]** are unproven and must be validated before being relied upon.
 
 ## 1. System Overview
 
 ```text
 Host frontends (CLI / TUI / GUI)  --Local API (Unix socket)-->  thumbwaved (Go)
                                                                   |-- Generic backend (uinput + force feedback)
-                                                                  |-- DSU motion server (UDP, Cemuhook)
+                                                                  |-- Motion sidecar: DSU server (UDP, Cemuhook)
                                                                   |-- DualSense backend (Phase 3)
 Android (Kotlin)   <== Control channel (TCP, Noise) + Data channel (UDP, AEAD) ==>  thumbwaved
 Web (lite mode)    <== WebSocket (later: WebTransport) ==>                          thumbwaved
@@ -28,12 +28,12 @@ Core principles:
 
 | ID | Decision | Status | Rationale | Alternatives |
 |---|---|---|---|---|
-| ADR-001 | Host daemon written in **Go** | Proposed | Simple networking/concurrency, single static binary, approachable learning curve | Rust, C++ (easier DualSense path via `inputtino`) |
+| ADR-001 | Host daemon written in **Go** | Proposed | Simple networking/concurrency, single static binary (`CGO_ENABLED=0`), approachable learning curve | Rust, C++ (easier DualSense path via `inputtino`) |
 | ADR-002 | Android client written in **native Kotlin** | Proposed | Direct access to `VibrationEffect`, `SensorManager`, `NsdManager`, and low-latency touch handling | Flutter (haptic plugins exist but are less mature) |
 | ADR-003 | Transport: **TCP** for control (Noise) + **UDP** for high-rate data (AEAD with derived keys) | Proposed | Stale input/motion packets should be dropped, not retransmitted; control messages must be reliable | QUIC datagrams (limited/complex Android ecosystem) |
 | ADR-004 | Controller backends behind a **pluggable interface** | Accepted | Adding controller modes requires implementing a new backend without touching session or protocol logic | Monolithic uinput handler |
 | ADR-005 | **Local** UI haptics, **host-driven** game haptics | Accepted | Buttons remain responsive regardless of network latency or jitter | Host-echoed button haptics |
-| ADR-006 | Daemon runs as a **user service**, not root | Proposed | Access to `/dev/uinput` and `/dev/uhid` is granted cleanly via udev rules and group membership | Running as root (discouraged) |
+| ADR-006 | Daemon runs as a **user service**, not root | Proposed | Access to `/dev/uinput` and `/dev/uhid` is granted cleanly via udev rules (`uaccess` or `input` group) | Running as root (discouraged) |
 | ADR-007 | DualSense backend path decided in Phase 3: custom Go + `/dev/uhid` vs **companion process** using `inputtino` | Open | No mature Go equivalent to `inputtino` exists | cgo bindings to C++ |
 
 ## 3. Candidate Libraries
@@ -44,59 +44,58 @@ All candidates require **[VERIFY]** (maintenance status, license, feature covera
 
 | Need | Candidates |
 |---|---|
-| `uinput` + force feedback (Generic) | `ThomasT75/uinput` (fork with gamepad rumble), `viamrobotics/evdev` (pure Go), `jbdemonte/virtual-device` |
-| `uhid` (DualSense, Phase 3) | `psanford/uhid` (Go wrapper for `/dev/uhid`, last released 2021) |
-| Noise Protocol (TCP control) | `flynn/noise` |
-| UDP AEAD & key derivation | `golang.org/x/crypto/chacha20poly1305` and `golang.org/x/crypto/hkdf` (explicit nonces for out-of-order UDP) |
+| `uinput` + force feedback (Generic) | `ThomasT75/uinput`, `viamrobotics/evdev`, `jbdemonte/virtual-device`, or thin custom `golang.org/x/sys/unix` `ioctl` wrapper **[VERIFY Phase 0]** |
+| `uhid` (DualSense, Phase 3) | `psanford/uhid` (last released 2021) or `inputtino` companion process **[VERIFY Phase 3]** |
+| Noise Protocol (TCP control) | `flynn/noise` **[VERIFY Phase 0]** |
+| UDP AEAD & key derivation | `golang.org/x/crypto/chacha20poly1305` and `golang.org/x/crypto/hkdf` |
 | QUIC / WebTransport (optional, web) | `quic-go`, `webtransport-go` |
-| mDNS | Select an actively maintained Go package **[VERIFY]** |
+| mDNS | Select an actively maintained Go package **[VERIFY Phase 0]** |
 | CLI | `cobra` or equivalent |
 | TUI (optional) | Bubble Tea |
-
-Fallback for `uinput` FF: write a thin, self-contained `ioctl` wrapper directly against Linux `linux/uinput.h` and `linux/input.h`, since the kernel interface is stable, documented, and small.
 
 ### Client (Kotlin)
 
 | Need | Candidates |
 |---|---|
-| UI | Jetpack Compose (`Canvas` + `pointerInput` / `awaitPointerEventScope` for multitouch) **[VERIFY performance]** |
-| Haptics | `VibrationEffect`, `Vibrator` / `VibratorManager` (API 31+), `hasAmplitudeControl()`, composition primitives (API 30+) |
-| Sensors | `SensorManager` (gyroscope, accelerometer); sampling >200 Hz on Android 12+ requires `HIGH_SAMPLING_RATE_SENSORS` **[VERIFY]** |
-| Discovery | `NsdManager` (mDNS) |
-| QR scanning | Google Code Scanner (ML Kit); fallback: manual code input (or open-source CameraX + ZXing) for devices without Google Play Services |
-| Noise Protocol | `java-noise` **[VERIFY Android compatibility & maintenance]** |
-| UDP AEAD & HKDF | `javax.crypto.Cipher` (`ChaCha20-Poly1305`, API 28+) or Google Tink / Lazysodium **[VERIFY]** |
-| Keep screen awake | `FLAG_KEEP_SCREEN_ON` (active only on controller screen) |
+| UI | Jetpack Compose (`Canvas` + single-surface `pointerInput` / `awaitPointerEventScope`) **[VERIFY Phase 0]** |
+| Haptics | `VibrationEffect`, `Vibrator` / `VibratorManager` (API 31+), `VibrationAttributes` (API 33+), `hasAmplitudeControl()`, composition primitives (API 30+) |
+| Sensors | `SensorManager` (`TYPE_GYROSCOPE`, `TYPE_ACCELEROMETER`); >200 Hz on Android 12+ requires `HIGH_SAMPLING_RATE_SENSORS` **[VERIFY Phase 2]** |
+| Discovery | `NsdManager` (mDNS; use `registerServiceInfoCallback` on API 34+, serialized `resolveService` on API <34) |
+| QR scanning | Google Code Scanner (ML Kit); fallback: manual pairing for devices without Google Play Services |
+| Noise Protocol | `java-noise` **[VERIFY Phase 0]** |
+| UDP AEAD & HKDF | `javax.crypto.Cipher` (`ChaCha20-Poly1305`, API 28+) or Tink / Lazysodium **[VERIFY Phase 0]** |
+| Keep screen awake & Wi-Fi | `FLAG_KEEP_SCREEN_ON` (controller screen only), `WifiManager.WifiLock` (`WIFI_MODE_FULL_LOW_LATENCY`, API 29+) |
 
 ## 4. Repository Structure (Proposed Monorepo)
 
 ```text
 thumbwave/
 ├── AGENTS.md
+├── GLOSSARY.md
 ├── docs/
 │   ├── PRD.md
 │   ├── ARCHITECTURE.md
 │   ├── PROTOCOL.md
 │   └── ROADMAP.md
+├── spikes/                    # Phase 0 throwaway experiments (never imported by host/ or android/)
 ├── protocol/
-│   ├── control.proto          # control channel messages (proposed)
-│   └── testdata/              # shared test vectors (hex + JSON)
+│   └── testdata/              # shared test vectors (hex + JSON) + control schema
 ├── host/                      # Go module
 │   ├── cmd/thumbwaved/
 │   ├── cmd/thumbwavectl/
 │   └── internal/
-│       ├── session/           # connections, pairing, player slots
-│       ├── transport/         # TCP control (Noise), UDP data (AEAD)
-│       ├── model/             # InputState, Motion, Feedback
+│       ├── session/           # connections, pairing, player slots, superseding
+│       ├── transport/         # TCP control (Noise), UDP demuxer & AEAD
+│       ├── model/             # InputState, Motion, Feedback, ClientCaps
 │       ├── backend/           # generic/, dsu/, dualsense/
 │       ├── profile/           # per-game profiles
 │       ├── control/           # local API (Unix socket)
-│       └── doctor/            # permissions, group, and kernel module checks
+│       └── doctor/            # permissions, group, udev, and kernel module checks
 ├── android/                   # Gradle project
 │   └── app/src/main/.../
 │       ├── ui/                # Compose: screens, controller, layout editor
 │       ├── input/             # button/stick state & multitouch mapping
-│       ├── haptics/           # capability detection, rumble mapping, throttling
+│       ├── haptics/           # capability detection, RumbleMixer, UI/game arbitration
 │       ├── sensors/           # gyro & accelerometer capture, calibration
 │       ├── net/               # TCP/UDP transport, Noise, AEAD, mDNS discovery
 │       └── session/           # session state machine, failsafe watchdog
@@ -107,6 +106,15 @@ thumbwave/
 
 ```go
 // internal/model
+type ClientCaps struct {
+    HasVibrator         bool
+    HasAmplitudeControl bool
+    Primitives          uint32
+    Sensors             uint32 // bit 0 = gyro, bit 1 = accel
+    MaxSensorHz         uint16
+    AndroidSDK          uint16
+}
+
 type InputState struct {
     Seq     uint16
     Buttons uint32 // bitmask, see PROTOCOL.md
@@ -122,6 +130,7 @@ type Motion struct {
 }
 
 type RumbleEffect struct {
+    Seq      uint16 // logical rumble sequence
     ID       uint16
     Op       RumbleOp // Play, Stop, StopAll
     Strong   uint16
@@ -137,41 +146,59 @@ type Feedback struct {
 }
 ```
 
-## 6. Backend Interface
+*(Phase 3 DualSense will add optional touchpad contacts to `InputState` and adaptive trigger fields to `Feedback`.)*
+
+## 6. Backend & Motion Sidecar Interfaces
 
 ```go
 // internal/backend
 type Backend interface {
     Name() string
     // Create allocates a virtual device for the given player slot.
-    // Returned errors must describe the root cause (e.g., permissions, missing module)
-    // so the session manager can log diagnostics and fall back cleanly.
-    Create(slot int, caps ClientCaps) error
+    // Returned errors must describe the root cause (e.g., permissions, missing module).
+    Create(slot int, caps model.ClientCaps) error
     ApplyInput(s model.InputState) error
     ApplyMotion(m model.Motion) error
-    // Feedback emits game-originated effects (rumble, LED) to the session manager.
+    // Feedback emits game-originated effects. Closed by the backend when Close() completes.
     Feedback() <-chan model.Feedback
     Close() error
+}
+
+// MotionSink is implemented by the DSU sidecar server (runs alongside Generic).
+type MotionSink interface {
+    ApplyMotion(slot int, m model.Motion) error
+    ApplyInput(slot int, s model.InputState) error // optional button/slot state for Cemuhook
 }
 ```
 
 Rules and kernel notes:
 
-- `session` selects the backend from the active profile. If `Create` fails for DualSense, `session` falls back to Generic and notifies the client via `ModeChanged`.
-- The DSU server is a **motion sidecar**, not a virtual gamepad: it consumes `Motion` (and optional slot metadata) and can run alongside the Generic backend.
-- Switching backends calls `Close` followed by `Create`. The client is notified before and after.
-- **Generic `uinput` event loop:** The backend must continuously drain `EV_UINPUT` (`UI_FF_UPLOAD` / `UI_FF_ERASE`) and `EV_FF` events from the `/dev/uinput` file descriptor without blocking, otherwise games uploading force-feedback effects can stall in the kernel.
-- **Virtual device identity (VID/PID):** Choose and verify a standard gamepad VID/PID and axis/button layout (e.g., Xbox 360-compatible `0x045e:0x028e` vs custom) in Phase 0 so SDL2/SDL3, Proton, and Steam Input map controls reliably without requiring manual user remapping.
+- `session` selects the backend from the active profile. If `Create` fails for DualSense, `session` falls back to Generic and notifies the client via `ModeChanged`. If fallback also fails, `session` emits `Error(backend_unavailable)`.
+- Switching backends: send `StopAll`, emit `ModeChanged(switching=true)`, call `Close()` (waiting for `Feedback()` to close so `feedbackWriter` drains cleanly), call `Create()`, and emit `ModeChanged(switching=false)`.
+- **Generic `uinput` FF kernel handshake:** Configure `ff_effects_max` (e.g., 16) at device creation and open `/dev/uinput` with `O_NONBLOCK` (using Go's netpoller/`epoll` so `Close()` cleanly unblocks reads). Continuously handle:
+  - `EV_UINPUT` / `UI_FF_UPLOAD`: execute `UI_BEGIN_FF_UPLOAD`, store `ff_effect` parameters in an in-memory map keyed by `effect.id`, set `retval = 0`, execute `UI_END_FF_UPLOAD`.
+  - `EV_UINPUT` / `UI_FF_ERASE`: execute `UI_BEGIN_FF_ERASE`, remove `effect.id` from the map, set `retval = 0`, execute `UI_END_FF_ERASE`.
+  - `EV_FF`: resolve `effect_id` against the effect map (applying `FF_GAIN` scaling if received) and emit `Play` (`value > 0`) or `Stop` (`value == 0`) on `Feedback()`.
+- **Virtual device identity (VID/PID):** Verify a standard gamepad VID/PID and axis/button layout (e.g., Xbox 360-compatible `0x045e:0x028e` vs custom) in Phase 0 so SDL2/SDL3, Proton, and Steam Input map controls reliably.
 
-## 7. Host Concurrency Model (Go)
+## 7. Host Concurrency & Daemon Lifecycle (Go)
 
-Per client session:
+### Shared Daemon Goroutines
+- `udpDemuxer`: single goroutine reading the shared UDP port (`47801`), looking up active sessions by `session_id`, and dispatching datagrams to the session's `dataHandler`.
+- `tcpListener`: accepts Noise control connections and enforces unpaired idle timeouts.
+- `localAPI`: serves CLI/TUI/GUI requests over the Unix socket (`$XDG_RUNTIME_DIR/thumbwave/thumbwaved.sock`, mode `0600`; fallback `/tmp/thumbwave-$UID/` if unset; cleans up stale sockets on startup via dial-check).
 
+### Per-Session Goroutines
 - `controlReader`: reads and dispatches TCP control messages.
-- `dataReader`: reads UDP datagrams, authenticates/decrypts them, enforces the anti-replay window, updates the client's UDP return address on valid packets, and routes payloads.
-- `inputApplier`: applies the latest `InputState` to the backend (coalescing/dropping stale states).
-- `feedbackWriter`: reads from `Backend.Feedback()` and sends `RUMBLE` / `LIGHTBAR` updates to the client.
-- `watchdog`: monitors client liveness; on timeout, resets virtual controller input to neutral, cancels active effects, and frees the slot.
+- `inputApplier`: applies the latest `InputState` to the backend (and optional `MotionSink`), coalescing/dropping stale states.
+- `feedbackWriter`: reads from `Backend.Feedback()` (caching last RGB/LED for `LIGHTBAR`) and sends UDP `RUMBLE` / `LIGHTBAR` updates.
+- `watchdog`: monitors TCP and UDP liveness; on timeout, resets virtual input to neutral, cancels active effects, and frees the slot.
+
+### Graceful Shutdown (`SIGINT` / `SIGTERM`)
+1. Stop accepting new connections and stop mDNS advertisement.
+2. Send `StopAll` and `Disconnect` to all active sessions.
+3. Close all active `Backend`s (destroying `/dev/uinput` devices).
+4. Close and unlink the Unix socket.
 
 Principle: the fast data path must never block on the control path; use small buffered channels and drop stale updates rather than queuing latency.
 
@@ -179,42 +206,50 @@ Principle: the fast data path must never block on the control path; use small bu
 
 ```text
 Disconnected -> Handshaking -> Pairing (first time only) -> Connected -> Active
-Active -> Reconnecting -> Active
+Active -> Reconnecting -> Active   (fresh TCP + Noise_IK + new UDP keys/session_id)
 Active / Reconnecting -> Disconnected (timeout or Disconnect)
 ```
 
 - In `Active`: player slot is assigned, virtual backend is created, and data streams are running.
+- **Session superseding:** If an already-active trusted client reconnects before the host's 2 s watchdog fires, the host closes the stale session and rebinds the existing player slot and virtual gamepad to the new session without disconnecting the game.
 - Transitioning to `Reconnecting` or `Disconnected`: host sends `StopAll` (if reachable) and resets virtual input to neutral; client triggers the vibration failsafe immediately.
 
 ## 9. Android Client Architecture
 
-- `session`: mirrors the session state machine; owns the failsafe timer, lifecycle hooks (`onPause`/`onStop` immediately stop vibration and send neutral state), and reconnect loop.
-- `net`: TCP control (Noise), UDP data (AEAD), and mDNS discovery.
-- `input`: tracks multitouch pointers by pointer ID, maps gestures to `InputState`, sends periodic full state plus immediate updates on button changes.
-- `haptics`: detects device capabilities at startup, maps `RUMBLE` using the active strategy, throttles/coalesces rapid rumble updates to avoid Android vibrator stutter, and plays local UI haptics.
-- `sensors`: captures gyro/accelerometer data and applies bias calibration.
-- `ui`: Jetpack Compose screens; never accesses networking directly, only observes state and emits events to `session`.
+- **`session` (ViewModel / ForegroundService scope):** Survives configuration changes; owns the state machine, failsafe timer, and reconnect loop.
+  - `onPause`: immediately stops vibration and sends neutral `InputState` (safe against transient overlays).
+  - `onStop`: pauses/disconnects session cleanly and releases `WifiLock`.
+- **`net` (`Dispatchers.IO`):** TCP control (Noise), UDP data (AEAD), and `NsdManager` discovery (API 34+ `registerServiceInfoCallback`, serialized `resolveService` on API <34). Acquires `WIFI_MODE_FULL_LOW_LATENCY` lock (API 29+) while active.
+- **`input` (Main thread → lock-free/conflated state):** Single full-screen controller-surface `pointerInput` (`awaitPointerEventScope`) tracking pointers by `pointerId`, resetting pointers on `PointerEventType.Cancel`, applying `Modifier.systemGestureExclusion()` on edges, and updating `Canvas` without per-move Compose recomposition.
+- **`haptics`:**
+  - Startup capability detection (`VibratorManager` on API 31+, `Vibrator` fallback, `VibrationAttributes` on API 33+).
+  - **`RumbleMixer`:** Maintains active `RumbleEffect` map by `effect_id`, handles `delay_ms` scheduling and `duration_ms` expiry, mixes overlapping effects via `max(strong)/max(weak)`, and throttles rapid motor updates (e.g., max 20–30 Hz) to prevent LRA stutter.
+  - **UI-vs-game haptic arbitration:** Suppresses local UI button clicks while game rumble exceeds a configurable threshold (or re-asserts active rumble immediately after a short primitive) so button presses never silently kill ongoing game rumble.
+- **`sensors` (dedicated `HandlerThread`):** Captures `TYPE_GYROSCOPE` + `TYPE_ACCELEROMETER`, converts `SensorEvent.timestamp` (ns → µs), applies bias calibration.
+- **`ui`:** Jetpack Compose screens; never accesses networking directly, only observes state and emits events to `session`.
+- **Required Android Manifest Permissions:** `INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `CHANGE_WIFI_MULTICAST_STATE` (mDNS), `HIGH_SAMPLING_RATE_SENSORS` (Phase 2, API 31+).
 
 ## 10. Security
 
 - Pairing is mandatory before any input is accepted. Release builds must never include a pairing bypass.
-- Control channel uses Noise (`Noise_IK_25519_ChaChaPoly_SHA256` **[VERIFY]** support in both libraries). The QR code carries the host's static public key and a short-lived single-use token.
-- UDP session keys are derived from the Noise **transport secret** (never solely from the public handshake hash) with separate keys per direction (see `PROTOCOL.md` Section 2.2).
-- Daemon runs as an unprivileged user; `/dev/uinput` and `/dev/uhid` access is granted via documented udev rules and group membership.
-- Local control API listens only on a Unix domain socket with restrictive file permissions (`0600` inside `$XDG_RUNTIME_DIR/thumbwave/`).
+- Control channel uses `Noise_IK_25519_ChaChaPoly_SHA256` with unpaired idle timeout and rate-limited `PairRequest`.
+- UDP session keys are derived from secret key material (never solely from the public `handshake_hash`) with separate directional keys (`k_c2h`, `k_h2c`) and fresh keys on every reconnect.
+- Daemon runs as an unprivileged user; `/dev/uinput` and `/dev/uhid` access is granted via documented udev rules (shipped in `T1.8`).
+- Local control API listens only on a `0600` Unix domain socket.
 
 ## 11. Testing Strategy
 
-- **Unit tests:** protocol codec (using shared test vectors), rumble mapping, state machine, anti-replay window, and out-of-order rumble rejection.
-- **Host integration:** verify virtual gamepad appears in `evtest`, and verify force-feedback upload/play/stop/erase cycles with `fftest` (from `linuxconsole` / `joystick` tools).
-- **Real devices:** test matrix across 2–3 Android phones and 2–3 games or emulators.
-- **Latency:** end-to-end measurement harness from touch timestamp to virtual device event (see `ROADMAP.md`, T0.4).
+- **Unit tests:** protocol codec (shared test vectors), `RumbleMixer`, state machine, anti-replay 4-step pipeline, out-of-order `RUMBLE` rejection, and `uinput` ioctl struct ABI sizes.
+- **Host integration:** `evtest` device check + `fftest` upload/play/stop/erase verification.
+- **Real devices:** 2–3 Android phones and 2–3 games/emulators.
+- **Latency:** RTT/2 + host receive-to-`uinput` delta harness (avoids cross-device clock skew; see `ROADMAP.md`, `T0.4`).
 - **Crypto interop:** Go ↔ Kotlin Noise handshake + derived UDP AEAD test vectors.
 
-## 12. Open Technical Questions
+## 12. Open Technical Questions (Resolved at `T0.8` or Phase 3)
 
-1. Maturity and FF coverage of Go `uinput` libraries vs writing a thin custom `ioctl` wrapper (Phase 0).
+1. Go `uinput` FF library vs thin custom `golang.org/x/sys/unix` `ioctl` wrapper (Phase 0).
 2. `java-noise` compatibility across target Android versions (Phase 0).
-3. DualSense backend path: custom Go + `uhid` vs `inputtino` companion process (Phase 3).
-4. MVP connection medium (Wi-Fi vs USB). Note: `adb reverse` forwards TCP only, not UDP — USB support therefore requires either USB tethering (for UDP) or a TCP-only transport mode with `TCP_NODELAY` over `adb reverse` **[VERIFY]**.
-5. Whether and when to build the lightweight web client.
+3. Control channel encoding (`Protobuf` vs `JSON`/`CBOR`) and local Unix socket API format (HTTP/JSON vs JSON-RPC) (`T0.8`).
+4. UDP `udp_master_secret` source (host CSPRNG in `SlotAssigned` vs Noise ASK/chaining-key export) and manual pairing UX (`T0.8`).
+5. MVP connection medium (Wi-Fi vs USB tethering vs TCP-only `TCP_NODELAY` over `adb reverse`) (`T0.8`).
+6. DualSense backend path: custom Go + `/dev/uhid` vs `inputtino` companion process (Phase 3).
