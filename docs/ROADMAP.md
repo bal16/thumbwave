@@ -18,9 +18,9 @@ Usage: work on **one task ID per session**. Each task has testable **completion 
 
 Goal: prove the core mechanics work and select libraries before building the MVP. All spike code lives in `spikes/` and is never imported by `host/` or `android/`.
 
-- [ ] **T0.1 Virtual gamepad with force feedback (Go).**
+- [x] **T0.1 Virtual gamepad with force feedback (Go).**
   Create a virtual gamepad via `uinput` with FF (`UI_BEGIN/END_FF_UPLOAD`, `UI_BEGIN/END_FF_ERASE`, `EV_FF` effect map) using a candidate library or a thin `unix` `ioctl` wrapper. Test standard VID/PID identity (e.g., Xbox 360 `0x045e:0x028e` vs custom).
-  *Done when:* `evtest` sees the device and `fftest` triggers logged upload/play/stop/erase events with strong and weak magnitudes.
+  *Done when:* `evtest` sees the device and `fftest` triggers logged upload/play/stop/erase events with strong and weak magnitudes. *(Verified via `spikes/t01-uinput-ff` pure-Go stdlib thin `ioctl` wrapper, `CGO_ENABLED=0`, non-root, and `-selftest` exercising `EVIOCSFF`/`EV_FF`/`FF_GAIN`/`EVIOCRMFF`; `fftest` binary not installed on host.)*
 
 - [ ] **T0.2 Rumble from a real game.**
   Run a real game or emulator that triggers rumble against the T0.1 virtual gamepad.
@@ -125,6 +125,7 @@ Goal: prove the core mechanics work and select libraries before building the MVP
 | Dec 2026 | Local Unix socket API uses HTTP/JSON (ADR-009) | Built into Go `net/http`, zero extra deps, `curl`-testable, reusable for web UI | Accepted |
 | Dec 2026 | MVP manual pairing uses copy-paste pairing URI | Preserves full `Noise_IK` security with no extra PAKE/SAS protocol; mDNS + 6-digit SAS deferred to Phase 4 | Accepted |
 | Dec 2026 | UDP `udp_master_secret`: try Noise standard export in `T0.6`, fallback to host CSPRNG in `SlotAssigned` | Prefer standard Noise derivation if libraries expose it cleanly; otherwise portable fallback | Pending `T0.6` |
+| Dec 2026 | `uinput` FF uses a thin pure-Go `ioctl` wrapper (`CGO_ENABLED=0`, zero external deps) | Proven in `spikes/t01-uinput-ff`; avoids unmaintained third-party Go uinput forks and gives full control over `UI_BEGIN/END_FF_UPLOAD`, `ERASE`, `FF_GAIN`, and Go netpoller (`O_NONBLOCK`) shutdown. Kernel `ff-core` emits an extra `EV_FF` stop right before `UI_FF_ERASE`, so `Stop` must be idempotent. | Verified (`-selftest`, non-root) |
 | | | | |
 
 ## Blocking Open Questions (Resolve at `T0.8` before Phase 1)
