@@ -27,7 +27,7 @@
 ---
 
 > [!NOTE]
-> **Active development:** The Linux host daemon (`thumbwaved`) is implemented and tested. The host CLI (`thumbwavectl`) and Android client are next on the [roadmap](docs/ROADMAP.md).
+> **Active development:** The Linux host MVP (`thumbwaved`, `thumbwavectl`, and canonical udev rules) is complete and verified in CI. The Android client (Pre-`T1.10` gate & `T1.10`–`T1.15`) is next on the [roadmap](docs/ROADMAP.md).
 
 ## Why Thumbwave
 
@@ -47,7 +47,7 @@ Most phone gamepad apps only send button presses one way—touchscreens feel fla
 | **Encrypted transport** | `Noise_IK` TCP control + `HKDF-SHA256` keys + `ChaCha20-Poly1305` UDP + 128-packet anti-replay | Available |
 | **Pairing & device trust** | Single-use 120s CSPRNG tokens, rate-limited pairing, `0600` key store, instant revocation | Available |
 | **Discovery & local API** | mDNS (`_thumbwave._tcp`) over Wi-Fi LAN & USB tethering + `0600` Unix HTTP/JSON API | Available |
-| **Host CLI & udev tooling** | `thumbwavectl` (`pair` with QR, `status`, `devices`, `revoke`, `doctor`) | In progress |
+| **Host CLI & udev tooling** | `thumbwavectl` (`pair` with QR, `status`, `devices`, `revoke`, `doctor`) + `99-thumbwave.rules` | Available |
 | **Android client** | Kotlin + Jetpack Compose (`minSdk 30`), multitouch layout, local UI haptics, `RumbleMixer` | Planned |
 | **Motion & DualSense** | Cemuhook DSU gyro/accel sidecar, per-game profiles, virtual DualSense backend | Planned |
 
@@ -127,18 +127,19 @@ sequenceDiagram
 
 ### 1. Grant non-root `/dev/uinput` access
 
-Create `/etc/udev/rules.d/60-thumbwave.rules`:
-
-```udev
-KERNEL=="uinput", MODE="0660", GROUP="input", TAG+="uaccess", OPTIONS+="static_node=uinput"
-```
-
-Reload udev rules (and add yourself to the `input` group if your distro does not grant `uaccess`):
+Install the canonical udev rules from [host/packaging/udev/99-thumbwave.rules](host/packaging/udev/99-thumbwave.rules) (covers `/dev/uinput` and `/dev/uhid`; see [host/packaging/udev/README.md](host/packaging/udev/README.md) for details):
 
 ```bash
-sudo udevadm control --reload-rules && sudo udevadm trigger /dev/uinput
-# Optional if /dev/uinput is still not writable:
+sudo cp host/packaging/udev/99-thumbwave.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+# Optional if /dev/uinput is still not writable via uaccess:
 sudo usermod -aG input "$USER"   # log out and back in to apply
+```
+
+Verify your host setup with `thumbwavectl doctor`:
+
+```bash
+cd host && go run ./cmd/thumbwavectl doctor
 ```
 
 ### 2. Build & run tests
@@ -153,26 +154,24 @@ go vet ./...
 go test -race ./...
 ```
 
-### 3. Start `thumbwaved` and inspect the local API
+### 3. Start `thumbwaved` and use `thumbwavectl`
 
 ```bash
 cd host
 go run ./cmd/thumbwaved
 ```
 
-In another terminal, query the daemon over its `0600` Unix socket:
+In another terminal, manage pairing and sessions via `thumbwavectl`:
 
 ```bash
-SOCK="${XDG_RUNTIME_DIR}/thumbwave/thumbwaved.sock"
-
-curl -s --unix-socket "$SOCK" http://localhost/v1/status
-# {"host_name":"...","tcp_port":...,"udp_port":...,"active_sessions":0,"trusted_devices":0}
-
-curl -s --unix-socket "$SOCK" -X POST http://localhost/v1/pair
-curl -s --unix-socket "$SOCK" http://localhost/v1/devices
+cd host
+go run ./cmd/thumbwavectl status
+go run ./cmd/thumbwavectl pair        # renders terminal QR + copy-paste pairing URI
+go run ./cmd/thumbwavectl devices
+go run ./cmd/thumbwavectl revoke <device-id>
 ```
 
-Press `Ctrl+C` (`SIGINT`/`SIGTERM`) to shut down cleanly—active sessions receive `StopAll` + `Disconnect`, virtual gamepads are destroyed, and the socket file is removed.
+Press `Ctrl+C` (`SIGINT`/`SIGTERM`) on `thumbwaved` to shut down cleanly—active sessions receive `StopAll` + `Disconnect`, virtual gamepads are destroyed, and the `0600` Unix socket is removed.
 
 ## Documentation
 
@@ -182,6 +181,7 @@ Press `Ctrl+C` (`SIGINT`/`SIGTERM`) to shut down cleanly—active sessions recei
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Package layout, threading model, backend interfaces, and ADRs |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Wire format: Noise TCP framing, UDP AEAD datagrams, anti-replay, pairing URI |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Phased milestones, task checklist, and decision log |
+| [host/packaging/udev/README.md](host/packaging/udev/README.md) | Non-root udev setup for `/dev/uinput` and `/dev/uhid` |
 | [GLOSSARY.md](GLOSSARY.md) | Canonical domain terminology |
 | [AGENTS.md](AGENTS.md) | Contributor & AI coding assistant workflow and hard rules |
 
