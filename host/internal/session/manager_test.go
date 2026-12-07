@@ -496,9 +496,9 @@ func TestSessionSupersedingPreservesSlotAndBackend(t *testing.T) {
 	if be.Closed() {
 		t.Fatal("backend must NOT be closed on session supersede")
 	}
-	// Backend must NOT have received a neutral reset between sess1 and sess2.
-	if inputs := be.Inputs(); len(inputs) != 1 || inputs[0].Buttons != 0x05 {
-		t.Fatalf("backend inputs after supersede = %+v, want single non-neutral input", inputs)
+	// Backend remains open and resets virtual input to neutral on supersede (ARCHITECTURE.md §8).
+	if inputs := be.Inputs(); len(inputs) != 2 || inputs[0].Buttons != 0x05 || !inputs[1].IsNeutral() {
+		t.Fatalf("backend inputs after supersede = %+v, want [buttons=0x05, neutral]", inputs)
 	}
 
 	// Old session should be done.

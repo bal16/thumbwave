@@ -85,7 +85,8 @@ func NewManager(cfg Config) (*Manager, error) {
 }
 
 // Attach binds a paired NoiseConn for clientKey to a Player Slot, superseding
-// any active session for the same clientKey without resetting or closing its Backend.
+// any active session for the same clientKey without closing its Backend (resetting
+// virtual input to neutral and sending best-effort StopAll to the old session).
 func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.ClientCaps) (*Session, error) {
 	if nc == nil || len(clientKey) == 0 {
 		return nil, fmt.Errorf("attach session: %w", ErrInvalidAttach)
@@ -211,10 +212,13 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 		superseded.finishSuperseded()
 	}
 
-	// Register UDP handler before sending SlotAssigned so immediate client PINGs are not dropped.
+	// Register UDP handler and start goroutines under sess.mu, then unlock BEFORE
+	// network I/O (WriteControl) so Manager.Close()/supersede can never deadlock on a stalled peer.
 	if m.demuxer != nil {
 		m.demuxer.Register(sessionID, sess.handleUDP)
 	}
+	sess.start()
+	sess.mu.Unlock()
 
 	err = nc.WriteControl(transport.SlotAssigned{
 		SlotIndex:       uint8(slot),
@@ -223,13 +227,9 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 		UDPMasterSecret: base64.RawURLEncoding.EncodeToString(secret[:]),
 	})
 	if err != nil {
-		sess.mu.Unlock()
 		_ = sess.Close()
 		return nil, fmt.Errorf("attach session: write slot_assigned: %w", err)
 	}
-
-	sess.start()
-	sess.mu.Unlock()
 	return sess, nil
 }
 
@@ -368,9 +368,11 @@ func (s *Session) finishSuperseded() {
 	if s.demuxer != nil {
 		s.demuxer.Unregister(s.id)
 	}
+	bestEffortWriteControl(s.nc, transport.StopAll{RumbleSeq: s.nextRumbleSeq()}, stopAllWriteTimeout)
 	close(s.stopCh)
 	_ = s.nc.Close()
 	s.wg.Wait()
+	_ = s.backend.ApplyInput(model.NeutralInputState(0))
 	close(s.done)
 }
 
@@ -541,6 +543,10 @@ func (s *Session) controlReader() {
 	for {
 		msgType, _, err := s.nc.ReadControl()
 		if err != nil {
+			if errors.Is(err, transport.ErrUnknownControlType) {
+				s.touchLiveness()
+				continue
+			}
 			go func() { _ = s.Close() }()
 			return
 		}
