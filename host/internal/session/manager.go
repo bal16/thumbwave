@@ -282,6 +282,21 @@ func (m *Manager) SessionBySlot(slot int) *Session {
 	return m.slots[slot]
 }
 
+// DisconnectClient immediately closes any active session belonging to clientKey.
+func (m *Manager) DisconnectClient(clientKey []byte) bool {
+	if len(clientKey) == 0 {
+		return false
+	}
+	m.mu.Lock()
+	sess := m.byClient[string(clientKey)]
+	m.mu.Unlock()
+	if sess == nil {
+		return false
+	}
+	_ = sess.Close()
+	return true
+}
+
 // Close shuts down all active sessions and their virtual backends.
 func (m *Manager) Close() error {
 	m.mu.Lock()
