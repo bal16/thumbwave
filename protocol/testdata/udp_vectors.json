@@ -1,0 +1,94 @@
+{
+  "headers": [
+    {
+      "name": "valid_input_state_header",
+      "version": 0,
+      "type": 1,
+      "session_id": 287454020,
+      "counter": 72623859790382856,
+      "hex": "54570001443322110807060504030201"
+    }
+  ],
+  "invalid_headers": [
+    { "name": "bad_magic", "hex": "54580001443322110000000000000000" },
+    { "name": "unsupported_version", "hex": "54570101443322110000000000000000" },
+    { "name": "zero_session_id", "hex": "54570001000000000000000000000000" },
+    { "name": "truncated_15_bytes", "hex": "545700014433221100000000000000" }
+  ],
+  "input_states": [
+    {
+      "name": "extremes_and_buttons",
+      "seq": 42,
+      "buttons": 67589,
+      "lx": -32768,
+      "ly": 32767,
+      "rx": -1234,
+      "ry": 0,
+      "lt": 255,
+      "rt": 128,
+      "hex": "2a00050801000080ff7f2efb0000ff80"
+    }
+  ],
+  "motions": [
+    {
+      "name": "exact_f32_values",
+      "ts_us": 1000000,
+      "accel": [0.0, 9.5, -1.25],
+      "gyro": [1.0, -2.5, 0.5],
+      "rotation": 1,
+      "hex": "40420f000000000000000000000018410000a0bf0000803f000020c00000003f01"
+    }
+  ],
+  "invalid_motions": [
+    { "name": "nan_in_accel", "hex": "40420f00000000000000c07f000000000000000000000000000000000000000000" },
+    { "name": "pos_inf_in_gyro", "hex": "40420f0000000000000000000000000000000000000000000000807f0000000000" },
+    { "name": "neg_inf_in_gyro", "hex": "40420f00000000000000000000000000000000000000000000000000000080ff00" },
+    { "name": "invalid_rotation", "hex": "40420f000000000000000000000000000000000000000000000000000000000004" },
+    { "name": "short_32_bytes", "hex": "40420f0000000000000000000000000000000000000000000000000000000000" }
+  ],
+  "rumbles": [
+    {
+      "name": "play_strong_weak",
+      "rumble_seq": 7,
+      "effect_id": 3,
+      "op": 1,
+      "strong": 62258,
+      "weak": 54300,
+      "duration_ms": 500,
+      "delay_ms": 20,
+      "hex": "070003000132f31cd4f4011400"
+    }
+  ],
+  "invalid_rumbles": [
+    { "name": "invalid_op_zero", "hex": "070003000032f31cd4f4011400" },
+    { "name": "invalid_op_four", "hex": "070003000432f31cd4f4011400" },
+    { "name": "short_12_bytes", "hex": "070003000132f31cd4f40114" }
+  ],
+  "lightbars": [
+    {
+      "name": "rgb_and_player_led",
+      "r": 16,
+      "g": 128,
+      "b": 255,
+      "player_led": 4,
+      "hex": "1080ff04"
+    }
+  ],
+  "pings": [
+    {
+      "name": "standard_ping",
+      "token": 3735928559,
+      "ts_us": 72623859790382856,
+      "hex": "efbeadde0807060504030201"
+    }
+  ],
+  "pongs": [
+    {
+      "name": "standard_pong",
+      "token": 3735928559,
+      "ts_us": 72623859790382856,
+      "peer_ts_us": 1230066625199609624,
+      "hex": "efbeadde08070605040302011817161514131211"
+    }
+  ]
+}
