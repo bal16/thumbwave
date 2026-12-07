@@ -53,7 +53,8 @@ All candidates require **[VERIFY]** (maintenance status, license, feature covera
 | UDP AEAD & key derivation | `golang.org/x/crypto/chacha20poly1305` and `golang.org/x/crypto/hkdf` (verified in `T0.6`) |
 | QUIC / WebTransport (optional, web) | `quic-go`, `webtransport-go` |
 | mDNS | `github.com/grandcat/zeroconf` (pure Go, interface filtering for LAN + USB tethering) |
-| CLI | Go stdlib `flag` or `cobra` |
+| CLI | Go stdlib `flag` |
+| Terminal QR code | `github.com/skip2/go-qrcode` (pure Go, `CGO_ENABLED=0`, zero transitive deps, built-in UTF-8 half-block `ToSmallString`; alternatives: `rsc.io/qr`, custom QR encoder) |
 | TUI (optional) | Bubble Tea |
 
 ### Client (Kotlin)
