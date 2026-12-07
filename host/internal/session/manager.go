@@ -37,8 +37,6 @@ type Config struct {
 	WatchdogTimeout time.Duration
 	PingInterval    time.Duration
 	Demuxer         *UDPDemuxer
-	UDPPort         uint16
-	HostName        string
 }
 
 // Manager owns Player Slots, active client sessions, and session superseding.
@@ -48,8 +46,6 @@ type Manager struct {
 	watchdogTimeout time.Duration
 	pingInterval    time.Duration
 	demuxer         *UDPDemuxer
-	udpPort         uint16
-	hostName        string
 
 	mu       sync.Mutex
 	closed   bool
@@ -82,8 +78,6 @@ func NewManager(cfg Config) (*Manager, error) {
 		watchdogTimeout: watchdogTimeout,
 		pingInterval:    pingInterval,
 		demuxer:         cfg.Demuxer,
-		udpPort:         cfg.UDPPort,
-		hostName:        cfg.HostName,
 		slots:           make([]*Session, maxSlots),
 		byClient:        make(map[string]*Session),
 		byID:            make(map[uint32]*Session),
@@ -194,12 +188,16 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 		demuxer:         m.demuxer,
 		watchdogTimeout: m.watchdogTimeout,
 		pingInterval:    m.pingInterval,
+		startedAt:       time.Now(),
 		inputCh:         make(chan model.InputState, 1),
+		motionCh:        make(chan model.Motion, 1),
 		stopCh:          make(chan struct{}),
 		done:            make(chan struct{}),
 	}
-	sess.lastSeen.Store(time.Now().UnixNano())
 
+	// Hold sess.mu across publication until goroutines start so concurrent Close/supersede
+	// cannot race WaitGroup.Add/Wait or leak demuxer registration.
+	sess.mu.Lock()
 	if superseded != nil {
 		delete(m.byID, superseded.id)
 	}
@@ -225,11 +223,13 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 		UDPMasterSecret: base64.RawURLEncoding.EncodeToString(secret[:]),
 	})
 	if err != nil {
+		sess.mu.Unlock()
 		_ = sess.Close()
 		return nil, fmt.Errorf("attach session: write slot_assigned: %w", err)
 	}
 
 	sess.start()
+	sess.mu.Unlock()
 	return sess, nil
 }
 
@@ -312,15 +312,17 @@ type Session struct {
 	demuxer         *UDPDemuxer
 	watchdogTimeout time.Duration
 	pingInterval    time.Duration
+	startedAt       time.Time
 
-	inputCh chan model.InputState
-	stopCh  chan struct{}
-	done    chan struct{}
-	wg      sync.WaitGroup
+	inputCh  chan model.InputState
+	motionCh chan model.Motion
+	stopCh   chan struct{}
+	done     chan struct{}
+	wg       sync.WaitGroup
 
-	lastSeen  atomic.Int64
-	rumbleSeq atomic.Uint32
-	pingToken atomic.Uint32
+	lastSeenNs atomic.Int64 // monotonic nanoseconds elapsed since startedAt
+	rumbleSeq  atomic.Uint32
+	pingToken  atomic.Uint32
 
 	inputMu    sync.Mutex
 	hasInput   bool
@@ -416,12 +418,24 @@ func (s *Session) nextRumbleSeq() uint16 {
 	return uint16(s.rumbleSeq.Add(1))
 }
 
+func (s *Session) touchLiveness() {
+	s.lastSeenNs.Store(int64(time.Since(s.startedAt)))
+}
+
+func (s *Session) monotonicMicros() uint64 {
+	us := time.Since(s.startedAt).Microseconds()
+	if us < 0 {
+		return 0
+	}
+	return uint64(us)
+}
+
 func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 	hdr, pt, err := s.udpCipher.Open(pkt, from)
 	if err != nil {
 		return
 	}
-	s.lastSeen.Store(time.Now().UnixNano())
+	s.touchLiveness()
 
 	switch hdr.Type {
 	case transport.MsgPing:
@@ -432,7 +446,7 @@ func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 		pong := transport.EncodePong(transport.PongPacket{
 			Token:           ping.Token,
 			TimestampUs:     ping.TimestampUs,
-			PeerTimestampUs: uint64(time.Now().UnixMicro()),
+			PeerTimestampUs: s.monotonicMicros(),
 		})
 		if addr := s.udpCipher.RemoteAddr(); addr != nil && s.demuxer != nil {
 			if out, err := s.udpCipher.Seal(transport.MsgPong, pong[:]); err == nil {
@@ -465,21 +479,36 @@ func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 		if err != nil {
 			return
 		}
-		s.inputMu.Lock()
-		if s.hasMotion && hdr.Counter < s.lastMotion {
-			s.inputMu.Unlock()
-			return
-		}
-		s.hasMotion = true
-		s.lastMotion = hdr.Counter
-		s.inputMu.Unlock()
-
-		_ = s.backend.ApplyMotion(model.Motion{
+		s.enqueueMotion(hdr.Counter, model.Motion{
 			TimestampUs: mp.TimestampUs,
 			Accel:       mp.Accel,
 			Gyro:        mp.Gyro,
 			Rotation:    mp.Rotation,
 		})
+	}
+}
+
+func (s *Session) enqueueMotion(counter uint64, m model.Motion) {
+	s.inputMu.Lock()
+	if s.hasMotion && counter < s.lastMotion {
+		s.inputMu.Unlock()
+		return
+	}
+	s.hasMotion = true
+	s.lastMotion = counter
+	s.inputMu.Unlock()
+
+	select {
+	case s.motionCh <- m:
+	default:
+		select {
+		case <-s.motionCh:
+		default:
+		}
+		select {
+		case s.motionCh <- m:
+		default:
+		}
 	}
 }
 
@@ -515,7 +544,7 @@ func (s *Session) controlReader() {
 			go func() { _ = s.Close() }()
 			return
 		}
-		s.lastSeen.Store(time.Now().UnixNano())
+		s.touchLiveness()
 
 		switch msgType {
 		case transport.CtrlDisconnect:
@@ -538,6 +567,8 @@ func (s *Session) inputApplier() {
 			return
 		case state := <-s.inputCh:
 			_ = s.backend.ApplyInput(state)
+		case m := <-s.motionCh:
+			_ = s.backend.ApplyMotion(m)
 		}
 	}
 }
@@ -621,7 +652,7 @@ func (s *Session) watchdog() {
 		case <-s.stopCh:
 			return
 		case now := <-ticker.C:
-			if now.Sub(time.Unix(0, s.lastSeen.Load())) >= s.watchdogTimeout {
+			if time.Duration(int64(time.Since(s.startedAt))-s.lastSeenNs.Load()) >= s.watchdogTimeout {
 				go func() { _ = s.Close() }()
 				return
 			}
@@ -629,7 +660,7 @@ func (s *Session) watchdog() {
 				if addr := s.udpCipher.RemoteAddr(); addr != nil && s.demuxer != nil {
 					pt := transport.EncodePing(transport.PingPacket{
 						Token:       s.pingToken.Add(1),
-						TimestampUs: uint64(now.UnixMicro()),
+						TimestampUs: s.monotonicMicros(),
 					})
 					if pkt, err := s.udpCipher.Seal(transport.MsgPing, pt[:]); err == nil {
 						_ = s.demuxer.SendTo(pkt, addr)
