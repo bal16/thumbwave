@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/flynn/noise"
@@ -22,6 +21,7 @@ const (
 var (
 	ErrNonEmptyHandshakePayload = errors.New("non-empty Noise handshake payload")
 	ErrNoiseFrameTooLarge       = errors.New("Noise frame exceeds 65535 bytes")
+	ErrUnexpectedUnpairedMsg    = errors.New("unexpected control message on unpaired connection")
 
 	noiseSuite = noise.NewCipherSuite(noise.DH25519, noise.CipherChaChaPoly, noise.HashSHA256)
 )
@@ -31,7 +31,11 @@ func GenerateStaticKeypair(rng io.Reader) (noise.DHKey, error) {
 	if rng == nil {
 		rng = rand.Reader
 	}
-	return noiseSuite.GenerateKeypair(rng)
+	kp, err := noiseSuite.GenerateKeypair(rng)
+	if err != nil {
+		return noise.DHKey{}, fmt.Errorf("generate static keypair: %w", err)
+	}
+	return kp, nil
 }
 
 // NoiseConn wraps a TCP connection authenticated and encrypted with Noise_IK_25519_ChaChaPoly_SHA256.
@@ -42,7 +46,9 @@ type NoiseConn struct {
 	peerStatic    []byte
 	handshakeHash []byte
 	idleTimeout   time.Duration
-	paired        atomic.Bool
+
+	stateMu sync.Mutex
+	paired  bool
 
 	readMu  sync.Mutex
 	writeMu sync.Mutex
@@ -50,13 +56,19 @@ type NoiseConn struct {
 
 // AcceptNoise performs the responder side of Noise_IK over conn.
 // The returned NoiseConn starts in unpaired state with idleTimeout (default 5s).
-func AcceptNoise(conn net.Conn, hostStatic noise.DHKey, idleTimeout time.Duration, rng io.Reader) (*NoiseConn, error) {
+func AcceptNoise(conn net.Conn, hostStatic noise.DHKey, idleTimeout time.Duration, rng io.Reader) (nc *NoiseConn, retErr error) {
 	if idleTimeout <= 0 {
 		idleTimeout = UnpairedIdleTimeout
 	}
 	if rng == nil {
 		rng = rand.Reader
 	}
+	defer func() {
+		if retErr != nil {
+			_ = conn.Close()
+		}
+	}()
+
 	if err := conn.SetDeadline(time.Now().Add(idleTimeout)); err != nil {
 		return nil, fmt.Errorf("set handshake deadline: %w", err)
 	}
@@ -75,26 +87,21 @@ func AcceptNoise(conn net.Conn, hostStatic noise.DHKey, idleTimeout time.Duratio
 
 	msg1, err := readNoiseFrame(conn)
 	if err != nil {
-		_ = conn.Close()
 		return nil, fmt.Errorf("read handshake msg1: %w", err)
 	}
 	payload1, _, _, err := hs.ReadMessage(nil, msg1)
 	if err != nil {
-		_ = conn.Close()
 		return nil, fmt.Errorf("process handshake msg1: %w", err)
 	}
 	if len(payload1) != 0 {
-		_ = conn.Close()
 		return nil, fmt.Errorf("handshake msg1: %w", ErrNonEmptyHandshakePayload)
 	}
 
 	msg2, csRecv, csSend, err := hs.WriteMessage(nil, nil)
 	if err != nil {
-		_ = conn.Close()
 		return nil, fmt.Errorf("build handshake msg2: %w", err)
 	}
 	if err := writeNoiseFrame(conn, msg2); err != nil {
-		_ = conn.Close()
 		return nil, fmt.Errorf("write handshake msg2: %w", err)
 	}
 	_ = conn.SetWriteDeadline(time.Time{})
@@ -147,16 +154,15 @@ func DialNoise(conn net.Conn, clientStatic noise.DHKey, hostStaticPub []byte, rn
 		return nil, fmt.Errorf("handshake msg2: %w", ErrNonEmptyHandshakePayload)
 	}
 
-	nc := &NoiseConn{
+	return &NoiseConn{
 		conn:          conn,
 		sendCS:        csSend,
 		recvCS:        csRecv,
 		peerStatic:    append([]byte(nil), hs.PeerStatic()...),
 		handshakeHash: append([]byte(nil), hs.ChannelBinding()...),
 		idleTimeout:   UnpairedIdleTimeout,
-	}
-	nc.paired.Store(true)
-	return nc, nil
+		paired:        true,
+	}, nil
 }
 
 func (c *NoiseConn) PeerStatic() []byte {
@@ -169,10 +175,12 @@ func (c *NoiseConn) HandshakeHash() []byte {
 
 // SetPaired marks whether the connection is paired. Paired connections clear the unpaired idle deadline.
 func (c *NoiseConn) SetPaired(paired bool) {
-	c.paired.Store(paired)
+	c.stateMu.Lock()
+	c.paired = paired
 	if paired {
 		_ = c.conn.SetReadDeadline(time.Time{})
 	}
+	c.stateMu.Unlock()
 }
 
 // WriteRaw encrypts plaintext as a Noise transport message with a 2-byte BE length prefix.
@@ -187,7 +195,10 @@ func (c *NoiseConn) WriteRaw(plaintext []byte) error {
 	if err != nil {
 		return fmt.Errorf("noise encrypt: %w", err)
 	}
-	return writeNoiseFrame(c.conn, ct)
+	if err := writeNoiseFrame(c.conn, ct); err != nil {
+		return fmt.Errorf("write noise frame: %w", err)
+	}
+	return nil
 }
 
 func (c *NoiseConn) WriteControl(msg ControlMessage) error {
@@ -199,39 +210,43 @@ func (c *NoiseConn) WriteControl(msg ControlMessage) error {
 }
 
 // ReadControl reads, decrypts, and decodes the next control message.
-// Unpaired connections enforce the idle timeout and close immediately on any error.
-func (c *NoiseConn) ReadControl() (uint8, ControlMessage, error) {
+// Unpaired connections enforce the idle timeout, reject non-PairRequest messages,
+// and close TCP immediately on any error.
+func (c *NoiseConn) ReadControl() (msgType uint8, msg ControlMessage, retErr error) {
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
 
-	unpaired := !c.paired.Load()
+	c.stateMu.Lock()
+	unpaired := !c.paired
 	if unpaired {
 		if err := c.conn.SetReadDeadline(time.Now().Add(c.idleTimeout)); err != nil {
+			c.stateMu.Unlock()
 			_ = c.conn.Close()
 			return 0, nil, fmt.Errorf("set unpaired read deadline: %w", err)
 		}
 	}
+	c.stateMu.Unlock()
+
+	defer func() {
+		if retErr != nil && unpaired {
+			_ = c.conn.Close()
+		}
+	}()
 
 	ct, err := readNoiseFrame(c.conn)
 	if err != nil {
-		if unpaired {
-			_ = c.conn.Close()
-		}
-		return 0, nil, err
+		return 0, nil, fmt.Errorf("read noise frame: %w", err)
 	}
 	pt, err := c.recvCS.Decrypt(nil, nil, ct)
 	if err != nil {
-		if unpaired {
-			_ = c.conn.Close()
-		}
 		return 0, nil, fmt.Errorf("noise decrypt: %w", err)
 	}
-	msgType, msg, err := DecodeControl(pt)
+	msgType, msg, err = DecodeControl(pt)
 	if err != nil {
-		if unpaired {
-			_ = c.conn.Close()
-		}
 		return msgType, nil, err
+	}
+	if unpaired && msgType != CtrlPairRequest {
+		return msgType, nil, fmt.Errorf("unpaired read 0x%02x: %w", msgType, ErrUnexpectedUnpairedMsg)
 	}
 	return msgType, msg, nil
 }

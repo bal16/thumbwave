@@ -208,4 +208,36 @@ func TestNoiseUnpairedIdleTimeoutAndInvalidControlClose(t *testing.T) {
 			t.Fatal("expected client read to fail after host closed unpaired connection")
 		}
 	})
+
+	t.Run("unpaired_non_pair_request_closes_immediately", func(t *testing.T) {
+		cConn, hConn := net.Pipe()
+		defer cConn.Close()
+		hostErr := make(chan error, 1)
+		go func() {
+			nc, err := transport.AcceptNoise(hConn, hostStatic, 2*time.Second, nil)
+			if err != nil {
+				hostErr <- err
+				return
+			}
+			_, _, err = nc.ReadControl()
+			hostErr <- err
+		}()
+
+		clientNC, err := transport.DialNoise(cConn, clientStatic, hostStatic.Public, nil)
+		if err != nil {
+			t.Fatalf("DialNoise: %v", err)
+		}
+		defer clientNC.Close()
+
+		if err := clientNC.WriteControl(transport.SetMode{Mode: "generic"}); err != nil {
+			t.Fatalf("WriteControl: %v", err)
+		}
+		if err := <-hostErr; !errors.Is(err, transport.ErrUnexpectedUnpairedMsg) {
+			t.Fatalf("got %v, want ErrUnexpectedUnpairedMsg", err)
+		}
+		_ = cConn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+		if _, _, err := clientNC.ReadControl(); err == nil {
+			t.Fatal("expected client read to fail after host closed unpaired connection")
+		}
+	})
 }

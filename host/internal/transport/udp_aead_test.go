@@ -179,6 +179,9 @@ func TestReconnectUsesFreshHandshakeKeysSessionIDAndZeroCounter(t *testing.T) {
 		}
 		hNC := <-done
 		defer cNC.Close()
+		if hNC == nil {
+			t.Fatal("AcceptNoise failed")
+		}
 		defer hNC.Close()
 
 		secret, err := transport.NewUDPMasterSecret(nil)
