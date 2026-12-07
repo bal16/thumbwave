@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux && (amd64 || arm64 || riscv64 || loong64)
 
 package generic
 
@@ -155,14 +155,6 @@ type uinputFFErase struct {
 	EffectID  uint32
 }
 
-func ioctl(fd, req, arg uintptr) error {
-	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, req, arg)
-	if errno != 0 {
-		return errno
-	}
-	return nil
-}
-
 func ioctlFile(f *os.File, req, arg uintptr) error {
 	rc, err := f.SyscallConn()
 	if err != nil {
@@ -170,7 +162,28 @@ func ioctlFile(f *os.File, req, arg uintptr) error {
 	}
 	var ioctlErr error
 	if err := rc.Control(func(fd uintptr) {
-		ioctlErr = ioctl(fd, req, arg)
+		_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, req, arg)
+		if errno != 0 {
+			ioctlErr = errno
+		}
+	}); err != nil {
+		return err
+	}
+	return ioctlErr
+}
+
+// ioctlFilePtr converts ptr to uintptr only inside syscall.Syscall to obey Go unsafe.Pointer Rule 4.
+func ioctlFilePtr(f *os.File, req uintptr, ptr unsafe.Pointer) error {
+	rc, err := f.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var ioctlErr error
+	if err := rc.Control(func(fd uintptr) {
+		_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, req, uintptr(ptr))
+		if errno != 0 {
+			ioctlErr = errno
+		}
 	}); err != nil {
 		return err
 	}
@@ -224,7 +237,7 @@ func openLinuxUinputDevice() (uinputDevice, error) {
 		if err := ioctlFile(f, uiSetAbsBit, uintptr(axes[i].Code)); err != nil {
 			return nil, fmt.Errorf("UI_SET_ABSBIT(0x%x): %w", axes[i].Code, err)
 		}
-		if err := ioctlFile(f, uiAbsSetup, uintptr(unsafe.Pointer(&axes[i]))); err != nil {
+		if err := ioctlFilePtr(f, uiAbsSetup, unsafe.Pointer(&axes[i])); err != nil {
 			return nil, fmt.Errorf("UI_ABS_SETUP(0x%x): %w", axes[i].Code, err)
 		}
 	}
@@ -245,7 +258,7 @@ func openLinuxUinputDevice() (uinputDevice, error) {
 	copy(setup.Name[:], x360Name)
 	setup.FFEffectsMax = ffEffectsMax
 
-	if err := ioctlFile(f, uiDevSetup, uintptr(unsafe.Pointer(&setup))); err != nil {
+	if err := ioctlFilePtr(f, uiDevSetup, unsafe.Pointer(&setup)); err != nil {
 		return nil, fmt.Errorf("UI_DEV_SETUP: %w", err)
 	}
 	if err := ioctlFile(f, uiDevCreate, 0); err != nil {
@@ -279,19 +292,19 @@ func (d *linuxUinputDevice) readEvent() (inputEvent, error) {
 }
 
 func (d *linuxUinputDevice) beginFFUpload(up *uinputFFUpload) error {
-	return ioctlFile(d.file, uiBeginFFUpload, uintptr(unsafe.Pointer(up)))
+	return ioctlFilePtr(d.file, uiBeginFFUpload, unsafe.Pointer(up))
 }
 
 func (d *linuxUinputDevice) endFFUpload(up *uinputFFUpload) error {
-	return ioctlFile(d.file, uiEndFFUpload, uintptr(unsafe.Pointer(up)))
+	return ioctlFilePtr(d.file, uiEndFFUpload, unsafe.Pointer(up))
 }
 
 func (d *linuxUinputDevice) beginFFErase(er *uinputFFErase) error {
-	return ioctlFile(d.file, uiBeginFFErase, uintptr(unsafe.Pointer(er)))
+	return ioctlFilePtr(d.file, uiBeginFFErase, unsafe.Pointer(er))
 }
 
 func (d *linuxUinputDevice) endFFErase(er *uinputFFErase) error {
-	return ioctlFile(d.file, uiEndFFErase, uintptr(unsafe.Pointer(er)))
+	return ioctlFilePtr(d.file, uiEndFFErase, unsafe.Pointer(er))
 }
 
 func (d *linuxUinputDevice) close() error {
