@@ -7,9 +7,12 @@
 </p>
 
 <p align="center">
+  <!-- Uncomment once the repository is public:
   <a href="https://github.com/bal16/thumbwave/actions/workflows/ci.yml">
     <img src="https://shieldcn.dev/github/ci/bal16/thumbwave.svg?workflow=ci.yml&branch=main&variant=outline&animate=pulse&font=geist-mono" alt="Host CI" />
   </a>
+  <img src="https://shieldcn.dev/github/license/bal16/thumbwave.svg?variant=outline&font=geist-mono" alt="License" />
+  -->
   <img src="https://shieldcn.dev/badge/go-1.26%2B-00ADD8.svg?logo=go&variant=outline&font=geist-mono" alt="Go 1.26+" />
   <img src="https://shieldcn.dev/badge/host-Linux%20uinput-FCC624.svg?logo=linux&variant=outline&font=geist-mono" alt="Linux Host" />
   <img src="https://shieldcn.dev/badge/client-Android%2011%2B-3DDC84.svg?logo=android&variant=outline&font=geist-mono" alt="Android 11+ Client" />
