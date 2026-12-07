@@ -357,8 +357,16 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 		_ = nc.Close()
 		return
 	}
-	if hello.DeviceName != "" {
-		_, _ = d.store.Add(peerKey, hello.DeviceName)
+	trusted, _ := d.store.UpdateName(peerKey, hello.DeviceName)
+	if !trusted {
+		_ = conn.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
+		_ = nc.WriteControl(transport.ControlError{
+			Code:    transport.ErrCodeNotPaired,
+			Name:    "not_paired",
+			Message: "client is not paired",
+		})
+		_ = nc.Close()
+		return
 	}
 
 	if err := nc.WriteControl(transport.ServerHello{
@@ -381,8 +389,14 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 	}
 	stopCancel()
 	stopCancel = nil
-	if _, err := d.sessions.Attach(nc, peerKey, caps); err != nil {
+	sess, err := d.sessions.Attach(nc, peerKey, caps)
+	if err != nil {
 		_ = nc.Close()
+		return
+	}
+	// Close any TOCTOU window if the client was revoked concurrently with Attach.
+	if !d.store.IsTrusted(peerKey) {
+		_ = sess.Close()
 		return
 	}
 }

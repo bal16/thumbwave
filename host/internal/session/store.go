@@ -121,6 +121,32 @@ func (s *DeviceStore) Add(pubKey []byte, name string) (TrustedDevice, error) {
 	return dev, nil
 }
 
+// UpdateName updates a Trusted Client's display name only if its key is still trusted.
+// Returns (false, nil) if the key is not present (e.g., revoked concurrently), never re-inserting it.
+func (s *DeviceStore) UpdateName(pubKey []byte, name string) (bool, error) {
+	if len(pubKey) != expectedPubKeyLen {
+		return false, fmt.Errorf("update trusted device name: %w: got %d", ErrInvalidPublicKey, len(pubKey))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	k := string(pubKey)
+	existing, ok := s.byKey[k]
+	if !ok {
+		return false, nil
+	}
+	if name != "" && existing.Name != name {
+		prev := existing
+		existing.Name = name
+		s.byKey[k] = existing
+		if err := s.saveLocked(); err != nil {
+			s.byKey[k] = prev
+			return true, err
+		}
+	}
+	return true, nil
+}
+
 func (s *DeviceStore) List() []TrustedDevice {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
