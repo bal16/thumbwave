@@ -63,8 +63,12 @@ func NewServer(sockPath string, api API) (*Server, error) {
 	if sockPath == "" {
 		sockPath = DefaultSocketPath()
 	}
-	if err := os.MkdirAll(filepath.Dir(sockPath), 0700); err != nil {
+	dir := filepath.Dir(sockPath)
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, fmt.Errorf("create socket dir: %w", err)
+	}
+	if err := os.Chmod(dir, 0700); err != nil {
+		return nil, fmt.Errorf("chmod socket dir: %w", err)
 	}
 
 	if _, err := os.Stat(sockPath); err == nil {
@@ -138,13 +142,17 @@ func (s *Server) Serve() error {
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
-	return err
+	return fmt.Errorf("serve unix api: %w", err)
 }
 
 func (s *Server) Close(ctx context.Context) error {
 	err := s.httpSrv.Shutdown(ctx)
+	_ = s.ln.Close()
 	_ = os.Remove(s.sockPath)
-	return err
+	if err != nil {
+		return fmt.Errorf("shutdown unix api: %w", err)
+	}
+	return nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

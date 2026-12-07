@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -155,12 +156,15 @@ func (d *Daemon) Start() (retErr error) {
 	d.apiSrv = apiSrv
 
 	if !d.cfg.DisableMDNS {
-		ifaces, _ := net.Interfaces()
-		filtered := control.FilterLANInterfaces(ifaces)
-		if len(filtered) > 0 {
+		ifaces, err := net.Interfaces()
+		if err != nil {
+			log.Printf("thumbwaved: mDNS interface lookup failed: %v", err)
+		} else if filtered := control.FilterLANInterfaces(ifaces); len(filtered) > 0 {
 			txt := control.MDNSTXTRecords(d.cfg.HostName, d.hostKey.Public)
 			srv, err := zeroconf.Register(d.cfg.HostName, mdnsService, mdnsDomain, d.TCPPort(), txt, filtered)
-			if err == nil {
+			if err != nil {
+				log.Printf("thumbwaved: mDNS registration failed: %v", err)
+			} else {
 				d.mdnsSrv = srv
 			}
 		}
@@ -246,7 +250,7 @@ func (d *Daemon) Shutdown(ctx context.Context) error {
 func (d *Daemon) CreatePair() (control.PairResponse, error) {
 	tok, exp, err := d.pairMgr.IssueToken()
 	if err != nil {
-		return control.PairResponse{}, err
+		return control.PairResponse{}, fmt.Errorf("create pair: %w", err)
 	}
 	ifaces, _ := net.Interfaces()
 	hosts := control.CandidateHosts(ifaces, d.TCPPort())
@@ -283,7 +287,11 @@ func (d *Daemon) ListDevices() []session.TrustedDevice {
 
 // RevokeDevice implements control.API.
 func (d *Daemon) RevokeDevice(id string) (bool, error) {
-	return d.pairMgr.RevokeAndDisconnect(id, d.sessions)
+	ok, err := d.pairMgr.RevokeAndDisconnect(id, d.sessions)
+	if err != nil {
+		return false, fmt.Errorf("revoke device: %w", err)
+	}
+	return ok, nil
 }
 
 func (d *Daemon) acceptLoop() {
@@ -305,6 +313,14 @@ func (d *Daemon) acceptLoop() {
 }
 
 func (d *Daemon) handleTCPConn(conn net.Conn) {
+	// Ensure Shutdown() cancels any pre-session handshake/ClientHello wait immediately.
+	stopCancel := context.AfterFunc(d.ctx, func() { _ = conn.Close() })
+	defer func() {
+		if stopCancel != nil {
+			stopCancel()
+		}
+	}()
+
 	nc, err := transport.AcceptNoise(conn, d.hostKey, transport.UnpairedIdleTimeout, nil)
 	if err != nil {
 		return
@@ -319,12 +335,14 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 		nc.SetPaired(true)
 	}
 
-	// Expect ClientHello after pairing/authentication.
+	// Enforce a bounded wait for ClientHello before attaching to session manager.
+	_ = conn.SetReadDeadline(time.Now().Add(transport.UnpairedIdleTimeout))
 	_, msg, err := nc.ReadControl()
 	if err != nil {
 		_ = nc.Close()
 		return
 	}
+	_ = conn.SetReadDeadline(time.Time{})
 	hello, ok := msg.(transport.ClientHello)
 	if !ok {
 		_ = nc.Close()
@@ -361,6 +379,8 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 		MaxSensorHz:         hello.Caps.MaxSensorHz,
 		AndroidSDK:          hello.Caps.AndroidSDK,
 	}
+	stopCancel()
+	stopCancel = nil
 	if _, err := d.sessions.Attach(nc, peerKey, caps); err != nil {
 		_ = nc.Close()
 		return
@@ -390,7 +410,7 @@ func loadOrCreateHostKey(path string) (noise.DHKey, error) {
 
 	kp, err := transport.GenerateStaticKeypair(nil)
 	if err != nil {
-		return noise.DHKey{}, err
+		return noise.DHKey{}, fmt.Errorf("generate host key: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return noise.DHKey{}, fmt.Errorf("create state dir: %w", err)
