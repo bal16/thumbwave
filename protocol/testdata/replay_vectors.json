@@ -1,0 +1,55 @@
+{
+  "window_size": 128,
+  "cases": [
+    {
+      "name": "initial_zero_and_duplicate",
+      "steps": [
+        { "op": "check", "counter": 0, "want": true },
+        { "op": "accept", "counter": 0, "want": true },
+        { "op": "check", "counter": 0, "want": false },
+        { "op": "accept", "counter": 0, "want": false }
+      ]
+    },
+    {
+      "name": "out_of_order_within_window",
+      "steps": [
+        { "op": "accept", "counter": 10, "want": true },
+        { "op": "accept", "counter": 5, "want": true },
+        { "op": "accept", "counter": 0, "want": true },
+        { "op": "accept", "counter": 5, "want": false },
+        { "op": "accept", "counter": 11, "want": true }
+      ]
+    },
+    {
+      "name": "exact_128_boundary",
+      "steps": [
+        { "op": "accept", "counter": 127, "want": true },
+        { "op": "accept", "counter": 0, "want": true },
+        { "op": "accept", "counter": 128, "want": true },
+        { "op": "check", "counter": 0, "want": false },
+        { "op": "accept", "counter": 1, "want": true },
+        { "op": "accept", "counter": 1, "want": false }
+      ]
+    },
+    {
+      "name": "large_jump_clears_old_window",
+      "steps": [
+        { "op": "accept", "counter": 0, "want": true },
+        { "op": "accept", "counter": 500, "want": true },
+        { "op": "accept", "counter": 372, "want": false },
+        { "op": "accept", "counter": 373, "want": true },
+        { "op": "accept", "counter": 373, "want": false }
+      ]
+    },
+    {
+      "name": "check_before_aead_never_mutates",
+      "steps": [
+        { "op": "accept", "counter": 1, "want": true },
+        { "op": "check", "counter": 1000, "want": true },
+        { "op": "accept", "counter": 0, "want": true },
+        { "op": "accept", "counter": 1000, "want": true },
+        { "op": "check", "counter": 1000, "want": false }
+      ]
+    }
+  ]
+}
