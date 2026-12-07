@@ -419,6 +419,7 @@ func (s *Session) Close() error {
 		}
 	}
 	bestEffortWriteControl(s.nc, transport.StopAll{RumbleSeq: seq}, stopAllWriteTimeout)
+	bestEffortWriteControl(s.nc, transport.Disconnect{Code: "session_closed", Message: "session closed"}, stopAllWriteTimeout)
 
 	close(s.stopCh)
 	_ = s.nc.Close()

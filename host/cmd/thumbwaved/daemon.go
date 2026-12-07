@@ -1,0 +1,409 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/bal16/thumbwave/host/internal/backend"
+	"github.com/bal16/thumbwave/host/internal/backend/generic"
+	"github.com/bal16/thumbwave/host/internal/control"
+	"github.com/bal16/thumbwave/host/internal/model"
+	"github.com/bal16/thumbwave/host/internal/session"
+	"github.com/bal16/thumbwave/host/internal/transport"
+	"github.com/flynn/noise"
+	"github.com/grandcat/zeroconf"
+)
+
+const (
+	defaultTCPAddr = ":47800"
+	defaultUDPAddr = ":47801"
+	mdnsService    = "_thumbwave._tcp"
+	mdnsDomain     = "local."
+)
+
+type DaemonConfig struct {
+	HostName       string
+	TCPAddr        string
+	UDPAddr        string
+	SocketPath     string
+	StateDir       string
+	DisableMDNS    bool
+	BackendFactory func() backend.Backend
+}
+
+type Daemon struct {
+	cfg     DaemonConfig
+	hostKey noise.DHKey
+	store   *session.DeviceStore
+	pairMgr *session.PairManager
+
+	tcpLn    net.Listener
+	udpConn  *net.UDPConn
+	demuxer  *session.UDPDemuxer
+	sessions *session.Manager
+	apiSrv   *control.Server
+	mdnsSrv  *zeroconf.Server
+
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+
+	shutdownOnce sync.Once
+}
+
+func defaultStateDir() string {
+	if xdg := os.Getenv("XDG_STATE_HOME"); xdg != "" {
+		return filepath.Join(xdg, "thumbwave")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return fmt.Sprintf("/tmp/thumbwave-%d", os.Getuid())
+	}
+	return filepath.Join(home, ".local", "state", "thumbwave")
+}
+
+func NewDaemon(cfg DaemonConfig) (*Daemon, error) {
+	if cfg.HostName == "" {
+		h, err := os.Hostname()
+		if err != nil || h == "" {
+			h = "thumbwave-host"
+		}
+		cfg.HostName = h
+	}
+	if cfg.TCPAddr == "" {
+		cfg.TCPAddr = defaultTCPAddr
+	}
+	if cfg.UDPAddr == "" {
+		cfg.UDPAddr = defaultUDPAddr
+	}
+	if cfg.SocketPath == "" {
+		cfg.SocketPath = control.DefaultSocketPath()
+	}
+	if cfg.StateDir == "" {
+		cfg.StateDir = defaultStateDir()
+	}
+	if cfg.BackendFactory == nil {
+		cfg.BackendFactory = func() backend.Backend { return generic.New() }
+	}
+
+	hostKey, err := loadOrCreateHostKey(filepath.Join(cfg.StateDir, "host_key.json"))
+	if err != nil {
+		return nil, fmt.Errorf("load host key: %w", err)
+	}
+	store, err := session.OpenDeviceStore(filepath.Join(cfg.StateDir, "trusted_clients.json"))
+	if err != nil {
+		return nil, fmt.Errorf("open device store: %w", err)
+	}
+	pairMgr := session.NewPairManager(store, session.PairConfig{})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Daemon{
+		cfg:     cfg,
+		hostKey: hostKey,
+		store:   store,
+		pairMgr: pairMgr,
+		ctx:     ctx,
+		cancel:  cancel,
+	}, nil
+}
+
+func (d *Daemon) Start() (retErr error) {
+	defer func() {
+		if retErr != nil {
+			_ = d.Shutdown(context.Background())
+		}
+	}()
+
+	tcpLn, err := net.Listen("tcp", d.cfg.TCPAddr)
+	if err != nil {
+		return fmt.Errorf("listen tcp %s: %w", d.cfg.TCPAddr, err)
+	}
+	d.tcpLn = tcpLn
+
+	udpAddr, err := net.ResolveUDPAddr("udp", d.cfg.UDPAddr)
+	if err != nil {
+		return fmt.Errorf("resolve udp %s: %w", d.cfg.UDPAddr, err)
+	}
+	udpConn, err := net.ListenUDP("udp", udpAddr)
+	if err != nil {
+		return fmt.Errorf("listen udp %s: %w", d.cfg.UDPAddr, err)
+	}
+	d.udpConn = udpConn
+	d.demuxer = session.NewUDPDemuxer(udpConn)
+
+	mgr, err := session.NewManager(session.Config{
+		BackendFactory: d.cfg.BackendFactory,
+		Demuxer:        d.demuxer,
+	})
+	if err != nil {
+		return fmt.Errorf("init session manager: %w", err)
+	}
+	d.sessions = mgr
+
+	apiSrv, err := control.NewServer(d.cfg.SocketPath, d)
+	if err != nil {
+		return fmt.Errorf("init local api: %w", err)
+	}
+	d.apiSrv = apiSrv
+
+	if !d.cfg.DisableMDNS {
+		ifaces, _ := net.Interfaces()
+		filtered := control.FilterLANInterfaces(ifaces)
+		if len(filtered) > 0 {
+			txt := control.MDNSTXTRecords(d.cfg.HostName, d.hostKey.Public)
+			srv, err := zeroconf.Register(d.cfg.HostName, mdnsService, mdnsDomain, d.TCPPort(), txt, filtered)
+			if err == nil {
+				d.mdnsSrv = srv
+			}
+		}
+	}
+
+	d.wg.Add(3)
+	go func() {
+		defer d.wg.Done()
+		_ = d.demuxer.Run(d.ctx)
+	}()
+	go func() {
+		defer d.wg.Done()
+		_ = d.apiSrv.Serve()
+	}()
+	go func() {
+		defer d.wg.Done()
+		d.acceptLoop()
+	}()
+
+	return nil
+}
+
+func (d *Daemon) TCPAddr() string {
+	if d.tcpLn == nil {
+		return ""
+	}
+	return d.tcpLn.Addr().String()
+}
+
+func (d *Daemon) TCPPort() int {
+	if d.tcpLn == nil {
+		return 0
+	}
+	return d.tcpLn.Addr().(*net.TCPAddr).Port
+}
+
+func (d *Daemon) UDPPort() int {
+	if d.udpConn == nil {
+		return 0
+	}
+	return d.udpConn.LocalAddr().(*net.UDPAddr).Port
+}
+
+// Shutdown executes ordered graceful teardown per docs/ARCHITECTURE.md Section 7.
+func (d *Daemon) Shutdown(ctx context.Context) error {
+	var firstErr error
+	d.shutdownOnce.Do(func() {
+		d.cancel()
+
+		// 1. Stop mDNS advertisement and stop accepting new TCP connections.
+		if d.mdnsSrv != nil {
+			d.mdnsSrv.Shutdown()
+		}
+		if d.tcpLn != nil {
+			_ = d.tcpLn.Close()
+		}
+
+		// 2. Close all active sessions (sends StopAll + Disconnect and destroys virtual backends).
+		if d.sessions != nil {
+			if err := d.sessions.Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+
+		// 3. Stop UDP demuxer socket.
+		if d.udpConn != nil {
+			_ = d.udpConn.Close()
+		}
+
+		// 4. Shut down and unlink the local Unix socket API.
+		if d.apiSrv != nil {
+			if err := d.apiSrv.Close(ctx); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+
+		d.wg.Wait()
+	})
+	return firstErr
+}
+
+// CreatePair implements control.API.
+func (d *Daemon) CreatePair() (control.PairResponse, error) {
+	tok, exp, err := d.pairMgr.IssueToken()
+	if err != nil {
+		return control.PairResponse{}, err
+	}
+	ifaces, _ := net.Interfaces()
+	hosts := control.CandidateHosts(ifaces, d.TCPPort())
+	if len(hosts) == 0 {
+		hosts = []string{fmt.Sprintf("127.0.0.1:%d", d.TCPPort())}
+	}
+	uri := session.FormatPairingURI(hosts, d.hostKey.Public, tok, d.cfg.HostName)
+	return control.PairResponse{
+		URI:       uri,
+		Token:     tok,
+		ExpiresAt: exp,
+	}, nil
+}
+
+// Status implements control.API.
+func (d *Daemon) Status() control.StatusResponse {
+	active := 0
+	if d.sessions != nil {
+		active = d.sessions.ActiveSessions()
+	}
+	return control.StatusResponse{
+		HostName:       d.cfg.HostName,
+		TCPPort:        d.TCPPort(),
+		UDPPort:        d.UDPPort(),
+		ActiveSessions: active,
+		TrustedDevices: len(d.store.List()),
+	}
+}
+
+// ListDevices implements control.API.
+func (d *Daemon) ListDevices() []session.TrustedDevice {
+	return d.store.List()
+}
+
+// RevokeDevice implements control.API.
+func (d *Daemon) RevokeDevice(id string) (bool, error) {
+	return d.pairMgr.RevokeAndDisconnect(id, d.sessions)
+}
+
+func (d *Daemon) acceptLoop() {
+	for {
+		conn, err := d.tcpLn.Accept()
+		if err != nil {
+			return
+		}
+		if tc, ok := conn.(*net.TCPConn); ok {
+			_ = tc.SetKeepAlive(true)
+			_ = tc.SetKeepAlivePeriod(15 * time.Second)
+		}
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			d.handleTCPConn(conn)
+		}()
+	}
+}
+
+func (d *Daemon) handleTCPConn(conn net.Conn) {
+	nc, err := transport.AcceptNoise(conn, d.hostKey, transport.UnpairedIdleTimeout, nil)
+	if err != nil {
+		return
+	}
+
+	peerKey := nc.PeerStatic()
+	if !d.store.IsTrusted(peerKey) {
+		if _, err := d.pairMgr.HandleUnpaired(nc, conn.RemoteAddr().String()); err != nil {
+			return
+		}
+	} else {
+		nc.SetPaired(true)
+	}
+
+	// Expect ClientHello after pairing/authentication.
+	_, msg, err := nc.ReadControl()
+	if err != nil {
+		_ = nc.Close()
+		return
+	}
+	hello, ok := msg.(transport.ClientHello)
+	if !ok {
+		_ = nc.Close()
+		return
+	}
+	if hello.ProtocolVersion != transport.ProtocolVersion {
+		_ = nc.WriteControl(transport.ControlError{
+			Code:    transport.ErrCodeUnsupportedVersion,
+			Name:    "unsupported_version",
+			Message: "incompatible protocol version",
+		})
+		_ = nc.Close()
+		return
+	}
+	if hello.DeviceName != "" {
+		_, _ = d.store.Add(peerKey, hello.DeviceName)
+	}
+
+	if err := nc.WriteControl(transport.ServerHello{
+		ProtocolVersion: transport.ProtocolVersion,
+		HostName:        d.cfg.HostName,
+		SupportedModes:  []string{"generic"},
+		UDPPort:         uint16(d.UDPPort()),
+	}); err != nil {
+		_ = nc.Close()
+		return
+	}
+
+	caps := model.ClientCaps{
+		HasVibrator:         hello.Caps.HasVibrator,
+		HasAmplitudeControl: hello.Caps.HasAmplitudeControl,
+		Primitives:          hello.Caps.Primitives,
+		Sensors:             hello.Caps.Sensors,
+		MaxSensorHz:         hello.Caps.MaxSensorHz,
+		AndroidSDK:          hello.Caps.AndroidSDK,
+	}
+	if _, err := d.sessions.Attach(nc, peerKey, caps); err != nil {
+		_ = nc.Close()
+		return
+	}
+}
+
+type persistedHostKey struct {
+	Private string `json:"private"`
+	Public  string `json:"public"`
+}
+
+func loadOrCreateHostKey(path string) (noise.DHKey, error) {
+	if raw, err := os.ReadFile(path); err == nil {
+		var hk persistedHostKey
+		if err := json.Unmarshal(raw, &hk); err != nil {
+			return noise.DHKey{}, fmt.Errorf("parse host key: %w", err)
+		}
+		priv, err1 := base64.RawURLEncoding.DecodeString(hk.Private)
+		pub, err2 := base64.RawURLEncoding.DecodeString(hk.Public)
+		if err1 != nil || err2 != nil || len(priv) != 32 || len(pub) != 32 {
+			return noise.DHKey{}, errors.New("corrupt host key file")
+		}
+		return noise.DHKey{Private: priv, Public: pub}, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return noise.DHKey{}, fmt.Errorf("read host key: %w", err)
+	}
+
+	kp, err := transport.GenerateStaticKeypair(nil)
+	if err != nil {
+		return noise.DHKey{}, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return noise.DHKey{}, fmt.Errorf("create state dir: %w", err)
+	}
+	data, err := json.Marshal(persistedHostKey{
+		Private: base64.RawURLEncoding.EncodeToString(kp.Private),
+		Public:  base64.RawURLEncoding.EncodeToString(kp.Public),
+	})
+	if err != nil {
+		return noise.DHKey{}, fmt.Errorf("marshal host key: %w", err)
+	}
+	if err := os.WriteFile(path, append(data, '\n'), 0600); err != nil {
+		return noise.DHKey{}, fmt.Errorf("write host key: %w", err)
+	}
+	return kp, nil
+}
