@@ -1,0 +1,5 @@
+# Thumbwave virtual controller device permissions (non-root host daemon).
+# Grants access to the active local desktop session (uaccess) and members of
+# the "input" group (for headless or SSH sessions).
+KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", GROUP="input", MODE="0660", TAG+="uaccess"
+KERNEL=="uhid", SUBSYSTEM=="misc", OPTIONS+="static_node=uhid", GROUP="input", MODE="0660", TAG+="uaccess"
