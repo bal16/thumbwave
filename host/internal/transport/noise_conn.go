@@ -246,6 +246,13 @@ func (c *NoiseConn) ReadControl() (msgType uint8, msg ControlMessage, retErr err
 		return msgType, nil, err
 	}
 	if unpaired && msgType != CtrlPairRequest {
+		writeTimeout := min(c.idleTimeout, 500*time.Millisecond)
+		_ = c.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+		_ = c.WriteControl(ControlError{
+			Code:    ErrCodeNotPaired,
+			Name:    "not_paired",
+			Message: "client is not paired",
+		})
 		return msgType, nil, fmt.Errorf("unpaired read 0x%02x: %w", msgType, ErrUnexpectedUnpairedMsg)
 	}
 	return msgType, msg, nil

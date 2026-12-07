@@ -232,12 +232,21 @@ func TestNoiseUnpairedIdleTimeoutAndInvalidControlClose(t *testing.T) {
 		if err := clientNC.WriteControl(transport.SetMode{Mode: "generic"}); err != nil {
 			t.Fatalf("WriteControl: %v", err)
 		}
+		// Host replies with Error(not_paired) before closing TCP (PROTOCOL.md §4.2).
+		_ = cConn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+		gotType, gotMsg, err := clientNC.ReadControl()
+		if err != nil {
+			t.Fatalf("expected Error(not_paired) before close, got read err: %v", err)
+		}
+		ctrlErr, ok := gotMsg.(transport.ControlError)
+		if !ok || gotType != transport.CtrlError || ctrlErr.Code != transport.ErrCodeNotPaired {
+			t.Fatalf("got (0x%02x, %#v), want ControlError(not_paired)", gotType, gotMsg)
+		}
 		if err := <-hostErr; !errors.Is(err, transport.ErrUnexpectedUnpairedMsg) {
 			t.Fatalf("got %v, want ErrUnexpectedUnpairedMsg", err)
 		}
-		_ = cConn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
 		if _, _, err := clientNC.ReadControl(); err == nil {
-			t.Fatal("expected client read to fail after host closed unpaired connection")
+			t.Fatal("expected subsequent client read to fail after host closed unpaired connection")
 		}
 	})
 }
