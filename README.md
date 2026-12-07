@@ -1,0 +1,192 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/header/grid.svg?title=Thumbwave&subtitle=Turn+your+Android+phone+into+a+wireless+Linux+game+controller+with+bidirectional+haptics&logo=lu:Gamepad2&align=center&theme=cyan&mode=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://shieldcn.dev/header/grid.svg?title=Thumbwave&subtitle=Turn+your+Android+phone+into+a+wireless+Linux+game+controller+with+bidirectional+haptics&logo=lu:Gamepad2&align=center&theme=cyan&mode=light" />
+    <img src="https://shieldcn.dev/header/grid.svg?title=Thumbwave&subtitle=Turn+your+Android+phone+into+a+wireless+Linux+game+controller+with+bidirectional+haptics&logo=lu:Gamepad2&align=center&theme=cyan&mode=dark" alt="Thumbwave" />
+  </picture>
+</p>
+
+<p align="center">
+  <a href="https://github.com/bal16/thumbwave/actions/workflows/ci.yml">
+    <img src="https://shieldcn.dev/github/ci/bal16/thumbwave.svg?workflow=ci.yml&branch=main&variant=outline&animate=pulse&font=geist-mono" alt="Host CI" />
+  </a>
+  <img src="https://shieldcn.dev/badge/go-1.26%2B-00ADD8.svg?logo=go&variant=outline&font=geist-mono" alt="Go 1.26+" />
+  <img src="https://shieldcn.dev/badge/host-Linux%20uinput-FCC624.svg?logo=linux&variant=outline&font=geist-mono" alt="Linux Host" />
+  <img src="https://shieldcn.dev/badge/client-Android%2011%2B-3DDC84.svg?logo=android&variant=outline&font=geist-mono" alt="Android 11+ Client" />
+</p>
+
+<p align="center">
+  <a href="#why-thumbwave">Why Thumbwave</a> •
+  <a href="#features">Features</a> •
+  <a href="#architecture">Architecture</a> •
+  <a href="#security-model">Security</a> •
+  <a href="#quick-start">Quick Start</a> •
+  <a href="#documentation">Docs</a>
+</p>
+
+---
+
+> [!NOTE]
+> **Active development:** The Linux host daemon (`thumbwaved`) is implemented and tested. The host CLI (`thumbwavectl`) and Android client are next on the [roadmap](docs/ROADMAP.md).
+
+## Why Thumbwave
+
+Most phone gamepad apps only send button presses one way—touchscreens feel flat, in-game rumble never reaches your hands, and Linux setups often require root privileges or leave input unencrypted on the LAN.
+
+**Thumbwave** is built around three ideas:
+
+1. **Bidirectional haptics** — Linux kernel Force Feedback (`uinput` rumble) from games is streamed back to your phone, while on-screen button presses trigger instant local tactile feedback.
+2. **Non-root, single-binary Linux host** — `thumbwaved` is a pure-Go (`CGO_ENABLED=0`) user-space daemon that talks directly to `/dev/uinput` via udev rules—no root daemon, no CGo, no kernel module compilation.
+3. **Encrypted by default** — Pairing and control traffic run over `Noise_IK` TCP, and high-rate input/rumble packets run over `ChaCha20-Poly1305` UDP with replay protection.
+
+## Features
+
+| Capability | Details | Status |
+|---|---|---|
+| **Virtual Xbox 360 gamepad** | Pure-Go `/dev/uinput` backend (`0x045e:0x028e`) with Force Feedback (`FF_RUMBLE`, `FF_GAIN`) | Available |
+| **Encrypted transport** | `Noise_IK` TCP control + `HKDF-SHA256` keys + `ChaCha20-Poly1305` UDP + 128-packet anti-replay | Available |
+| **Pairing & device trust** | Single-use 120s CSPRNG tokens, rate-limited pairing, `0600` key store, instant revocation | Available |
+| **Discovery & local API** | mDNS (`_thumbwave._tcp`) over Wi-Fi LAN & USB tethering + `0600` Unix HTTP/JSON API | Available |
+| **Host CLI & udev tooling** | `thumbwavectl` (`pair` with QR, `status`, `devices`, `revoke`, `doctor`) | In progress |
+| **Android client** | Kotlin + Jetpack Compose (`minSdk 30`), multitouch layout, local UI haptics, `RumbleMixer` | Planned |
+| **Motion & DualSense** | Cemuhook DSU gyro/accel sidecar, per-game profiles, virtual DualSense backend | Planned |
+
+### Verified Compatibility
+
+- **Linux host:** 64-bit little-endian (`amd64`, `arm64`, `riscv64`, `loong64`), Go 1.26+, non-root `/dev/uinput`.
+- **Steam (native Linux):** Detected cleanly as a single Xbox 360 Controller (`XInput slot 0`) with built-in SDL mapping and working Force Feedback rumble.
+- **Eden (`0.2.1-3`, SDL2):** Detected as `"Microsoft X-Box 360 pad"` with verified rumble upload, play, and stop events.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Phone["Android App<br/>(Kotlin / Compose)"]
+    Daemon["thumbwaved<br/>(Go Host Daemon)"]
+    CLI["thumbwavectl<br/>(Local CLI)"]
+    Kernel["Linux /dev/uinput<br/>(Virtual Gamepad + FF)"]
+    Game["Steam / Proton /<br/>Emulators (SDL2)"]
+
+    Phone <-->|"TCP: Noise_IK Control (JSON)"| Daemon
+    Phone <-->|"UDP: ChaCha20-Poly1305<br/>Input / Motion / Rumble"| Daemon
+    CLI <-->|"Unix Socket (0600)<br/>HTTP/JSON"| Daemon
+    Daemon <-->|"ioctl: EV_KEY/ABS & EV_FF"| Kernel
+    Kernel <--> Game
+```
+
+### Pairing, Session & Haptics Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant CLI as thumbwavectl
+    participant Daemon as thumbwaved
+    participant Phone as Android App
+    participant Kernel as Linux uinput / Game
+
+    rect rgba(139, 92, 246, 0.08)
+        Note over CLI,Phone: One-Time Pairing (120s single-use CSPRNG token)
+        CLI->>Daemon: POST /v1/pair (Unix socket 0600)
+        Daemon-->>CLI: pairing URI / QR (host pubkey + token)
+        Phone->>Daemon: TCP Noise_IK handshake + PairRequest(token)
+        Daemon-->>Phone: PairResult(ok) & persist Trusted Client
+    end
+
+    rect rgba(14, 165, 233, 0.08)
+        Note over Daemon,Kernel: Session Setup & Key Derivation
+        Phone->>Daemon: ClientHello (Noise TCP)
+        Daemon->>Kernel: Create virtual Xbox 360 gamepad (uinput + FF)
+        Daemon-->>Phone: SlotAssigned(session_id, udp_master_secret)
+        Note over Daemon,Phone: Both derive directional UDP keys via HKDF-SHA256
+    end
+
+    rect rgba(16, 185, 129, 0.08)
+        Note over Daemon,Kernel: Bidirectional UDP Data Path (ChaCha20-Poly1305 + 128-pkt anti-replay)
+        Phone->>Daemon: INPUT_STATE (buttons, sticks, triggers)
+        Daemon->>Kernel: Write EV_KEY / EV_ABS
+        Kernel->>Daemon: EV_FF upload / play / stop (strong, weak)
+        Daemon->>Phone: RUMBLE (effect_id, magnitude, duration)
+    end
+
+    rect rgba(244, 63, 94, 0.08)
+        Note over Daemon,Kernel: Disconnect / 2s Watchdog Failsafe
+        Daemon->>Kernel: Reset controls to neutral & destroy slot
+        Daemon-->>Phone: StopAll + Disconnect (phone stops motor <= 500 ms)
+    end
+```
+
+## Security Model
+
+- **Never runs as root:** `thumbwaved` refuses to start if `geteuid() == 0`. Device access is granted strictly via udev rules.
+- **No plaintext data path:** Every non-handshake packet is encrypted and authenticated (`Noise_IK_25519_ChaChaPoly_SHA256` on TCP; `ChaCha20-Poly1305` on UDP).
+- **Anti-replay & return-address safety:** Replayed, forged, or stale UDP datagrams are dropped before mutating replay state or learned peer addresses.
+- **Local-only control plane:** The management API binds to `$XDG_RUNTIME_DIR/thumbwave/thumbwaved.sock` with mode `0600` inside a `0700` directory.
+- **Vibration failsafe:** Connection drop, watchdog timeout (2s), or daemon shutdown (`SIGINT`/`SIGTERM`) resets inputs to neutral and sends `StopAll`.
+
+## Quick Start
+
+### 1. Grant non-root `/dev/uinput` access
+
+Create `/etc/udev/rules.d/60-thumbwave.rules`:
+
+```udev
+KERNEL=="uinput", MODE="0660", GROUP="input", TAG+="uaccess", OPTIONS+="static_node=uinput"
+```
+
+Reload udev rules (and add yourself to the `input` group if your distro does not grant `uaccess`):
+
+```bash
+sudo udevadm control --reload-rules && sudo udevadm trigger /dev/uinput
+# Optional if /dev/uinput is still not writable:
+sudo usermod -aG input "$USER"   # log out and back in to apply
+```
+
+### 2. Build & run tests
+
+Requires **Go 1.26+** on Linux:
+
+```bash
+cd host
+test -z "$(gofmt -l .)"
+CGO_ENABLED=0 go build ./...
+go vet ./...
+go test -race ./...
+```
+
+### 3. Start `thumbwaved` and inspect the local API
+
+```bash
+cd host
+go run ./cmd/thumbwaved
+```
+
+In another terminal, query the daemon over its `0600` Unix socket:
+
+```bash
+SOCK="${XDG_RUNTIME_DIR}/thumbwave/thumbwaved.sock"
+
+curl -s --unix-socket "$SOCK" http://localhost/v1/status
+# {"host_name":"...","tcp_port":...,"udp_port":...,"active_sessions":0,"trusted_devices":0}
+
+curl -s --unix-socket "$SOCK" -X POST http://localhost/v1/pair
+curl -s --unix-socket "$SOCK" http://localhost/v1/devices
+```
+
+Press `Ctrl+C` (`SIGINT`/`SIGTERM`) to shut down cleanly—active sessions receive `StopAll` + `Disconnect`, virtual gamepads are destroyed, and the socket file is removed.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/PRD.md](docs/PRD.md) | Product goals, user stories, target latency metrics, and scope |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Package layout, threading model, backend interfaces, and ADRs |
+| [docs/PROTOCOL.md](docs/PROTOCOL.md) | Wire format: Noise TCP framing, UDP AEAD datagrams, anti-replay, pairing URI |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Phased milestones, task checklist, and decision log |
+| [GLOSSARY.md](GLOSSARY.md) | Canonical domain terminology |
+| [AGENTS.md](AGENTS.md) | Contributor & AI coding assistant workflow and hard rules |
+
+## Contributing & License
+
+Contributions and feedback are welcome—please read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [AGENTS.md](AGENTS.md) before opening a pull request, and keep `gofmt`, `go vet`, and `go test -race ./...` green.
+
+> **License:** Not yet selected. Add a `LICENSE` file before publishing public releases.
