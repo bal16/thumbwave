@@ -14,6 +14,11 @@ Thumbwave turns an Android phone into a wireless game controller for Linux PCs w
 
 Read before working: `GLOSSARY.md`, `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/PROTOCOL.md`, `docs/ROADMAP.md`.
 
+## Language Policy
+
+- **Chat / interaction with the user:** Always respond in **Indonesian** (Bahasa Indonesia).
+- **Everything else in the repository:** Always use **English** (code, comments, documentation, commit messages, GitHub Issues, PR descriptions, and tests).
+
 ## Workflow
 
 1. Work on **one task ID** from `docs/ROADMAP.md` per session (e.g., `T1.3`). Do not expand scope into other tasks.
