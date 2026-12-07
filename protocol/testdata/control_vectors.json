@@ -1,0 +1,72 @@
+{
+  "max_payload_bytes": 65000,
+  "messages": [
+    {
+      "name": "client_hello",
+      "type": 1,
+      "json": {"protocol_version":0,"device_name":"Pixel 8","platform":"android","caps":{"has_vibrator":true,"has_amplitude_control":true,"primitives":7,"sensors":3,"max_sensor_hz":200,"android_sdk":34,"battery_percent":85}}
+    },
+    {
+      "name": "server_hello",
+      "type": 2,
+      "json": {"protocol_version":0,"host_name":"linux-pc","supported_modes":["generic"],"udp_port":47801}
+    },
+    {
+      "name": "pair_request",
+      "type": 3,
+      "json": {"protocol_version":0,"tok":"dGVzdC10b2tlbi0xMjgtYml0cw"}
+    },
+    {
+      "name": "pair_result",
+      "type": 4,
+      "json": {"ok":true}
+    },
+    {
+      "name": "slot_assigned",
+      "type": 5,
+      "json": {"slot_index":0,"active_mode":"generic","session_id":287454020,"udp_master_secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}
+    },
+    {
+      "name": "set_mode",
+      "type": 6,
+      "json": {"mode":"generic"}
+    },
+    {
+      "name": "mode_changed",
+      "type": 7,
+      "json": {"active_mode":"generic","switching":false,"fallback_reason":"dualsense unavailable"}
+    },
+    {
+      "name": "profile_sync",
+      "type": 8,
+      "json": {"profile":{"id":"eden","mode":"generic"}}
+    },
+    {
+      "name": "stop_all",
+      "type": 9,
+      "json": {"rumble_seq":12}
+    },
+    {
+      "name": "disconnect",
+      "type": 10,
+      "json": {"code":"user_disconnect","message":"bye"}
+    },
+    {
+      "name": "error",
+      "type": 11,
+      "json": {"code":3,"name":"token_invalid","message":"pairing token expired"}
+    },
+    {
+      "name": "set_motion_config",
+      "type": 12,
+      "json": {"enabled":true,"target_hz":100}
+    }
+  ],
+  "forward_compat": [
+    {
+      "name": "unknown_json_field_ignored",
+      "type": 9,
+      "json": {"rumble_seq":99,"future_field":"ignored"}
+    }
+  ]
+}
