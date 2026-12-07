@@ -280,15 +280,16 @@ func (d *linuxUinputDevice) writeEvents(evs []inputEvent) error {
 }
 
 func (d *linuxUinputDevice) readEvent() (inputEvent, error) {
-	var buf [unsafe.Sizeof(inputEvent{})]byte
-	n, err := d.file.Read(buf[:])
+	var ev inputEvent
+	buf := unsafe.Slice((*byte)(unsafe.Pointer(&ev)), unsafe.Sizeof(ev))
+	n, err := d.file.Read(buf)
 	if err != nil {
 		return inputEvent{}, err
 	}
 	if n != len(buf) {
 		return inputEvent{}, fmt.Errorf("short uinput read: got %d bytes, want %d", n, len(buf))
 	}
-	return *(*inputEvent)(unsafe.Pointer(&buf[0])), nil
+	return ev, nil
 }
 
 func (d *linuxUinputDevice) beginFFUpload(up *uinputFFUpload) error {
