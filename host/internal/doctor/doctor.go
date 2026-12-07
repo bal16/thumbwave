@@ -99,11 +99,11 @@ func DefaultProbe() Probe {
 		ConfiguredGroups: func() ([]string, error) {
 			u, err := user.Current()
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("lookup current user: %w", err)
 			}
 			out, err := exec.Command("id", "-Gn", u.Username).Output()
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("run id -Gn %s: %w", u.Username, err)
 			}
 			return strings.Fields(string(out)), nil
 		},
@@ -187,16 +187,19 @@ func Run(p Probe) Report {
 	return Report{Checks: checks}
 }
 
+func failOrWarn(uinputOK bool) Status {
+	if uinputOK {
+		return StatusWarn
+	}
+	return StatusFail
+}
+
 func checkGroups(p Probe, uinputOK bool) CheckResult {
 	active, err := p.ActiveGroups()
 	if err != nil {
-		status := StatusFail
-		if uinputOK {
-			status = StatusWarn
-		}
 		return CheckResult{
 			Name:   "active session groups (id -Gn)",
-			Status: status,
+			Status: failOrWarn(uinputOK),
 			Detail: fmt.Sprintf("failed to inspect active groups: %v", err),
 		}
 	}
@@ -211,31 +214,20 @@ func checkGroups(p Probe, uinputOK bool) CheckResult {
 	configured, _ := p.ConfiguredGroups()
 	inConfigured := slices.Contains(configured, "input")
 
-	status := StatusFail
-	if uinputOK {
-		status = StatusWarn
-	}
-	if inConfigured {
-		detail := "user is in 'input' group in system config, but active session (id -Gn) is missing 'input'"
-		if uinputOK {
-			detail += "; /dev/uinput currently works via uaccess"
-		}
-		return CheckResult{
-			Name:   "active session groups (id -Gn)",
-			Status: status,
-			Detail: detail,
-			Fix:    "log out and log back in (or run: newgrp input)",
-		}
-	}
 	detail := "active session (id -Gn) does not include 'input' group"
+	fix := `sudo usermod -aG input "$USER" (then log out and log back in)`
+	if inConfigured {
+		detail = "user is in 'input' group in system config, but active session (id -Gn) is missing 'input'"
+		fix = "log out and log back in (or run: newgrp input)"
+	}
 	if uinputOK {
 		detail += "; /dev/uinput currently works via uaccess"
 	}
 	return CheckResult{
 		Name:   "active session groups (id -Gn)",
-		Status: status,
+		Status: failOrWarn(uinputOK),
 		Detail: detail,
-		Fix:    `sudo usermod -aG input "$USER" (then log out and log back in)`,
+		Fix:    fix,
 	}
 }
 
@@ -248,15 +240,13 @@ func checkUdev(p Probe, uinputOK bool) CheckResult {
 			Detail: "found " + strings.Join(rules, ", "),
 		}
 	}
-	status := StatusFail
 	detail := "no Thumbwave or uinput udev rule found in /etc/udev/rules.d or /usr/lib/udev/rules.d"
 	if uinputOK {
-		status = StatusWarn
 		detail += "; /dev/uinput currently works via existing host permissions"
 	}
 	return CheckResult{
 		Name:   "udev rules",
-		Status: status,
+		Status: failOrWarn(uinputOK),
 		Detail: detail,
 		Fix:    udevInstallFix,
 	}

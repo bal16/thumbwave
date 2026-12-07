@@ -41,8 +41,6 @@ func NewClient(sockPath string) *Client {
 	}
 }
 
-func (c *Client) SocketPath() string { return c.sockPath }
-
 func (c *Client) Pair(ctx context.Context) (PairResponse, error) {
 	var resp PairResponse
 	if err := c.doJSON(ctx, http.MethodPost, "/v1/pair", &resp); err != nil {
@@ -89,7 +87,7 @@ func (c *Client) doJSON(ctx context.Context, method, path string, out any) error
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode == http.StatusNotFound {
+	if method == http.MethodDelete && resp.StatusCode == http.StatusNotFound {
 		return fmt.Errorf("%s %s: %w", method, path, ErrDeviceNotFound)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

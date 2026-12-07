@@ -38,17 +38,18 @@ func run(args []string, stdout, stderr io.Writer, probe doctor.Probe) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	switch rest[0] {
-	case "doctor":
+	if rest[0] == "doctor" {
 		rep := doctor.Run(probe)
 		rep.Format(stdout)
 		if rep.HasFailures() {
 			return 1
 		}
 		return 0
+	}
 
+	client := control.NewClient(*sockPath)
+	switch rest[0] {
 	case "pair":
-		client := control.NewClient(*sockPath)
 		resp, err := client.Pair(ctx)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
@@ -65,7 +66,6 @@ func run(args []string, stdout, stderr io.Writer, probe doctor.Probe) int {
 		return 0
 
 	case "status":
-		client := control.NewClient(*sockPath)
 		st, err := client.Status(ctx)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
@@ -79,7 +79,6 @@ func run(args []string, stdout, stderr io.Writer, probe doctor.Probe) int {
 		return 0
 
 	case "devices":
-		client := control.NewClient(*sockPath)
 		devs, err := client.ListDevices(ctx)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
@@ -103,7 +102,6 @@ func run(args []string, stdout, stderr io.Writer, probe doctor.Probe) int {
 			_, _ = fmt.Fprintln(stderr, "Usage: thumbwavectl [-socket path] revoke <device-id>")
 			return 2
 		}
-		client := control.NewClient(*sockPath)
 		if err := client.RevokeDevice(ctx, rest[1]); err != nil {
 			if errors.Is(err, control.ErrDeviceNotFound) {
 				_, _ = fmt.Fprintf(stderr, "error: device %q not found\n", rest[1])
