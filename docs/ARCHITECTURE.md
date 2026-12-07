@@ -238,7 +238,7 @@ Active / Reconnecting -> Disconnected (timeout or Disconnect)
 - Pairing is mandatory before any input is accepted. Release builds must never include a pairing bypass.
 - Control channel uses `Noise_IK_25519_ChaChaPoly_SHA256` with unpaired idle timeout and rate-limited `PairRequest`.
 - UDP session keys are derived from secret key material (never solely from the public `handshake_hash`) with separate directional keys (`k_c2h`, `k_h2c`) and fresh keys on every reconnect.
-- Daemon runs as an unprivileged user; `/dev/uinput` and `/dev/uhid` access is granted via documented udev rules (shipped in `T1.8`).
+- Daemon runs as an unprivileged user; `/dev/uinput` and `/dev/uhid` access is granted via documented udev rules (shipped in `T1.9`).
 - Local control API listens only on a `0600` Unix domain socket.
 
 ## 11. Testing Strategy
