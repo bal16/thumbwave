@@ -94,9 +94,11 @@ func (s *DeviceStore) Add(pubKey []byte, name string) (TrustedDevice, error) {
 	k := string(pubKey)
 	if existing, ok := s.byKey[k]; ok {
 		if name != "" && existing.Name != name {
+			prev := existing
 			existing.Name = name
 			s.byKey[k] = existing
 			if err := s.saveLocked(); err != nil {
+				s.byKey[k] = prev
 				return TrustedDevice{}, err
 			}
 		}

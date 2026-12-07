@@ -2,6 +2,7 @@ package session_test
 
 import (
 	"encoding/base64"
+	"errors"
 	"net"
 	"net/url"
 	"path/filepath"
@@ -137,7 +138,7 @@ func TestPairingSingleUseExpiryVersionAndRateLimit(t *testing.T) {
 	}
 
 	// 2) Reusing the consumed token fails with token_invalid and closes TCP.
-	assertPairRejected := func(name, ip string, client noise.DHKey, req transport.PairRequest, wantCode uint16) {
+	assertPairRejected := func(name, ip string, client noise.DHKey, req transport.PairRequest, wantCode uint16, wantErr error) {
 		t.Helper()
 		cc, hc := dialUnpairedPair(t, hostStatic, client)
 		defer cc.Close()
@@ -158,8 +159,12 @@ func TestPairingSingleUseExpiryVersionAndRateLimit(t *testing.T) {
 		if ce, ok := m.(transport.ControlError); mt != transport.CtrlError || !ok || ce.Code != wantCode {
 			t.Fatalf("%s got type=0x%02x msg=%#v, want ControlError code=%d", name, mt, m, wantCode)
 		}
-		if err := <-resCh; err == nil {
+		gotErr := <-resCh
+		if gotErr == nil {
 			t.Fatalf("%s HandleUnpaired expected error, got nil", name)
+		}
+		if wantErr != nil && !errors.Is(gotErr, wantErr) {
+			t.Fatalf("%s HandleUnpaired err=%v, want %v", name, gotErr, wantErr)
 		}
 		// Host must close TCP immediately after sending Error.
 		if _, _, err := cc.ReadControl(); err == nil {
@@ -167,26 +172,30 @@ func TestPairingSingleUseExpiryVersionAndRateLimit(t *testing.T) {
 		}
 	}
 
-	assertPairRejected("reused_token", "192.168.1.51", client2, transport.PairRequest{ProtocolVersion: 0, Token: tok}, transport.ErrCodeTokenInvalid)
+	assertPairRejected("reused_token", "192.168.1.51", client2, transport.PairRequest{ProtocolVersion: 0, Token: tok}, transport.ErrCodeTokenInvalid, session.ErrTokenInvalid)
 
 	// 3) Unsupported protocol version fails with unsupported_version.
 	tokVer, _, _ := pm.IssueToken()
-	assertPairRejected("bad_version", "192.168.1.52", client2, transport.PairRequest{ProtocolVersion: 9, Token: tokVer}, transport.ErrCodeUnsupportedVersion)
+	assertPairRejected("bad_version", "192.168.1.52", client2, transport.PairRequest{ProtocolVersion: 9, Token: tokVer}, transport.ErrCodeUnsupportedVersion, session.ErrUnsupportedVersion)
 
 	// 4) Expired token fails with token_invalid.
 	tokExp, _, _ := pm.IssueToken()
 	clockMu.Lock()
 	now = now.Add(121 * time.Second)
 	clockMu.Unlock()
-	assertPairRejected("expired_token", "192.168.1.53", client2, transport.PairRequest{ProtocolVersion: 0, Token: tokExp}, transport.ErrCodeTokenInvalid)
+	assertPairRejected("expired_token", "192.168.1.53", client2, transport.PairRequest{ProtocolVersion: 0, Token: tokExp}, transport.ErrCodeTokenInvalid, session.ErrTokenInvalid)
 
-	// 5) Per-IP rate limit blocks further attempts from same IP even with a valid token.
-	tokValid, _, _ := pm.IssueToken()
-	const attackerIP = "10.0.0.99"
-	assertPairRejected("ip_attempt_1", attackerIP, client2, transport.PairRequest{ProtocolVersion: 0, Token: "wrong-1"}, transport.ErrCodeTokenInvalid)
-	assertPairRejected("ip_attempt_2", attackerIP, client2, transport.PairRequest{ProtocolVersion: 0, Token: "wrong-2"}, transport.ErrCodeTokenInvalid)
-	assertPairRejected("ip_attempt_3", attackerIP, client2, transport.PairRequest{ProtocolVersion: 0, Token: "wrong-3"}, transport.ErrCodeTokenInvalid)
-	assertPairRejected("ip_rate_limited", attackerIP, client2, transport.PairRequest{ProtocolVersion: 0, Token: tokValid}, transport.ErrCodeTokenInvalid)
+	// 5) Per-IP rate limit blocks further attempts from same IP (even with different ephemeral ports & fresh valid token).
+	assertPairRejected("ip_attempt_1", "10.0.0.99:40001", client2, transport.PairRequest{ProtocolVersion: 0, Token: "wrong-1"}, transport.ErrCodeTokenInvalid, session.ErrTokenInvalid)
+	assertPairRejected("ip_attempt_2", "10.0.0.99:40002", client2, transport.PairRequest{ProtocolVersion: 0, Token: "wrong-2"}, transport.ErrCodeTokenInvalid, session.ErrTokenInvalid)
+	assertPairRejected("ip_attempt_3", "10.0.0.99:40003", client2, transport.PairRequest{ProtocolVersion: 0, Token: "wrong-3"}, transport.ErrCodeTokenInvalid, session.ErrTokenInvalid)
+	tokFresh, _, _ := pm.IssueToken()
+	assertPairRejected("ip_rate_limited", "10.0.0.99:40004", client2, transport.PairRequest{ProtocolVersion: 0, Token: tokFresh}, transport.ErrCodeTokenInvalid, session.ErrRateLimited)
+
+	// 6) Per-token rate limit evicts active token after MaxAttemptsPerToken (2) failed guesses from distinct IPs.
+	assertPairRejected("tok_guess_1", "10.0.0.10", client2, transport.PairRequest{ProtocolVersion: 0, Token: "bad-a"}, transport.ErrCodeTokenInvalid, session.ErrTokenInvalid)
+	assertPairRejected("tok_guess_2", "10.0.0.11", client2, transport.PairRequest{ProtocolVersion: 0, Token: "bad-b"}, transport.ErrCodeTokenInvalid, session.ErrTokenInvalid)
+	assertPairRejected("tok_evicted", "10.0.0.12", client2, transport.PairRequest{ProtocolVersion: 0, Token: tokFresh}, transport.ErrCodeTokenInvalid, session.ErrTokenInvalid)
 }
 
 func TestRevokeAndDisconnectActiveSessionEmitsStopAll(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 	"sync"
@@ -129,32 +130,32 @@ func (pm *PairManager) HandleUnpaired(nc *transport.NoiseConn, remoteIP string) 
 		return TrustedDevice{}, fmt.Errorf("handle unpaired: %w", transport.ErrUnexpectedUnpairedMsg)
 	}
 	if req.ProtocolVersion != transport.ProtocolVersion {
-		_ = nc.WriteControl(transport.ControlError{
+		bestEffortWriteControl(nc, transport.ControlError{
 			Code:    transport.ErrCodeUnsupportedVersion,
 			Name:    "unsupported_version",
 			Message: "incompatible protocol version",
-		})
+		}, stopAllWriteTimeout)
 		_ = nc.Close()
 		return TrustedDevice{}, fmt.Errorf("handle unpaired: %w: %d", ErrUnsupportedVersion, req.ProtocolVersion)
 	}
 
-	if err := pm.consumeToken(req.Token, remoteIP); err != nil {
-		_ = nc.WriteControl(transport.ControlError{
+	if err := pm.consumeToken(req.Token, normalizeRemoteIP(remoteIP)); err != nil {
+		bestEffortWriteControl(nc, transport.ControlError{
 			Code:    transport.ErrCodeTokenInvalid,
 			Name:    "token_invalid",
 			Message: "pairing token invalid or expired",
-		})
+		}, stopAllWriteTimeout)
 		_ = nc.Close()
 		return TrustedDevice{}, err
 	}
 
 	dev, err := pm.store.Add(nc.PeerStatic(), "")
 	if err != nil {
-		_ = nc.WriteControl(transport.ControlError{
+		bestEffortWriteControl(nc, transport.ControlError{
 			Code:    transport.ErrCodeInternal,
 			Name:    "internal",
 			Message: "failed to persist trusted client",
-		})
+		}, stopAllWriteTimeout)
 		_ = nc.Close()
 		return TrustedDevice{}, fmt.Errorf("persist paired client: %w", err)
 	}
@@ -178,6 +179,13 @@ func (pm *PairManager) RevokeAndDisconnect(idOrKey string, mgr *Manager) (bool, 
 		mgr.DisconnectClient(pubKey)
 	}
 	return true, nil
+}
+
+func normalizeRemoteIP(remote string) string {
+	if host, _, err := net.SplitHostPort(remote); err == nil {
+		return host
+	}
+	return remote
 }
 
 func (pm *PairManager) consumeToken(candidate, remoteIP string) error {
