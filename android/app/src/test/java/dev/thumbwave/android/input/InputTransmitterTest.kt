@@ -90,4 +90,24 @@ class InputTransmitterTest {
         assertEquals(2, sent.size)
         tx.stop()
     }
+
+    @Test
+    fun stickOnlyReturnToNeutralFlushesImmediately() = runTest {
+        val sent = mutableListOf<ControllerSnapshot>()
+        val tx = InputTransmitter(
+            scope = backgroundScope,
+            periodMs = 16L,
+            send = { sent.add(it) },
+        )
+
+        tx.start()
+        tx.update(ControllerSnapshot(lx = 24000, ly = -16000))
+        assertEquals(0, sent.size)
+
+        // Stick-only release / cancel returning to NEUTRAL must flush immediately.
+        tx.update(ControllerSnapshot.NEUTRAL)
+        assertEquals(1, sent.size)
+        assertEquals(ControllerSnapshot.NEUTRAL, sent[0])
+        tx.stop()
+    }
 }

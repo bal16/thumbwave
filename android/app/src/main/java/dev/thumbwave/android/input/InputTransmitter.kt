@@ -48,7 +48,9 @@ class InputTransmitter(
 
     fun update(next: ControllerSnapshot) {
         val prev = latest.getAndSet(next)
-        if (running.get() && (next.buttons != prev.buttons || next.lt != prev.lt || next.rt != prev.rt)) {
+        val digitalChanged = next.buttons != prev.buttons || next.lt != prev.lt || next.rt != prev.rt
+        val returnedToNeutral = next == ControllerSnapshot.NEUTRAL && prev != ControllerSnapshot.NEUTRAL
+        if (running.get() && (digitalChanged || returnedToNeutral)) {
             send(next)
         }
     }
