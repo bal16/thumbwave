@@ -50,6 +50,7 @@ All candidates require **[VERIFY]** (maintenance status, license, feature covera
 | `uinput` + force feedback (Generic) | Thin pure-Go `ioctl` wrapper (`CGO_ENABLED=0`, zero external deps; proven in `T0.1`/`T0.2`/`T0.7`) |
 | `uhid` (DualSense, Phase 3) | `psanford/uhid` or `inputtino` companion process **[VERIFY Phase 3]** |
 | Noise Protocol (TCP control) | `github.com/flynn/noise v1.1.0` (verified in `T0.6`) |
+| Control & local API JSON | Go stdlib `encoding/json` (v1, `go 1.26.0` compatible; low-frequency control plane only — option post-MVP to bump `host/go.mod` to Go `1.27+` and migrate to stdlib `encoding/json/v2`) |
 | UDP AEAD & key derivation | `golang.org/x/crypto/chacha20poly1305` and `golang.org/x/crypto/hkdf` (verified in `T0.6`) |
 | QUIC / WebTransport (optional, web) | `quic-go`, `webtransport-go` |
 | mDNS | `github.com/grandcat/zeroconf` (pure Go, interface filtering for LAN + USB tethering) |
