@@ -25,9 +25,9 @@ Pure-JVM unit tests verify bit-for-bit parity against all four shared vector fil
 |---|---|---|
 | `net/` | Implemented (`T1.10a`–`T1.10b`) | `UdpCodec`, `ControlCodec`, `ReplayWindow` (128-packet 4-step anti-replay), `NoiseControlChannel` (`Noise_IK_25519_ChaChaPoly_SHA256`, 2-byte BE framing), `UdpCipher` (`HKDF-SHA256` + `ChaCha20-Poly1305`), `NetSessionTransport`, `AndroidWifiLockController`, `NsdMdnsDiscovery` |
 | `session/` | Implemented (`T1.10b`) | `SessionController`, `SessionViewModel`, `SessionState` state machine, 500 ms vibration failsafe, lifecycle hooks (`onPause`/`onStop`/`onResume`), auto-reconnect, `Error(not_paired)` recovery |
-| `input/` | Planned (`T1.11`) | Single-surface pointer-ID multitouch mapping |
+| `input/` | Implemented (`T1.11`) | `ControllerLayoutBuilder`, `ControllerInputMapper` (single-surface pointer-ID multitouch), `InputTransmitter` (60–120 Hz + immediate button changes) |
 | `haptics/` | Planned (`T1.12`–`T1.13`) | Capability detection, local UI haptics, `RumbleMixer` (`SPLIT_BY_CHARACTER` + `SUPPRESS_UI_OVER_THRESHOLD`) |
-| `ui/` | Planned (`T1.11`, `T1.14`–`T1.15`) | Jetpack Compose controller, pairing, and settings screens |
+| `ui/` | In Progress (`T1.11` done; `T1.14`–`T1.15` planned) | Landscape Jetpack Compose `ControllerScreen` (`Canvas` + `pointerInput`), pairing, and settings screens |
 | `sensors/` | Planned (Phase 2) | Gyro & accelerometer capture for DSU / DualSense |
 
 ## Key Dependencies
