@@ -13,6 +13,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import dev.thumbwave.android.haptics.AndroidHapticPlatform
+import dev.thumbwave.android.haptics.AndroidUiHapticDriver
+import dev.thumbwave.android.haptics.HapticCapabilities
+import dev.thumbwave.android.haptics.UiHapticsEngine
 import dev.thumbwave.android.input.ControllerInputMapper
 import dev.thumbwave.android.input.ControllerSnapshot
 import dev.thumbwave.android.input.InputTransmitter
@@ -27,6 +31,8 @@ class MainActivity : ComponentActivity() {
     // Wired to SessionController when pairing/session UI is connected in T1.14.
     private var sessionController: SessionController? = null
     private lateinit var transmitter: InputTransmitter
+    private lateinit var hapticCapabilities: HapticCapabilities
+    private lateinit var uiHaptics: UiHapticsEngine
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,6 +41,13 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         configureImmersiveBars()
+
+        val (vibrator, probedCaps) = AndroidHapticPlatform.probe(this)
+        hapticCapabilities = probedCaps
+        uiHaptics = UiHapticsEngine(
+            capabilities = probedCaps,
+            driver = AndroidUiHapticDriver(vibrator),
+        )
 
         transmitter = InputTransmitter(
             scope = lifecycleScope,
@@ -57,7 +70,9 @@ class MainActivity : ComponentActivity() {
                     mapper = mapper,
                     snapshotState = snapshotState,
                     onSnapshotChanged = { next ->
+                        val prev = snapshotState.value
                         snapshotState.value = next
+                        uiHaptics.onControllerSnapshot(prev, next)
                         transmitter.update(next)
                     },
                 )
@@ -74,6 +89,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         val neutral = mapper.onCancel()
         snapshotState.value = neutral
+        uiHaptics.cancel()
         transmitter.resetToNeutral()
         transmitter.stop()
         sessionController?.onPause()
