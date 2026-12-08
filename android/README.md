@@ -13,7 +13,7 @@ Native Kotlin + Jetpack Compose Android client (`minSdk 30` / Android 11+, `targ
 ./gradlew testDebugUnitTest assembleDebug lintDebug
 ```
 
-Pure-JVM unit tests cover session/transport/mDNS, `ControllerInputMapper`/`ControllerLayoutBuilder`/`InputTransmitter`, and bit-for-bit parity against all four shared vector files in `../protocol/testdata/`:
+Pure-JVM unit tests cover session/transport/mDNS, `ControllerInputMapper`/`ControllerLayoutBuilder`/`InputTransmitter`, `HapticCapabilities`/`UiHapticsEngine`, and bit-for-bit parity against all four shared vector files in `../protocol/testdata/`:
 - `udp_vectors.json`
 - `control_vectors.json`
 - `replay_vectors.json`
@@ -26,7 +26,7 @@ Pure-JVM unit tests cover session/transport/mDNS, `ControllerInputMapper`/`Contr
 | `net/` | Implemented (`T1.10a`–`T1.10b`) | `UdpCodec`, `ControlCodec`, `ReplayWindow` (128-packet 4-step anti-replay), `NoiseControlChannel` (`Noise_IK_25519_ChaChaPoly_SHA256`, 2-byte BE framing), `UdpCipher` (`HKDF-SHA256` + `ChaCha20-Poly1305`), `NetSessionTransport`, `AndroidWifiLockController`, `NsdMdnsDiscovery` |
 | `session/` | Implemented (`T1.10b`) | `SessionController`, `SessionViewModel`, `SessionState` state machine, 500 ms vibration failsafe, lifecycle hooks (`onPause`/`onStop`/`onResume`), auto-reconnect, `Error(not_paired)` recovery |
 | `input/` | Implemented (`T1.11`) | `ControllerLayoutBuilder`, `ControllerInputMapper` (single-surface pointer-ID multitouch), `InputTransmitter` (60–120 Hz + immediate button changes) |
-| `haptics/` | Planned (`T1.12`–`T1.13`) | Capability detection, local UI haptics, `RumbleMixer` (`SPLIT_BY_CHARACTER` + `SUPPRESS_UI_OVER_THRESHOLD`) |
+| `haptics/` | In Progress (`T1.12` done; `T1.13` planned) | Startup capability detection (`HapticCapabilities`, `AndroidHapticPlatform`), local UI haptics (`UiHapticsEngine`), and upcoming `RumbleMixer` (`T1.13`) |
 | `ui/` | In Progress (`T1.11` done; `T1.14`–`T1.15` planned) | Landscape Jetpack Compose `ControllerScreen` (`Canvas` + `pointerInput`), pairing, and settings screens |
 | `sensors/` | Planned (Phase 2) | Gyro & accelerometer capture for DSU / DualSense |
 
