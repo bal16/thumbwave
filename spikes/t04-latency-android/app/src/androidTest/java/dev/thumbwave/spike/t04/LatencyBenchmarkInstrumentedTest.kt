@@ -15,6 +15,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.LockSupport
 
 @RunWith(AndroidJUnit4::class)
@@ -49,6 +50,7 @@ class LatencyBenchmarkInstrumentedTest {
             DatagramSocket().use { sock ->
                 sock.soTimeout = 500
                 val baseNs = SystemClock.elapsedRealtimeNanos()
+                val sendingDone = AtomicBoolean(false)
 
                 val rxThread = Thread {
                     val buf = ByteArray(64)
@@ -58,7 +60,7 @@ class LatencyBenchmarkInstrumentedTest {
                         try {
                             sock.receive(pkt)
                         } catch (_: SocketTimeoutException) {
-                            break
+                            if (sendingDone.get()) break else continue
                         } catch (_: Exception) {
                             break
                         }
@@ -88,6 +90,7 @@ class LatencyBenchmarkInstrumentedTest {
                     sock.send(DatagramPacket(payload, payload.size, hostAddr, port))
                     nextSendNs += periodNs
                 }
+                sendingDone.set(true)
 
                 rxThread.join(3_000L)
             }
