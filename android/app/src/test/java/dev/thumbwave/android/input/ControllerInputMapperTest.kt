@@ -1,0 +1,149 @@
+package dev.thumbwave.android.input
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ControllerInputMapperTest {
+
+    private val layout = ControllerLayoutBuilder.build(width = 2400f, height = 1080f)
+
+    @Test
+    fun pressingEachButtonSetsExactProtocolBitmask() {
+        val mapper = ControllerInputMapper()
+        for ((idx, btn) in layout.buttons.withIndex()) {
+            val down = mapper.onPointerDown(idx.toLong(), btn.cx, btn.cy, layout)
+            assertEquals("bit for ${btn.label}", btn.bit, down.buttons)
+            val up = mapper.onPointerUp(idx.toLong())
+            assertEquals("release for ${btn.label}", 0u, up.buttons)
+        }
+    }
+
+    @Test
+    fun dpadSupportsCardinalsDiagonalsAndFingerSlide() {
+        val mapper = ControllerInputMapper()
+        val d = layout.dpad
+        val offset = d.radius * 0.65f
+
+        // Up (-Y)
+        var s = mapper.onPointerDown(1L, d.cx, d.cy - offset, layout)
+        assertEquals(ControllerButtons.DPAD_UP, s.buttons)
+
+        // Slide to Up-Right diagonal
+        s = mapper.onPointerMove(1L, d.cx + offset, d.cy - offset, layout)
+        assertEquals(ControllerButtons.DPAD_UP or ControllerButtons.DPAD_RIGHT, s.buttons)
+
+        // Slide to Down-Left diagonal
+        s = mapper.onPointerMove(1L, d.cx - offset, d.cy + offset, layout)
+        assertEquals(ControllerButtons.DPAD_DOWN or ControllerButtons.DPAD_LEFT, s.buttons)
+
+        // Release
+        s = mapper.onPointerUp(1L)
+        assertEquals(0u, s.buttons)
+    }
+
+    @Test
+    fun dualSticksUseNegativeYUpAndClampToUnitCircle() {
+        val mapper = ControllerInputMapper()
+        val ls = layout.leftStick
+        val rs = layout.rightStick
+
+        // Left stick full up (-Y = -32767), clamped beyond radius
+        mapper.onPointerDown(10L, ls.cx, ls.cy, layout)
+        val upState = mapper.onPointerMove(10L, ls.cx, ls.cy - ls.radius * 2f, layout)
+        assertEquals(0.toShort(), upState.lx)
+        assertEquals((-32767).toShort(), upState.ly)
+        assertEquals(-1f, upState.leftStickNormY, 0.001f)
+
+        // Right stick full right (+X = 32767) simultaneously
+        mapper.onPointerDown(20L, rs.cx, rs.cy, layout)
+        val both = mapper.onPointerMove(20L, rs.cx + rs.radius * 1.8f, rs.cy, layout)
+        assertEquals((-32767).toShort(), both.ly)
+        assertEquals(32767.toShort(), both.rx)
+        assertEquals(0.toShort(), both.ry)
+
+        // Diagonal clamp keeps vector magnitude <= 1.0
+        val diag = mapper.onPointerMove(10L, ls.cx + ls.radius * 2f, ls.cy + ls.radius * 2f, layout)
+        val normMag = kotlin.math.hypot(diag.leftStickNormX, diag.leftStickNormY)
+        assertTrue("clamped mag=$normMag", normMag <= 1.001f)
+        assertTrue(diag.lx > 20000)
+        assertTrue(diag.ly > 20000)
+
+        // Releasing left stick does not affect right stick
+        val rightOnly = mapper.onPointerUp(10L)
+        assertEquals(0.toShort(), rightOnly.lx)
+        assertEquals(0.toShort(), rightOnly.ly)
+        assertEquals(32767.toShort(), rightOnly.rx)
+    }
+
+    @Test
+    fun triggersSetFullAnalogValueAndReleaseIndependently() {
+        val mapper = ControllerInputMapper()
+        val lt = layout.triggers.first { it.side == TriggerSide.LEFT }
+        val rt = layout.triggers.first { it.side == TriggerSide.RIGHT }
+
+        var s = mapper.onPointerDown(1L, lt.cx, lt.cy, layout)
+        assertEquals(255u.toUByte(), s.lt)
+        assertEquals(0u.toUByte(), s.rt)
+
+        s = mapper.onPointerDown(2L, rt.cx, rt.cy, layout)
+        assertEquals(255u.toUByte(), s.lt)
+        assertEquals(255u.toUByte(), s.rt)
+
+        s = mapper.onPointerUp(1L)
+        assertEquals(0u.toUByte(), s.lt)
+        assertEquals(255u.toUByte(), s.rt)
+    }
+
+    @Test
+    fun sixSimultaneousFingersTrackIndependentlyWithoutHijacking() {
+        val mapper = ControllerInputMapper()
+        val ls = layout.leftStick
+        val rs = layout.rightStick
+        val lt = layout.triggers.first { it.side == TriggerSide.LEFT }
+        val rt = layout.triggers.first { it.side == TriggerSide.RIGHT }
+        val btnA = layout.buttons.first { it.bit == ControllerButtons.A }
+        val btnRb = layout.buttons.first { it.bit == ControllerButtons.RB }
+
+        mapper.onPointerDown(1L, ls.cx, ls.cy, layout)
+        mapper.onPointerDown(2L, rs.cx, rs.cy, layout)
+        mapper.onPointerDown(3L, lt.cx, lt.cy, layout)
+        mapper.onPointerDown(4L, rt.cx, rt.cy, layout)
+        mapper.onPointerDown(5L, btnA.cx, btnA.cy, layout)
+        mapper.onPointerDown(6L, btnRb.cx, btnRb.cy, layout)
+
+        // Move finger 1 (left stick) far right over D-pad/buttons: must NOT hijack other controls
+        mapper.onPointerMove(1L, btnA.cx, btnA.cy, layout)
+        // Move finger 5 (button A) over left stick: must NOT hijack left stick
+        val s = mapper.onPointerMove(5L, ls.cx - ls.radius, ls.cy, layout)
+
+        assertEquals(6, s.activePointerCount)
+        assertEquals(ControllerButtons.A or ControllerButtons.RB, s.buttons)
+        assertEquals(255u.toUByte(), s.lt)
+        assertEquals(255u.toUByte(), s.rt)
+        assertTrue("left stick stayed pushed right by finger 1", s.lx > 30000)
+
+        // Release finger 5 (A): other 5 controls stay intact
+        val afterReleaseA = mapper.onPointerUp(5L)
+        assertEquals(5, afterReleaseA.activePointerCount)
+        assertEquals(ControllerButtons.RB, afterReleaseA.buttons)
+        assertEquals(255u.toUByte(), afterReleaseA.lt)
+        assertEquals(255u.toUByte(), afterReleaseA.rt)
+        assertTrue(afterReleaseA.lx > 30000)
+    }
+
+    @Test
+    fun onCancelResetsAllControlsToNeutral() {
+        val mapper = ControllerInputMapper()
+        val ls = layout.leftStick
+        val btnX = layout.buttons.first { it.bit == ControllerButtons.X }
+        val rt = layout.triggers.first { it.side == TriggerSide.RIGHT }
+
+        mapper.onPointerDown(1L, ls.cx + ls.radius, ls.cy - ls.radius, layout)
+        mapper.onPointerDown(2L, btnX.cx, btnX.cy, layout)
+        mapper.onPointerDown(3L, rt.cx, rt.cy, layout)
+
+        val neutral = mapper.onCancel()
+        assertEquals(ControllerSnapshot.NEUTRAL, neutral)
+    }
+}
