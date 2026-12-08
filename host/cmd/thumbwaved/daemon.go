@@ -335,12 +335,23 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 		nc.SetPaired(true)
 	}
 
-	// Enforce a bounded wait for ClientHello before attaching to session manager.
+	// Enforce a bounded wait for ClientHello (or re-pair PairRequest if client forgot host locally).
 	_ = conn.SetReadDeadline(time.Now().Add(transport.UnpairedIdleTimeout))
 	_, msg, err := nc.ReadControl()
 	if err != nil {
 		_ = nc.Close()
 		return
+	}
+	if req, isPairReq := msg.(transport.PairRequest); isPairReq {
+		if _, err := d.pairMgr.HandlePairRequest(nc, req, conn.RemoteAddr().String()); err != nil {
+			return
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(transport.UnpairedIdleTimeout))
+		_, msg, err = nc.ReadControl()
+		if err != nil {
+			_ = nc.Close()
+			return
+		}
 	}
 	_ = conn.SetReadDeadline(time.Time{})
 	hello, ok := msg.(transport.ClientHello)

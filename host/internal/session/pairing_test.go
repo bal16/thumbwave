@@ -281,3 +281,47 @@ func TestRevokeAndDisconnectActiveSessionEmitsStopAll(t *testing.T) {
 		t.Fatalf("backend was not reset to neutral on revoke: %+v", inputs)
 	}
 }
+
+func TestPairManager_RePairAlreadyTrustedClient(t *testing.T) {
+	store, err := session.OpenDeviceStore(filepath.Join(t.TempDir(), "devices.json"))
+	if err != nil {
+		t.Fatalf("OpenDeviceStore: %v", err)
+	}
+	pm := session.NewPairManager(store, session.PairConfig{})
+	hostStatic, _ := transport.GenerateStaticKeypair(nil)
+	clientStatic, _ := transport.GenerateStaticKeypair(nil)
+
+	if _, err := store.Add(clientStatic.Public, "Pixel 6a"); err != nil {
+		t.Fatalf("store.Add: %v", err)
+	}
+
+	tok, _, err := pm.IssueToken()
+	if err != nil {
+		t.Fatalf("IssueToken: %v", err)
+	}
+	cNC, hNC := dialUnpairedPair(t, hostStatic, clientStatic)
+	defer cNC.Close()
+	defer hNC.Close()
+	hNC.SetPaired(true)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := pm.HandlePairRequest(hNC, transport.PairRequest{ProtocolVersion: 0, Token: tok}, "10.42.151.1")
+		done <- err
+	}()
+
+	mt, msg, err := cNC.ReadControl()
+	if err != nil {
+		t.Fatalf("ReadControl: %v", err)
+	}
+	if mt != transport.CtrlPairResult {
+		t.Fatalf("got ctrl type 0x%02x, want PairResult", mt)
+	}
+	res, ok := msg.(transport.PairResult)
+	if !ok || !res.OK {
+		t.Fatalf("got %#v, want PairResult{OK: true}", msg)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("HandlePairRequest: %v", err)
+	}
+}

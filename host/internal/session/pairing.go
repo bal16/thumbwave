@@ -129,6 +129,13 @@ func (pm *PairManager) HandleUnpaired(nc *transport.NoiseConn, remoteIP string) 
 		_ = nc.Close()
 		return TrustedDevice{}, fmt.Errorf("handle unpaired: %w", transport.ErrUnexpectedUnpairedMsg)
 	}
+	return pm.HandlePairRequest(nc, req, remoteIP)
+}
+
+// HandlePairRequest validates an already-read PairRequest (version + single-use token),
+// persists/refreshes the client key in DeviceStore, and replies with PairResult{OK: true}.
+// Supports both first-time pairing and re-pairing when a client forgot the host locally.
+func (pm *PairManager) HandlePairRequest(nc *transport.NoiseConn, req transport.PairRequest, remoteIP string) (TrustedDevice, error) {
 	if req.ProtocolVersion != transport.ProtocolVersion {
 		bestEffortWriteControl(nc, transport.ControlError{
 			Code:    transport.ErrCodeUnsupportedVersion,
