@@ -214,13 +214,200 @@ func mustFixedBytes(seed byte, n int) []byte {
 
 func main() {
 	fixedVectors := flag.Bool("fixed-vectors", true, "use deterministic keys/secrets for cross-language test vectors")
+	serve := flag.Bool("serve", false, "run live TCP+UDP interop server for Android client")
+	tcpAddr := flag.String("tcp", ":47800", "TCP listen address in -serve mode")
+	udpAddr := flag.String("udp", ":47801", "UDP listen address in -serve mode")
 	flag.Parse()
+
+	if *serve {
+		if err := runServer(*fixedVectors, *tcpAddr, *udpAddr); err != nil {
+			fmt.Fprintf(os.Stderr, "FAIL: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println("PASS: live Go<->Android Noise_IK + UDP ChaCha20-Poly1305 round-trip succeeded")
+		return
+	}
 
 	if err := run(*fixedVectors); err != nil {
 		fmt.Fprintf(os.Stderr, "FAIL: %v\n", err)
 		os.Exit(1)
 	}
 	fmt.Println("PASS: all Noise_IK + HKDF-SHA256 + UDP ChaCha20-Poly1305 checks succeeded")
+}
+
+func runServer(fixed bool, tcpListen, udpListen string) error {
+	cs := noise.NewCipherSuite(noise.DH25519, noise.CipherChaChaPoly, noise.HashSHA256)
+
+	var (
+		hostStatic      noise.DHKey
+		hostEphRng      io.Reader
+		udpMasterSecret []byte
+		sessionID       uint32
+		err             error
+	)
+	if fixed {
+		hostStatic, err = cs.GenerateKeypair(bytes.NewReader(mustFixedBytes(0x10, 32)))
+		if err != nil {
+			return err
+		}
+		hostEphRng = bytes.NewReader(mustFixedBytes(0x70, 32))
+		udpMasterSecret = mustFixedBytes(0x90, 32)
+		sessionID = 0x11223344
+	} else {
+		hostStatic, err = cs.GenerateKeypair(rand.Reader)
+		if err != nil {
+			return err
+		}
+		hostEphRng = rand.Reader
+		udpMasterSecret = make([]byte, 32)
+		if _, err = io.ReadFull(rand.Reader, udpMasterSecret); err != nil {
+			return err
+		}
+		var sid [4]byte
+		for sessionID == 0 {
+			if _, err = io.ReadFull(rand.Reader, sid[:]); err != nil {
+				return err
+			}
+			sessionID = binary.LittleEndian.Uint32(sid[:])
+		}
+	}
+
+	uAddr, err := net.ResolveUDPAddr("udp4", udpListen)
+	if err != nil {
+		return fmt.Errorf("resolve udp: %w", err)
+	}
+	hostUDP, err := net.ListenUDP("udp4", uAddr)
+	if err != nil {
+		return fmt.Errorf("listen udp: %w", err)
+	}
+	defer hostUDP.Close()
+	hostUDPPort := hostUDP.LocalAddr().(*net.UDPAddr).Port
+
+	ln, err := net.Listen("tcp4", tcpListen)
+	if err != nil {
+		return fmt.Errorf("listen tcp: %w", err)
+	}
+	defer ln.Close()
+
+	fmt.Printf("READY tcp=%s udp=%d host_pk=%x\n", ln.Addr().String(), hostUDPPort, hostStatic.Public)
+
+	conn, err := ln.Accept()
+	if err != nil {
+		return fmt.Errorf("accept tcp: %w", err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
+
+	hs, err := noise.NewHandshakeState(noise.Config{
+		CipherSuite:   cs,
+		Random:        hostEphRng,
+		Pattern:       noise.HandshakeIK,
+		Initiator:     false,
+		Prologue:      []byte(noisePrologue),
+		StaticKeypair: hostStatic,
+	})
+	if err != nil {
+		return fmt.Errorf("new handshake: %w", err)
+	}
+
+	msg1, err := readFrame(conn)
+	if err != nil {
+		return fmt.Errorf("read msg1: %w", err)
+	}
+	payload1, _, _, err := hs.ReadMessage(nil, msg1)
+	if err != nil {
+		return fmt.Errorf("ReadMessage(1): %w", err)
+	}
+	if len(payload1) != 0 {
+		return fmt.Errorf("expected empty msg1 payload, got %d bytes", len(payload1))
+	}
+
+	msg2, csRecv, csSend, err := hs.WriteMessage(nil, nil)
+	if err != nil {
+		return fmt.Errorf("WriteMessage(2): %w", err)
+	}
+	if err := writeFrame(conn, msg2); err != nil {
+		return fmt.Errorf("write msg2: %w", err)
+	}
+	handshakeHash := append([]byte(nil), hs.ChannelBinding()...)
+	fmt.Printf("HANDSHAKE peer=%s client_pk=%x hash=%x\n", conn.RemoteAddr(), hs.PeerStatic(), handshakeHash)
+
+	ctHello, err := readFrame(conn)
+	if err != nil {
+		return fmt.Errorf("read ClientHello: %w", err)
+	}
+	ptHello, err := csRecv.Decrypt(nil, nil, ctHello)
+	if err != nil {
+		return fmt.Errorf("decrypt ClientHello: %w", err)
+	}
+	if len(ptHello) < 1 || ptHello[0] != ctrlMsgClientHello {
+		return fmt.Errorf("unexpected control msg type: %x", ptHello)
+	}
+	fmt.Printf("TCP_RX ClientHello=%s\n", string(ptHello[1:]))
+
+	kC2H, kH2C, err := deriveUDPKeys(udpMasterSecret, handshakeHash)
+	if err != nil {
+		return err
+	}
+
+	saJSON, err := json.Marshal(slotAssignedMsg{
+		SlotIndex:       0,
+		ActiveMode:      "xbox360",
+		SessionID:       sessionID,
+		UDPMasterSecret: hex.EncodeToString(udpMasterSecret),
+		UDPPort:         hostUDPPort,
+	})
+	if err != nil {
+		return err
+	}
+	saCT, err := csSend.Encrypt(nil, nil, append([]byte{ctrlMsgSlotAssigned}, saJSON...))
+	if err != nil {
+		return fmt.Errorf("encrypt SlotAssigned: %w", err)
+	}
+	if err := writeFrame(conn, saCT); err != nil {
+		return fmt.Errorf("write SlotAssigned: %w", err)
+	}
+
+	aeadC2H, err := chacha20poly1305.New(kC2H[:])
+	if err != nil {
+		return err
+	}
+	aeadH2C, err := chacha20poly1305.New(kH2C[:])
+	if err != nil {
+		return err
+	}
+
+	hostWin := &replayWindow{}
+	buf := make([]byte, 512)
+	_ = hostUDP.SetReadDeadline(time.Now().Add(15 * time.Second))
+	n, clientAddr, err := hostUDP.ReadFromUDP(buf)
+	if err != nil {
+		return fmt.Errorf("udp read: %w", err)
+	}
+	gotType, gotCounter, gotPT, err := openUDP(aeadC2H, sessionID, 16, hostWin, buf[:n])
+	if err != nil {
+		return fmt.Errorf("openUDP(c2h): %w", err)
+	}
+	if gotType != udpTypeInputState {
+		return fmt.Errorf("unexpected udp msg type: 0x%02x", gotType)
+	}
+	fmt.Printf("UDP_RX from=%s counter=%d payload=%x\n", clientAddr, gotCounter, gotPT)
+
+	rumblePayload := []byte{
+		0x01, 0x00, // rumble_seq = 1
+		0x07, 0x00, // effect_id = 7
+		0x01,       // op = play
+		0xff, 0xff, // strong = 65535
+		0x00, 0x80, // weak = 32768
+		0xf4, 0x01, // duration_ms = 500
+		0x00, 0x00, // delay_ms = 0
+	}
+	h2cPkt := sealUDP(aeadH2C, udpTypeRumble, sessionID, 0, rumblePayload)
+	if _, err := hostUDP.WriteToUDP(h2cPkt, clientAddr); err != nil {
+		return fmt.Errorf("udp write: %w", err)
+	}
+	fmt.Printf("UDP_TX to=%s type=0x%02x bytes=%d\n", clientAddr, udpTypeRumble, len(h2cPkt))
+	return nil
 }
 
 func run(fixed bool) error {
