@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
     private val lastVibrateMs = AtomicLong(0L)
     private val lastButtons = AtomicInteger(0)
     private val vibrateOnNextEcho = AtomicBoolean(false)
+    private val isForeground = AtomicBoolean(false)
 
     private var hostIp by mutableStateOf("192.168.1.100")
     private var connected by mutableStateOf(false)
@@ -64,10 +65,10 @@ class MainActivity : ComponentActivity() {
     private var lastHostUinputUs by mutableLongStateOf(0L)
     private var statusText by mutableStateOf("Idle")
 
-    private var socket: DatagramSocket? = null
-    private var targetAddr: InetAddress? = null
-    private var txExecutor: ExecutorService? = null
-    private var rxThread: Thread? = null
+    @Volatile private var socket: DatagramSocket? = null
+    @Volatile private var targetAddr: InetAddress? = null
+    @Volatile private var txExecutor: ExecutorService? = null
+    @Volatile private var rxThread: Thread? = null
 
     private val vibrator: Vibrator by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -103,8 +104,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        isForeground.set(true)
+    }
+
     override fun onPause() {
         super.onPause()
+        isForeground.set(false)
+        vibrateOnNextEcho.set(false)
         vibrator.cancel()
         val neutral = tracker.onCancel()
         snapshot = neutral
@@ -123,7 +131,12 @@ class MainActivity : ComponentActivity() {
         exec.execute {
             try {
                 val addr = InetAddress.getByName(ip.trim())
+                if (txExecutor !== exec || Thread.currentThread().isInterrupted) return@execute
                 val sock = DatagramSocket()
+                if (txExecutor !== exec || Thread.currentThread().isInterrupted) {
+                    sock.close()
+                    return@execute
+                }
                 targetAddr = addr
                 socket = sock
                 connected = true
@@ -159,6 +172,7 @@ class MainActivity : ComponentActivity() {
 
     private fun disconnect() {
         connected = false
+        vibrateOnNextEcho.set(false)
         socket?.close()
         socket = null
         targetAddr = null
@@ -196,6 +210,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun vibrateOnHostPacket() {
+        if (!isForeground.get()) return
         val now = SystemClock.elapsedRealtime()
         val prev = lastVibrateMs.get()
         if (now - prev < VIBRATE_COOLDOWN_MS) return
