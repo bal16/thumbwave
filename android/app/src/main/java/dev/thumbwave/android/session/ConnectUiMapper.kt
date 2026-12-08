@@ -109,4 +109,10 @@ object ConnectUiMapper {
             isError = true,
         )
     }
+
+    fun isActive(state: SessionState): Boolean = state is SessionState.Active
+
+    /** Disconnect is only offered while a session exists or is being established. */
+    fun canDisconnect(state: SessionState): Boolean =
+        state !is SessionState.Disconnected && state !is SessionState.PairingRequired
 }

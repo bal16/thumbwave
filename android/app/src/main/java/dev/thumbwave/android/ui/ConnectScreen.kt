@@ -65,8 +65,8 @@ fun ConnectScreen(
         ConnectUiMapper.mergeHosts(pairedHosts, discoveredHosts)
     }
     val layoutDirection = LocalLayoutDirection.current
-    val isBusyOrActive = sessionState !is SessionState.Disconnected &&
-        sessionState !is SessionState.PairingRequired
+    val isActive = ConnectUiMapper.isActive(sessionState)
+    val canDisconnect = ConnectUiMapper.canDisconnect(sessionState)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -98,7 +98,7 @@ fun ConnectScreen(
                         onClick = onOpenController,
                         modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
                     ) {
-                        Text(if (sessionState is SessionState.Active) "Open Controller" else "Test Controller")
+                        Text(if (isActive) "Open Controller" else "Test Controller")
                     }
                 }
             }
@@ -106,12 +106,12 @@ fun ConnectScreen(
             item(key = "status", contentType = "status") {
                 val containerColor = when {
                     banner.isError -> MaterialTheme.colorScheme.errorContainer
-                    sessionState is SessionState.Active -> MaterialTheme.colorScheme.primaryContainer
+                    isActive -> MaterialTheme.colorScheme.primaryContainer
                     else -> MaterialTheme.colorScheme.surfaceVariant
                 }
                 val contentColor = when {
                     banner.isError -> MaterialTheme.colorScheme.onErrorContainer
-                    sessionState is SessionState.Active -> MaterialTheme.colorScheme.onPrimaryContainer
+                    isActive -> MaterialTheme.colorScheme.onPrimaryContainer
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
                 Card(
@@ -133,7 +133,7 @@ fun ConnectScreen(
                             Text(text = banner.title, style = MaterialTheme.typography.titleMedium)
                             Text(text = banner.message, style = MaterialTheme.typography.bodyMedium)
                         }
-                        if (isBusyOrActive) {
+                        if (canDisconnect) {
                             TextButton(
                                 onClick = onDisconnect,
                                 modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
