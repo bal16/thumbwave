@@ -388,7 +388,13 @@ private fun DrawScope.drawPill(
         style = stroke,
     )
     paint.color = if (pressed) palette.labelPressedColor else palette.labelColor
-    paint.textSize = halfH * 0.95f
+    val baseSize = halfH * 0.85f
+    paint.textSize = baseSize
+    val maxTextWidth = halfW * 1.55f
+    val measured = paint.measureText(label)
+    if (measured > maxTextWidth && measured > 0f) {
+        paint.textSize = baseSize * (maxTextWidth / measured)
+    }
     val baseline = cy - (paint.descent() + paint.ascent()) * 0.5f
     drawContext.canvas.nativeCanvas.drawText(label, cx, baseline, paint)
 }

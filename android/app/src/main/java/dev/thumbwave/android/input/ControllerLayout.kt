@@ -109,10 +109,10 @@ object ControllerLayoutBuilder {
             ),
         )
 
-        // Center system row: Back, Guide, Start.
-        val sysY = top + safeH * 0.14f
-        val sysHalfW = min(safeW * 0.036f, safeH * 0.085f)
-        val sysHalfH = safeH * 0.064f
+        // Center system row: Back, Guide, Start (aligned with shoulder row).
+        val sysY = shoulderY
+        val sysHalfW = min(safeW * 0.048f, safeH * 0.115f)
+        val sysHalfH = safeH * 0.056f
 
         // Left thumbstick & D-pad.
         val leftStickR = min(safeH * 0.195f, safeW * 0.105f)
@@ -143,8 +143,8 @@ object ControllerLayoutBuilder {
 
         // Bottom-center stick click pills (L3 / R3).
         val clickY = top + safeH * 0.89f
-        val clickHalfW = min(safeW * 0.038f, safeH * 0.085f)
-        val clickHalfH = safeH * 0.064f
+        val clickHalfW = min(safeW * 0.042f, safeH * 0.095f)
+        val clickHalfH = safeH * 0.056f
 
         val buttons = listOf(
             ButtonZone(ControllerButtons.A, "A", faceCx, faceCy + faceSpread, faceR, faceR, ButtonShape.CIRCLE),
@@ -153,9 +153,9 @@ object ControllerLayoutBuilder {
             ButtonZone(ControllerButtons.Y, "Y", faceCx, faceCy - faceSpread, faceR, faceR, ButtonShape.CIRCLE),
             ButtonZone(ControllerButtons.LB, "LB", left + safeW * 0.25f, shoulderY, shoulderHalfW, shoulderHalfH, ButtonShape.PILL),
             ButtonZone(ControllerButtons.RB, "RB", left + safeW * 0.75f, shoulderY, shoulderHalfW, shoulderHalfH, ButtonShape.PILL),
-            ButtonZone(ControllerButtons.BACK, "BACK", left + safeW * 0.41f, sysY, sysHalfW, sysHalfH, ButtonShape.PILL),
+            ButtonZone(ControllerButtons.BACK, "BACK", left + safeW * 0.39f, sysY, sysHalfW, sysHalfH, ButtonShape.PILL),
             ButtonZone(ControllerButtons.GUIDE, "HOME", left + safeW * 0.50f, sysY, sysHalfW, sysHalfH, ButtonShape.PILL),
-            ButtonZone(ControllerButtons.START, "START", left + safeW * 0.59f, sysY, sysHalfW, sysHalfH, ButtonShape.PILL),
+            ButtonZone(ControllerButtons.START, "START", left + safeW * 0.61f, sysY, sysHalfW, sysHalfH, ButtonShape.PILL),
             ButtonZone(ControllerButtons.L3, "L3", left + safeW * 0.44f, clickY, clickHalfW, clickHalfH, ButtonShape.PILL),
             ButtonZone(ControllerButtons.R3, "R3", left + safeW * 0.56f, clickY, clickHalfW, clickHalfH, ButtonShape.PILL),
         )
