@@ -7,6 +7,7 @@ import dev.thumbwave.android.session.VibratorSink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 interface GameHapticDriver {
@@ -151,14 +152,18 @@ class RumbleMixer(
                 UiArbitrationDecision.SuppressUi -> Unit
                 is UiArbitrationDecision.PlayUiThenReassert -> {
                     reassertJob?.cancel()
-                    uiHaptics.trigger(style)
-                    val resumePlan = decision.resumePlan
-                    reassertJob = scope.launch {
-                        delay(decision.reassertDelayMs)
-                        synchronized(lock) {
-                            if (isForeground && gameHapticsEnabled && activePlan == resumePlan) {
-                                lastApplyMs = clockMs()
-                                gameDriver.apply(resumePlan)
+                    reassertJob = null
+                    if (uiHaptics.trigger(style)) {
+                        val resumePlan = decision.resumePlan
+                        reassertJob = scope.launch {
+                            delay(decision.reassertDelayMs)
+                            synchronized(lock) {
+                                if (!isActive || reassertJob !== coroutineContext[Job]) return@launch
+                                reassertJob = null
+                                if (isForeground && gameHapticsEnabled && activePlan == resumePlan) {
+                                    lastApplyMs = clockMs()
+                                    gameDriver.apply(resumePlan)
+                                }
                             }
                         }
                     }
@@ -181,6 +186,16 @@ class RumbleMixer(
         val prevSeq = lastEffectSeq[effectId]
         if (prevSeq != null && !isNewerSeq(seq, prevSeq)) return false
         lastEffectSeq[effectId] = seq
+        // Prune ancient inactive per-effect sequence entries to prevent u16 wrap-around starvation.
+        val it = lastEffectSeq.entries.iterator()
+        while (it.hasNext()) {
+            val entry = it.next()
+            if (entry.key != effectId && !effects.containsKey(entry.key) &&
+                seqDiff(seq, entry.value) > SEQ_RETIRE_WINDOW
+            ) {
+                it.remove()
+            }
+        }
         return true
     }
 
@@ -191,6 +206,7 @@ class RumbleMixer(
         durationMs: Long,
         delayMs: Long,
     ) {
+        val wasEngaged = effects[effectId]?.engaged == true
         removeEffectLocked(effectId)
         val effectiveDurationMs = if (durationMs == 0L) {
             maxDurationMs
@@ -208,20 +224,20 @@ class RumbleMixer(
             if (delayMs > 0L) {
                 delay(delayMs)
                 synchronized(lock) {
-                    if (effects[effectId] !== slot || !isForeground) return@launch
+                    if (!isActive || effects[effectId] !== slot || !isForeground) return@launch
                     slot.engaged = true
                     recomputeAndApplyLocked()
                 }
             }
             delay(effectiveDurationMs)
             synchronized(lock) {
-                if (effects[effectId] !== slot) return@launch
+                if (!isActive || effects[effectId] !== slot) return@launch
                 effects.remove(effectId)
                 recomputeAndApplyLocked()
             }
         }
 
-        if (slot.engaged) {
+        if (slot.engaged || wasEngaged) {
             recomputeAndApplyLocked()
         }
     }
@@ -236,13 +252,48 @@ class RumbleMixer(
         if (rumbleSeq != null) {
             val seq = rumbleSeq.toUShort()
             val prevStop = lastStopAllSeq
-            if (prevStop != null && seqDiff(seq, prevStop) < 0) return
+            if (prevStop != null && seqDiff(seq, prevStop) <= 0) return
             lastStopAllSeq = seq
+
+            // Only cancel effects that are not strictly newer than this StopAll sequence.
+            val effectIt = effects.entries.iterator()
+            while (effectIt.hasNext()) {
+                val entry = effectIt.next()
+                val effectSeq = lastEffectSeq[entry.key]
+                if (effectSeq == null || seqDiff(effectSeq, seq) <= 0) {
+                    entry.value.job?.cancel()
+                    effectIt.remove()
+                }
+            }
+            val seqIt = lastEffectSeq.entries.iterator()
+            while (seqIt.hasNext()) {
+                val entry = seqIt.next()
+                if (seqDiff(entry.value, seq) <= 0) {
+                    seqIt.remove()
+                }
+            }
+            if (effects.isEmpty()) {
+                throttleJob?.cancel()
+                throttleJob = null
+                reassertJob?.cancel()
+                reassertJob = null
+                pendingPlan = null
+                activePlan = GameHapticPlan.Stop
+                lastApplyMs = NEVER_APPLIED
+                gameDriver.cancel()
+            } else {
+                recomputeAndApplyLocked()
+            }
+            return
         }
+
+        // Local stop (disconnect, failsafe, onPause): clear all effects and reset session sequences.
         for (slot in effects.values) {
             slot.job?.cancel()
         }
         effects.clear()
+        lastEffectSeq.clear()
+        lastStopAllSeq = null
         throttleJob?.cancel()
         throttleJob = null
         reassertJob?.cancel()
@@ -306,6 +357,7 @@ class RumbleMixer(
                 throttleJob = scope.launch {
                     delay(waitMs)
                     synchronized(lock) {
+                        if (!isActive || throttleJob !== coroutineContext[Job]) return@launch
                         throttleJob = null
                         val next = pendingPlan ?: return@launch
                         pendingPlan = null

@@ -267,4 +267,75 @@ class RumbleMixerTest {
             gameDriver.applied,
         )
     }
+
+    @Test
+    fun duplicateStopAllDoesNotKillNewerPlayAndLocalStopResetsSessionSeqs() = runTest {
+        val (mixer, gameDriver, _) = newMixer()
+
+        mixer.stopAll(rumbleSeq = 10)
+        mixer.onRumble(playMsg(seq = 11, effectId = 1, strong = 65535))
+        assertEquals(listOf(GameHapticPlan.Continuous(255)), gameDriver.applied)
+        val cancelsBeforeDup = gameDriver.cancelCount
+
+        // Retransmitted StopAll(seq=10) must be ignored and leave PLAY(seq=11) active.
+        mixer.stopAll(rumbleSeq = 10)
+        assertEquals(cancelsBeforeDup, gameDriver.cancelCount)
+
+        // Local disconnect stopAll(null) clears sequence history so a new session at seq=1 works.
+        mixer.stopAll(rumbleSeq = null)
+        mixer.onRumble(playMsg(seq = 1, effectId = 1, strong = 32768))
+        assertEquals(GameHapticPlan.Continuous(128), gameDriver.applied.last())
+    }
+
+    @Test
+    fun replacingActiveEffectWithDelayedPlayStopsMotorDuringDelayAndCapsLongDuration() = runTest {
+        val (mixer, gameDriver, _) = newMixer()
+
+        mixer.onRumble(playMsg(seq = 1, effectId = 1, strong = 65535, durationMs = 2000))
+        assertEquals(GameHapticPlan.Continuous(255), gameDriver.applied.last())
+
+        // Replace engaged effect 1 with a delayed effect: motor must stop immediately during delay.
+        mixer.onRumble(playMsg(seq = 2, effectId = 1, strong = 32768, durationMs = 65535, delayMs = 200))
+        assertEquals(1, gameDriver.cancelCount)
+
+        // Engages at t=200, hard-capped at t=5200 despite durationMs=65535.
+        advanceTimeBy(200)
+        runCurrent()
+        assertEquals(GameHapticPlan.Continuous(128), gameDriver.applied.last())
+
+        advanceTimeBy(5000)
+        runCurrent()
+        assertEquals(2, gameDriver.cancelCount)
+    }
+
+    @Test
+    fun disabledUiHapticsDoesNotScheduleUnnecessaryReassert() = runTest {
+        val gameDriver = FakeGameDriver()
+        val uiDriver = FakeUiDriver()
+        val caps = HapticCapabilities.fromProbe(
+            hasVibrator = true,
+            hasAmplitudeControl = true,
+            primitivesMask = HapticPrimitives.CLICK,
+        )
+        val ui = UiHapticsEngine(caps, uiDriver, enabled = false)
+        val mixer = RumbleMixer(
+            scope = backgroundScope,
+            capabilities = caps,
+            gameDriver = gameDriver,
+            uiHaptics = ui,
+            clockMs = { currentTime },
+        )
+
+        mixer.onRumble(playMsg(seq = 1, effectId = 1, strong = 10000, durationMs = 2000))
+        assertEquals(1, gameDriver.applied.size)
+
+        mixer.onControllerSnapshot(
+            ControllerSnapshot.NEUTRAL,
+            ControllerSnapshot(buttons = ControllerButtons.A),
+        )
+        advanceTimeBy(50)
+        runCurrent()
+        assertTrue(uiDriver.played.isEmpty())
+        assertEquals("no unnecessary rumble reassert", 1, gameDriver.applied.size)
+    }
 }

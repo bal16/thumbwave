@@ -65,11 +65,12 @@ class UiHapticsEngine(
         trigger(style)
     }
 
-    fun trigger(style: UiHapticStyle) {
-        if (!capabilities.hasVibrator || !enabled) return
+    fun trigger(style: UiHapticStyle): Boolean {
+        if (!capabilities.hasVibrator || !enabled) return false
         val scale = intensity
-        if (!(scale > 0f)) return
+        if (!(scale > 0f)) return false
         driver.play(buildCommand(style, scale))
+        return true
     }
 
     fun cancel() {
