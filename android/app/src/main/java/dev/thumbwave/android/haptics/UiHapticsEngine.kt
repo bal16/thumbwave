@@ -40,14 +40,14 @@ class UiHapticsEngine(
     private var enabled: Boolean = enabled
 
     @Volatile
-    private var intensity: Float = intensity.coerceIn(0f, 1f)
+    private var intensity: Float = sanitizeIntensity(intensity)
 
     fun setEnabled(enabled: Boolean) {
         this.enabled = enabled
     }
 
     fun setIntensity(intensity: Float) {
-        this.intensity = intensity.coerceIn(0f, 1f)
+        this.intensity = sanitizeIntensity(intensity)
     }
 
     fun onControllerSnapshot(prev: ControllerSnapshot, next: ControllerSnapshot) {
@@ -64,7 +64,7 @@ class UiHapticsEngine(
     fun trigger(style: UiHapticStyle) {
         if (!capabilities.hasVibrator || !enabled) return
         val scale = intensity
-        if (scale <= 0f) return
+        if (!(scale > 0f)) return
         driver.play(buildCommand(style, scale))
     }
 
@@ -123,5 +123,8 @@ class UiHapticsEngine(
         private const val TICK_DURATION_MS = 10L
         private const val CLICK_AMPLITUDE = 180
         private const val TICK_AMPLITUDE = 120
+
+        private fun sanitizeIntensity(value: Float): Float =
+            if (value.isNaN()) 0f else value.coerceIn(0f, 1f)
     }
 }

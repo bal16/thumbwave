@@ -29,7 +29,7 @@ object AndroidHapticPlatform {
         }
 
         if (vibrator == null || !vibrator.hasVibrator()) {
-            return vibrator to HapticCapabilities.NONE
+            return null to HapticCapabilities.NONE
         }
 
         var mask = 0L

@@ -141,4 +141,27 @@ class UiHapticsEngineTest {
         engine.cancel()
         assertEquals(1, driver.cancelCount)
     }
+
+    @Test
+    fun crossPrimitiveFallbackAndZeroOrNanIntensityAreSafe() {
+        val driver = FakeHapticDriver()
+        val tickOnlyCaps = HapticCapabilities.fromProbe(
+            hasVibrator = true,
+            hasAmplitudeControl = true,
+            primitivesMask = HapticPrimitives.TICK,
+        )
+        val engine = UiHapticsEngine(tickOnlyCaps, driver)
+        engine.onControllerSnapshot(
+            ControllerSnapshot.NEUTRAL,
+            ControllerSnapshot(buttons = ControllerButtons.A),
+        )
+        assertEquals(1, driver.played.size)
+        assertEquals(UiHapticCommand.Primitive(HapticPrimitives.TICK, 1.0f), driver.played[0])
+
+        engine.setIntensity(0f)
+        engine.trigger(UiHapticStyle.CLICK)
+        engine.setIntensity(Float.NaN)
+        engine.trigger(UiHapticStyle.CLICK)
+        assertEquals(1, driver.played.size)
+    }
 }
