@@ -10,6 +10,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,10 +26,11 @@ import (
 )
 
 const (
-	defaultTCPAddr = ":47800"
-	defaultUDPAddr = ":47801"
-	mdnsService    = "_thumbwave._tcp"
-	mdnsDomain     = "local."
+	defaultTCPAddr    = ":47800"
+	defaultUDPAddr    = ":47801"
+	mdnsService       = "_thumbwave._tcp"
+	mdnsDomain        = "local."
+	mdnsWatchInterval = 5 * time.Second
 )
 
 type DaemonConfig struct {
@@ -51,7 +54,9 @@ type Daemon struct {
 	demuxer  *session.UDPDemuxer
 	sessions *session.Manager
 	apiSrv   *control.Server
+	mdnsMu   sync.Mutex
 	mdnsSrv  *zeroconf.Server
+	mdnsKey  string
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -156,18 +161,12 @@ func (d *Daemon) Start() (retErr error) {
 	d.apiSrv = apiSrv
 
 	if !d.cfg.DisableMDNS {
-		ifaces, err := net.Interfaces()
-		if err != nil {
-			log.Printf("thumbwaved: mDNS interface lookup failed: %v", err)
-		} else if filtered := control.FilterLANInterfaces(ifaces); len(filtered) > 0 {
-			txt := control.MDNSTXTRecords(d.cfg.HostName, d.hostKey.Public)
-			srv, err := zeroconf.Register(d.cfg.HostName, mdnsService, mdnsDomain, d.TCPPort(), txt, filtered)
-			if err != nil {
-				log.Printf("thumbwaved: mDNS registration failed: %v", err)
-			} else {
-				d.mdnsSrv = srv
-			}
-		}
+		d.refreshMDNS()
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			d.mdnsWatchLoop()
+		}()
 	}
 
 	d.wg.Add(3)
@@ -215,9 +214,13 @@ func (d *Daemon) Shutdown(ctx context.Context) error {
 		d.cancel()
 
 		// 1. Stop mDNS advertisement and stop accepting new TCP connections.
+		d.mdnsMu.Lock()
 		if d.mdnsSrv != nil {
 			d.mdnsSrv.Shutdown()
+			d.mdnsSrv = nil
+			d.mdnsKey = ""
 		}
+		d.mdnsMu.Unlock()
 		if d.tcpLn != nil {
 			_ = d.tcpLn.Close()
 		}
@@ -292,6 +295,76 @@ func (d *Daemon) RevokeDevice(id string) (bool, error) {
 		return false, fmt.Errorf("revoke device: %w", err)
 	}
 	return ok, nil
+}
+
+func (d *Daemon) mdnsWatchLoop() {
+	ticker := time.NewTicker(mdnsWatchInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-d.ctx.Done():
+			return
+		case <-ticker.C:
+			d.refreshMDNS()
+		}
+	}
+}
+
+// refreshMDNS reconciles the active zeroconf advertisement with current LAN/USB interfaces so
+// hot-plugged USB tethering or Wi-Fi switches are advertised without restarting thumbwaved.
+func (d *Daemon) refreshMDNS() {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		log.Printf("thumbwaved: mDNS interface lookup failed: %v", err)
+		return
+	}
+	filtered := control.FilterLANInterfaces(ifaces)
+	key := ifaceFingerprint(filtered)
+
+	d.mdnsMu.Lock()
+	defer d.mdnsMu.Unlock()
+	if d.ctx.Err() != nil || key == d.mdnsKey {
+		return
+	}
+	if d.mdnsSrv != nil {
+		d.mdnsSrv.Shutdown()
+		d.mdnsSrv = nil
+		d.mdnsKey = ""
+	}
+	if len(filtered) == 0 {
+		return
+	}
+	txt := control.MDNSTXTRecords(d.cfg.HostName, d.hostKey.Public)
+	srv, err := zeroconf.Register(d.cfg.HostName, mdnsService, mdnsDomain, d.TCPPort(), txt, filtered)
+	if err != nil {
+		log.Printf("thumbwaved: mDNS registration failed: %v", err)
+		return
+	}
+	d.mdnsSrv = srv
+	d.mdnsKey = key
+}
+
+func ifaceFingerprint(ifaces []net.Interface) string {
+	if len(ifaces) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(ifaces))
+	for _, iface := range ifaces {
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		ips := make([]string, 0, len(addrs))
+		for _, a := range addrs {
+			if ipNet, ok := a.(*net.IPNet); ok && ipNet.IP != nil && !ipNet.IP.IsLoopback() {
+				ips = append(ips, ipNet.IP.String())
+			}
+		}
+		sort.Strings(ips)
+		parts = append(parts, iface.Name+"="+strings.Join(ips, ","))
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, ";")
 }
 
 func (d *Daemon) acceptLoop() {
