@@ -56,7 +56,8 @@ Daemon flags:
 - `-udp` — UDP data listen address (default `:47801`)
 - `-socket` — local Unix socket path (default `$XDG_RUNTIME_DIR/thumbwave/thumbwaved.sock`)
 - `-state-dir` — directory for host static key and trusted client store
-- `-no-mdns` — disable `_thumbwave._tcp` mDNS advertisement
+- `-no-mdns` — disable `_thumbwave._tcp` mDNS advertisement (auto-refreshes on hot-plugged LAN/USB interfaces when enabled)
+- `-log-level` — structured `log/slog` control-plane log level: `debug`, `info`, `warn`, `error` (default `info`)
 
 3. Manage pairing and active sessions from another terminal:
 

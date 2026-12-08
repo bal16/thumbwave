@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -332,4 +333,31 @@ func TestDaemon_RefreshMDNSHotPlug(t *testing.T) {
 		t.Fatalf("step 7 post-shutdown registered: reg=%d, want 4", registerCount)
 	}
 	mu.Unlock()
+}
+
+func TestParseLogLevel(t *testing.T) {
+	cases := []struct {
+		in      string
+		want    slog.Level
+		wantErr bool
+	}{
+		{"", slog.LevelInfo, false},
+		{"info", slog.LevelInfo, false},
+		{"INFO", slog.LevelInfo, false},
+		{"debug", slog.LevelDebug, false},
+		{"warn", slog.LevelWarn, false},
+		{"warning", slog.LevelWarn, false},
+		{"error", slog.LevelError, false},
+		{"verbose", slog.LevelInfo, true},
+	}
+	for _, tc := range cases {
+		got, err := parseLogLevel(tc.in)
+		if (err != nil) != tc.wantErr {
+			t.Errorf("parseLogLevel(%q) err=%v, wantErr=%v", tc.in, err, tc.wantErr)
+			continue
+		}
+		if !tc.wantErr && got != tc.want {
+			t.Errorf("parseLogLevel(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
 }
