@@ -9,7 +9,7 @@ import androidx.annotation.RequiresApi
 import dev.thumbwave.android.session.HostAddress
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.Executor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -122,7 +122,9 @@ class NsdMdnsDiscovery(
             ?.apply { setReferenceCounted(false) }
 
     private val stateLock = Any()
-    private var callbackExecutor: java.util.concurrent.ExecutorService? = null
+    // Inline executor runs NsdManager callbacks on ConnectivityThread without shutdown races
+    // (unregisterServiceInfoCallback delivers onServiceInfoCallbackUnregistered asynchronously).
+    private val directExecutor = Executor { runnable -> runnable.run() }
     private val discovered = ConcurrentHashMap<String, DiscoveredHost>()
     private val api34Callbacks = ConcurrentHashMap<String, NsdManager.ServiceInfoCallback>()
 
@@ -143,9 +145,6 @@ class NsdMdnsDiscovery(
             if (discoveryListener != null) return
             if (multicastLock?.isHeld == false) {
                 multicastLock.acquire()
-            }
-            if (callbackExecutor == null || callbackExecutor?.isShutdown == true) {
-                callbackExecutor = Executors.newSingleThreadExecutor()
             }
             val l = object : NsdManager.DiscoveryListener {
                 override fun onDiscoveryStarted(serviceType: String) = Unit
@@ -192,14 +191,11 @@ class NsdMdnsDiscovery(
         val mgr = nsdManager
         val listener: NsdManager.DiscoveryListener?
         val callbacksToUnregister: List<NsdManager.ServiceInfoCallback>
-        val execToShutdown: java.util.concurrent.ExecutorService?
         synchronized(stateLock) {
             listener = discoveryListener
             discoveryListener = null
             callbacksToUnregister = api34Callbacks.values.toList()
             api34Callbacks.clear()
-            execToShutdown = callbackExecutor
-            callbackExecutor = null
             releaseMulticastLock()
         }
         if (mgr != null && listener != null) {
@@ -210,7 +206,6 @@ class NsdMdnsDiscovery(
                 runCatching { mgr.unregisterServiceInfoCallback(cb) }
             }
         }
-        execToShutdown?.shutdownNow()
         legacyQueue.clear()
         discovered.clear()
         publish()
@@ -244,13 +239,12 @@ class NsdMdnsDiscovery(
         }
         synchronized(stateLock) {
             if (discoveryListener == null) return
-            val exec = callbackExecutor ?: return
             val prev = api34Callbacks.put(name, cb)
             if (prev != null) {
                 runCatching { mgr.unregisterServiceInfoCallback(prev) }
             }
             runCatching {
-                mgr.registerServiceInfoCallback(serviceInfo, exec, cb)
+                mgr.registerServiceInfoCallback(serviceInfo, directExecutor, cb)
             }.onFailure {
                 api34Callbacks.remove(name, cb)
             }
