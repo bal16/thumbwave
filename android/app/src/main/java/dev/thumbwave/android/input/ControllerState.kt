@@ -43,3 +43,15 @@ data class ControllerSnapshot(
         val NEUTRAL = ControllerSnapshot()
     }
 }
+
+fun ControllerSnapshot.isPressed(bit: UInt): Boolean = (buttons and bit) != 0u
+
+val ControllerSnapshot.leftStickActive: Boolean
+    get() = lx != 0.toShort() || ly != 0.toShort()
+
+val ControllerSnapshot.rightStickActive: Boolean
+    get() = rx != 0.toShort() || ry != 0.toShort()
+
+val ControllerSnapshot.ltPressed: Boolean get() = lt.toInt() > 0
+
+val ControllerSnapshot.rtPressed: Boolean get() = rt.toInt() > 0
