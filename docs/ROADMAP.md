@@ -38,9 +38,9 @@ Goal: prove the core mechanics work and select libraries before building the MVP
   Test three mapping strategies (combined, split by character, dominant) plus UI-vs-game haptic arbitration on at least 2 different phones. Record `hasAmplitudeControl()`, `VibratorManager` behavior, and supported composition primitives.
   *Done when:* default strategy, arbitration rule, and tested phone list are documented.
 
-- [ ] **T0.6 Noise + UDP AEAD interop (Go ↔ Kotlin).**
+- [x] **T0.6 Noise + UDP AEAD interop (Go ↔ Kotlin).**
   Complete a `Noise_IK_25519_ChaChaPoly_SHA256` handshake between `flynn/noise` and `java-noise` (or chosen alternative) with fixed vectors, derive directional UDP keys, and exchange encrypted messages both ways.
-  *Done when:* handshake and encrypted UDP round-trip succeed on a real Android device, and library choices are recorded.
+  *Done when:* handshake and encrypted UDP round-trip succeed on a real Android device, and library choices are recorded. *(Verified in `spikes/t06-noise-aead` + `spikes/t06-noise-aead-kotlin`: `org.signal.forks:noise-java:0.1.1` + `javax.crypto.Cipher` `ChaCha20-Poly1305` + `HmacSHA256` HKDF reproduced all `protocol/testdata/noise_aead_vectors.json` fixed vectors on JVM and Pixel 6a [Android 17, API 37], and completed a live encrypted TCP `Noise_IK` + UDP AEAD round-trip over USB tethering.)*
 
 - [x] **T0.7 Steam Input check (optional but recommended).**
   Verify whether the virtual device is double-detected or misbehaves under Steam Input.
@@ -139,6 +139,7 @@ Goal: prove the core mechanics work and select libraries before building the MVP
 | Dec 2026 | `T1.7` Pairing (`PairManager`) & Trusted Client store (`DeviceStore`) in `host/internal/session` | 128-bit CSPRNG single-use tokens (120s TTL), constant-time validation, per-IP + per-token rate limits, atomic `0600` JSON store with 16-hex SHA-256 fingerprint IDs, and `RevokeAndDisconnect` terminating active sessions with `StopAll`. | Go verified (`go test -race ./...`) |
 | Dec 2026 | `T1.8` Local Unix HTTP/JSON API (`host/internal/control`) & `thumbwaved` wiring (`grandcat/zeroconf`) | Adopted ADR-010 `grandcat/zeroconf`; `0600` Unix socket with stale-socket dial-check; LAN/USB interface filter excluding virtual bridges; `SIGINT`/`SIGTERM` ordered shutdown sending `StopAll`+`Disconnect`, closing backends, and unlinking socket. | Go tests (`-race`) + live `curl --unix-socket`/`SIGTERM` smoke verified |
 | Dec 2026 | `T1.9` `thumbwavectl` CLI, `doctor`, and canonical udev rules (`99-thumbwave.rules`) | Adopted `github.com/skip2/go-qrcode` (pure Go, `CGO_ENABLED=0`, zero transitive deps) for compact UTF-8 half-block terminal QR; udev rules combine `TAG+="uaccess"` + `GROUP="input", MODE="0660"` for `/dev/uinput` and `/dev/uhid`; `doctor` treats `/dev/uhid` and `uaccess`-covered group/udev gaps as `WARN` (non-fatal) and `/dev/uinput` failures as `FAIL` (exit 1). | Go tests (`-race`), `CGO_ENABLED=0` build, and live `thumbwaved` + `thumbwavectl` smoke verified |
+| Dec 2026 | Kotlin Noise/crypto stack locked for Android client: `org.signal.forks:noise-java:0.1.1` + `javax.crypto.Cipher` (`ChaCha20-Poly1305`) + stdlib `HmacSHA256` HKDF | Pure Java, zero transitive deps, MIT license, available on Maven Central; reproduces all `flynn/noise` + `x/crypto` fixed vectors (`noise_msg1`, `noise_msg2`, `handshake_hash`, `k_c2h`, `k_h2c`, `udp_c2h_0`, `udp_h2c_0`) byte-for-byte on both OpenJDK 17 and real Android (Pixel 6a, Android 17 / API 37), and passes live encrypted TCP+UDP round-trip over USB tethering. | Verified on JVM + real Android device (Pixel 6a) |
 | | | | |
 
 ## Blocking Open Questions
@@ -148,4 +149,4 @@ All Phase 0 host risks (`T0.1`, `T0.2`, `T0.4` loopback, `T0.6` Go, `T0.7`) and 
 
 ### Pre-`T1.10` Android Gate (Resolve before starting `T1.10`–`T1.15`)
 1. Identify at least 2 Android test phones (API 30+).
-2. Complete Android spikes: `T0.3` (Compose multitouch + UDP), `T0.4` (Wi-Fi & USB tethering RTT), `T0.5` (rumble mapping & UI-vs-game arbitration), and `T0.6` (Kotlin `java-noise` interop against Go fixed vectors).
+2. Complete remaining Android spikes: `T0.3` (Compose multitouch + UDP), `T0.4` (Wi-Fi & USB tethering RTT), and `T0.5` (rumble mapping & UI-vs-game arbitration). (`T0.6` Kotlin interop verified.)

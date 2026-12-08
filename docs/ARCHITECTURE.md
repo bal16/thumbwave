@@ -66,9 +66,9 @@ All candidates require **[VERIFY]** (maintenance status, license, feature covera
 | Sensors | `SensorManager` (`TYPE_GYROSCOPE`, `TYPE_ACCELEROMETER`); >200 Hz on Android 12+ requires `HIGH_SAMPLING_RATE_SENSORS` **[VERIFY Phase 2]** |
 | Discovery | `NsdManager` (mDNS; use `registerServiceInfoCallback` on API 34+, serialized `resolveService` on API <34) |
 | QR scanning | Google Code Scanner (ML Kit); fallback: manual pairing for devices without Google Play Services |
-| Noise Protocol | `java-noise` **[VERIFY Phase 0]** |
+| Noise Protocol | `org.signal.forks:noise-java:0.1.1` (Signal's Maven Central fork of `rweather/noise-java`, pure Java, zero transitive deps, MIT; verified Go ↔ Kotlin interop in `T0.6`) |
 | Control JSON | `kotlinx.serialization` (JSON) |
-| UDP AEAD & HKDF | `javax.crypto.Cipher` (`ChaCha20-Poly1305`, API 28+) or Tink / Lazysodium **[VERIFY Phase 0]** |
+| UDP AEAD & HKDF | `javax.crypto.Cipher` (`ChaCha20-Poly1305`, native API 30+, fallback `"ChaCha20/Poly1305/NoPadding"`) + RFC 5869 `HKDF-SHA256` via `javax.crypto.Mac` (`HmacSHA256`, zero extra deps; verified in `T0.6`) |
 | Keep screen awake & Wi-Fi | `FLAG_KEEP_SCREEN_ON` (controller screen only), `WifiManager.WifiLock` (`WIFI_MODE_FULL_LOW_LATENCY`, API 29+) |
 
 ## 4. Repository Structure (Proposed Monorepo)
@@ -252,6 +252,6 @@ Active / Reconnecting -> Disconnected (timeout or Disconnect)
 
 ## 12. Open Technical Questions (Pre-`T1.10` Android Gate & Phase 3)
 
-1. `java-noise` compatibility on Android (`minSdk 30`) and Go ↔ Kotlin interop against the `T0.6` fixed test vectors (verified before `T1.10`).
+1. ~~`java-noise` compatibility on Android (`minSdk 30`) and Go ↔ Kotlin interop against the `T0.6` fixed test vectors~~ — **Verified in `T0.6`**: `org.signal.forks:noise-java:0.1.1` + `javax.crypto.Cipher` (`ChaCha20-Poly1305`) + `HmacSHA256` HKDF reproduced all Go fixed vectors and completed a live encrypted TCP+UDP round-trip on Pixel 6a (Android 17, API 37).
 2. Compose single-surface multitouch performance (`T0.3`) and real-device rumble mapping + UI-vs-game arbitration across 2 phones (`T0.5`) (verified before `T1.10`).
 3. DualSense backend path: custom Go + `/dev/uhid` vs `inputtino` companion process (Phase 3, `T3.1`).
