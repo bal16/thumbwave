@@ -42,8 +42,8 @@ cd host && test -z "$(gofmt -l .)" && go build ./... && go test -race ./... && g
 golangci-lint run          # if installed
 
 # Android
-cd android && ./gradlew testDebugUnitTest assembleDebug lintDebug
-./gradlew ktlintCheck      # if configured
+cd android && ./gradlew ktlintCheck testDebugUnitTest assembleDebug lintDebug
+./gradlew ktlintFormat     # auto-fix Kotlin style
 
 # Protocol changes: run shared vector tests on BOTH host and Android
 ```

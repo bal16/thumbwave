@@ -13,9 +13,10 @@ check: host-check android-check
 host-fmt:
     cd host && test -z "$(gofmt -l .)"
 
-# Rewrite Go files with gofmt
+# Auto-format Go (gofmt) and Kotlin (ktlint) sources
 fmt:
     cd host && gofmt -w .
+    cd android && ./gradlew ktlintFormat
 
 # Build all host packages and static CGO_ENABLED=0 binaries into host/bin/
 host-build:
@@ -73,9 +74,9 @@ android-build:
 android-lint:
     cd android && ./gradlew lintDebug
 
-# Run full Android verification (unit tests, debug APK, lint)
+# Run full Android verification (ktlint, unit tests, debug APK, lint)
 android-check:
-    cd android && ./gradlew testDebugUnitTest assembleDebug lintDebug
+    cd android && ./gradlew ktlintCheck testDebugUnitTest assembleDebug lintDebug
 
 # Build and install debug APK onto connected adb device
 android-install:

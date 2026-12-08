@@ -63,5 +63,5 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Unit tests, debug APK, and lint
-        run: ./gradlew testDebugUnitTest assembleDebug lintDebug
+      - name: Kotlin style, unit tests, debug APK, and lint
+        run: ./gradlew ktlintCheck testDebugUnitTest assembleDebug lintDebug

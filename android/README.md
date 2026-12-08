@@ -10,7 +10,8 @@ Native Kotlin + Jetpack Compose Android client (`minSdk 30` / Android 11+, `targ
 ## Build, Test & Lint
 
 ```bash
-./gradlew testDebugUnitTest assembleDebug lintDebug
+./gradlew ktlintCheck testDebugUnitTest assembleDebug lintDebug
+./gradlew ktlintFormat   # auto-fix Kotlin style (rules in .editorconfig)
 ```
 
 Pure-JVM unit tests cover session/transport/mDNS/pairing/DataStore, `ControllerInputMapper`/`ControllerLayoutBuilder`/`InputTransmitter`, `HapticCapabilities`/`UiHapticsEngine`/`RumbleMixer`, and bit-for-bit parity against all four shared vector files in `../protocol/testdata/`:

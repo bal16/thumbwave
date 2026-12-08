@@ -163,7 +163,7 @@ go test -race ./...
 
 ```bash
 cd android
-./gradlew testDebugUnitTest assembleDebug lintDebug
+./gradlew ktlintCheck testDebugUnitTest assembleDebug lintDebug
 ```
 
 **Shortcut via [`just`](https://github.com/casey/just)** (see [justfile](justfile)):
@@ -172,7 +172,7 @@ cd android
 just                  # list all recipes
 just check            # run full host + Android checks (mirrors CI)
 just host-build       # build static CGO_ENABLED=0 binaries into host/bin/
-just fmt              # rewrite Go files with gofmt
+just fmt              # auto-format Go (gofmt) + Kotlin (ktlint)
 just host-run         # run thumbwaved (e.g. just host-run -log-level debug)
 just pair             # generate QR + pairing URI via thumbwavectl
 just udev-install     # install udev rules (sudo)
