@@ -15,7 +15,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.LockSupport
 
 @RunWith(AndroidJUnit4::class)
@@ -50,17 +50,22 @@ class LatencyBenchmarkInstrumentedTest {
             DatagramSocket().use { sock ->
                 sock.soTimeout = 500
                 val baseNs = SystemClock.elapsedRealtimeNanos()
-                val sendingDone = AtomicBoolean(false)
+                val sendDoneAtNs = AtomicLong(0L)
 
                 val rxThread = Thread {
                     val buf = ByteArray(64)
                     val pkt = DatagramPacket(buf, buf.size)
                     var received = 0
                     while (received < count) {
+                        pkt.setLength(buf.size)
                         try {
                             sock.receive(pkt)
                         } catch (_: SocketTimeoutException) {
-                            if (sendingDone.get()) break else continue
+                            val doneAt = sendDoneAtNs.get()
+                            if (doneAt > 0L && SystemClock.elapsedRealtimeNanos() - doneAt >= 500_000_000L) {
+                                break
+                            }
+                            continue
                         } catch (_: Exception) {
                             break
                         }
@@ -90,9 +95,13 @@ class LatencyBenchmarkInstrumentedTest {
                     sock.send(DatagramPacket(payload, payload.size, hostAddr, port))
                     nextSendNs += periodNs
                 }
-                sendingDone.set(true)
+                sendDoneAtNs.set(SystemClock.elapsedRealtimeNanos())
 
                 rxThread.join(3_000L)
+                if (rxThread.isAlive) {
+                    sock.close()
+                    rxThread.join(1_000L)
+                }
             }
 
             val report = LatencyStats.compute(count, rttHalfUs, hostUinputUs)
