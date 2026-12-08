@@ -200,6 +200,7 @@ class NsdMdnsDiscovery(
             api34Callbacks.clear()
             execToShutdown = callbackExecutor
             callbackExecutor = null
+            releaseMulticastLock()
         }
         if (mgr != null && listener != null) {
             runCatching { mgr.stopServiceDiscovery(listener) }
@@ -213,7 +214,6 @@ class NsdMdnsDiscovery(
         legacyQueue.clear()
         discovered.clear()
         publish()
-        releaseMulticastLock()
     }
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
@@ -242,18 +242,18 @@ class NsdMdnsDiscovery(
                 api34Callbacks.remove(name, this)
             }
         }
-        val exec = synchronized(stateLock) {
+        synchronized(stateLock) {
             if (discoveryListener == null) return
+            val exec = callbackExecutor ?: return
             val prev = api34Callbacks.put(name, cb)
             if (prev != null) {
                 runCatching { mgr.unregisterServiceInfoCallback(prev) }
             }
-            callbackExecutor ?: return
-        }
-        runCatching {
-            mgr.registerServiceInfoCallback(serviceInfo, exec, cb)
-        }.onFailure {
-            api34Callbacks.remove(name, cb)
+            runCatching {
+                mgr.registerServiceInfoCallback(serviceInfo, exec, cb)
+            }.onFailure {
+                api34Callbacks.remove(name, cb)
+            }
         }
     }
 
@@ -270,13 +270,15 @@ class NsdMdnsDiscovery(
             }
 
             override fun onServiceResolved(resolved: NsdServiceInfo) {
-                val hostAddr = resolved.host?.hostAddress
-                if (hostAddr != null && resolved.port > 0) {
-                    upsert(
-                        serviceName = resolved.serviceName,
-                        attributes = resolved.attributes,
-                        addresses = listOf(HostAddress(hostAddr, resolved.port)),
-                    )
+                if (discoveryListener != null) {
+                    val hostAddr = resolved.host?.hostAddress
+                    if (hostAddr != null && resolved.port > 0) {
+                        upsert(
+                            serviceName = resolved.serviceName,
+                            attributes = resolved.attributes,
+                            addresses = listOf(HostAddress(hostAddr, resolved.port)),
+                        )
+                    }
                 }
                 legacyQueue.onFinished(name)
             }

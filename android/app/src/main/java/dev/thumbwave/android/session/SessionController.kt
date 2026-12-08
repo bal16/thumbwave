@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,8 +35,10 @@ class SessionController(
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
     private var sessionJob: Job? = null
+    private val sessionGen = AtomicLong(0L)
     private val activeConnection = AtomicReference<SessionConnection?>(null)
     private val gracefulCloseConn = AtomicReference<SessionConnection?>(null)
+    private val lastNeutralJob = AtomicReference<Job?>(null)
     @Volatile
     private var isPaused: Boolean = false
     private var lastTarget: Pair<HostEndpoint, ClientIdentity>? = null
@@ -51,11 +54,16 @@ class SessionController(
         isPaused = false
         resumeTarget = null
         lastTarget = host to identity
-        sessionJob?.cancel()
-        activeConnection.getAndSet(null)?.close()
-        wifiLock.acquire()
+        val gen = sessionGen.incrementAndGet()
+        val previousJob = sessionJob
+        val previousConn = activeConnection.getAndSet(null)
+        previousJob?.cancel()
         sessionJob = scope.launch(ioDispatcher) {
-            runSessionLoop(host, identity, pairingToken)
+            previousConn?.close()
+            previousJob?.cancelAndJoin()
+            if (sessionGen.get() != gen) return@launch
+            wifiLock.acquire()
+            runSessionLoop(gen, host, identity, pairingToken)
         }
     }
 
@@ -113,9 +121,10 @@ class SessionController(
             lt = 0u,
             rt = 0u,
         )
-        scope.launch(ioDispatcher) {
+        val neutralJob = scope.launch(ioDispatcher) {
             runCatching { conn.sendUdp(neutral) }
         }
+        lastNeutralJob.set(neutralJob)
     }
 
     fun onStop() {
@@ -140,19 +149,26 @@ class SessionController(
     }
 
     private fun closeGracefully(code: String) {
+        sessionGen.incrementAndGet()
         val conn = activeConnection.getAndSet(null)
+        val pendingNeutral = lastNeutralJob.getAndSet(null)
         val job = sessionJob
         sessionJob = null
         if (conn != null && scope.isActive) {
             gracefulCloseConn.set(conn)
             job?.cancel()
-            scope.launch(ioDispatcher) {
+            val closeJob = scope.launch(ioDispatcher) {
                 try {
+                    runCatching { pendingNeutral?.join() }
                     runCatching { conn.sendControl(ControlMessage.Disconnect(code = code)) }
                 } finally {
                     conn.close()
                     gracefulCloseConn.compareAndSet(conn, null)
                 }
+            }
+            closeJob.invokeOnCompletion {
+                conn.close()
+                gracefulCloseConn.compareAndSet(conn, null)
             }
         } else {
             job?.cancel()
@@ -174,23 +190,26 @@ class SessionController(
     private enum class SessionOutcome { TERMINAL, RETRY }
 
     private suspend fun runSessionLoop(
+        gen: Long,
         host: HostEndpoint,
         identity: ClientIdentity,
         initialPairingToken: String?,
     ) {
         var token = initialPairingToken
         var attempt = 0
-        while (true) {
-            val outcome = runSingleAttempt(host, identity, token) {
+        while (sessionGen.get() == gen) {
+            val outcome = runSingleAttempt(gen, host, identity, token) {
                 attempt = 0
                 token = null
             }
-            if (outcome == SessionOutcome.TERMINAL) return
+            if (outcome == SessionOutcome.TERMINAL || sessionGen.get() != gen) return
             if (token != null || !trustStore.isTrusted(host.hostId)) {
-                wifiLock.release()
-                _state.value = SessionState.Disconnected(
-                    if (token != null) DisconnectReason.PAIRING_FAILED else DisconnectReason.CONNECTION_LOST,
-                )
+                if (sessionGen.get() == gen) {
+                    wifiLock.release()
+                    _state.value = SessionState.Disconnected(
+                        if (token != null) DisconnectReason.PAIRING_FAILED else DisconnectReason.CONNECTION_LOST,
+                    )
+                }
                 return
             }
             attempt++
@@ -202,6 +221,7 @@ class SessionController(
     }
 
     private suspend fun runSingleAttempt(
+        gen: Long,
         host: HostEndpoint,
         identity: ClientIdentity,
         pairingToken: String?,
@@ -229,20 +249,16 @@ class SessionController(
                 when (val reply = conn.receiveControl()) {
                     is ControlMessage.PairResult -> {
                         if (!reply.ok) {
-                            wifiLock.release()
-                            _state.value = SessionState.Disconnected(DisconnectReason.PAIRING_FAILED)
-                            return SessionOutcome.TERMINAL
+                            return failTerminal(gen, DisconnectReason.PAIRING_FAILED)
                         }
                         trustStore.markTrusted(host)
                     }
                     is ControlMessage.ControlError -> {
-                        handleControlError(host, reply, duringPairing = true)
+                        handleControlError(gen, host, reply, duringPairing = true)
                         return SessionOutcome.TERMINAL
                     }
                     else -> {
-                        wifiLock.release()
-                        _state.value = SessionState.Disconnected(DisconnectReason.PAIRING_FAILED)
-                        return SessionOutcome.TERMINAL
+                        return failTerminal(gen, DisconnectReason.PAIRING_FAILED)
                     }
                 }
             }
@@ -258,7 +274,7 @@ class SessionController(
             val serverHello = when (val reply = conn.receiveControl()) {
                 is ControlMessage.ServerHello -> reply
                 is ControlMessage.ControlError -> {
-                    handleControlError(host, reply, duringPairing = false)
+                    handleControlError(gen, host, reply, duringPairing = false)
                     return SessionOutcome.TERMINAL
                 }
                 else -> return SessionOutcome.RETRY
@@ -273,29 +289,23 @@ class SessionController(
                         ),
                     )
                 }
-                wifiLock.release()
-                _state.value = SessionState.Disconnected(DisconnectReason.PROTOCOL_ERROR)
-                return SessionOutcome.TERMINAL
+                return failTerminal(gen, DisconnectReason.PROTOCOL_ERROR)
             }
             if (serverHello.udpPort !in 1..65535) {
-                wifiLock.release()
-                _state.value = SessionState.Disconnected(DisconnectReason.PROTOCOL_ERROR)
-                return SessionOutcome.TERMINAL
+                return failTerminal(gen, DisconnectReason.PROTOCOL_ERROR)
             }
             _state.value = SessionState.Connected(host, serverHello)
 
             val slot = when (val reply = conn.receiveControl()) {
                 is ControlMessage.SlotAssigned -> reply
                 is ControlMessage.ControlError -> {
-                    handleControlError(host, reply, duringPairing = false)
+                    handleControlError(gen, host, reply, duringPairing = false)
                     return SessionOutcome.TERMINAL
                 }
                 else -> return SessionOutcome.RETRY
             }
             if (slot.sessionId !in 1L..0xFFFF_FFFFL) {
-                wifiLock.release()
-                _state.value = SessionState.Disconnected(DisconnectReason.PROTOCOL_ERROR)
-                return SessionOutcome.TERMINAL
+                return failTerminal(gen, DisconnectReason.PROTOCOL_ERROR)
             }
             val secretB64 = slot.udpMasterSecret
                 ?: return SessionOutcome.RETRY
@@ -311,7 +321,7 @@ class SessionController(
             )
             onActive()
 
-            return runActiveLoops(host, conn)
+            return runActiveLoops(gen, host, conn)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -325,11 +335,21 @@ class SessionController(
         }
     }
 
+    private fun failTerminal(gen: Long, reason: DisconnectReason): SessionOutcome {
+        if (sessionGen.get() == gen) {
+            wifiLock.release()
+            _state.value = SessionState.Disconnected(reason)
+        }
+        return SessionOutcome.TERMINAL
+    }
+
     private fun handleControlError(
+        gen: Long,
         host: HostEndpoint,
         error: ControlMessage.ControlError,
         duringPairing: Boolean,
     ) {
+        if (sessionGen.get() != gen) return
         wifiLock.release()
         if (error.code == ERROR_CODE_NOT_PAIRED || error.name == ERROR_NAME_NOT_PAIRED) {
             trustStore.clearTrust(host.hostId)
@@ -345,6 +365,7 @@ class SessionController(
     }
 
     private suspend fun runActiveLoops(
+        gen: Long,
         host: HostEndpoint,
         conn: SessionConnection,
     ): SessionOutcome = coroutineScope {
@@ -420,13 +441,15 @@ class SessionController(
                 when (msg) {
                     is ControlMessage.StopAll -> vibrator.stopAll(msg.rumbleSeq)
                     is ControlMessage.ControlError -> {
-                        handleControlError(host, msg, duringPairing = false)
+                        handleControlError(gen, host, msg, duringPairing = false)
                         outcome.set(SessionOutcome.TERMINAL)
                         break
                     }
                     is ControlMessage.Disconnect -> {
-                        wifiLock.release()
-                        _state.value = SessionState.Disconnected(DisconnectReason.CONNECTION_LOST)
+                        if (sessionGen.get() == gen) {
+                            wifiLock.release()
+                            _state.value = SessionState.Disconnected(DisconnectReason.CONNECTION_LOST)
+                        }
                         outcome.set(SessionOutcome.TERMINAL)
                         break
                     }
