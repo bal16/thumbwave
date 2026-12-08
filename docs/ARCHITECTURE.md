@@ -72,6 +72,7 @@ All candidates require **[VERIFY]** (maintenance status, license, feature covera
 | Control JSON | `org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3` (official JetBrains Kotlin-first compile-time serializer, Apache-2.0, zero reflection; alternatives: Moshi, Gson, `org.json`) |
 | UDP AEAD & HKDF | `javax.crypto.Cipher` (`ChaCha20-Poly1305`, native API 30+, fallback `"ChaCha20/Poly1305/NoPadding"`) + RFC 5869 `HKDF-SHA256` via `javax.crypto.Mac` (`HmacSHA256`, zero extra deps; verified in `T0.6`) |
 | Keep screen awake & Wi-Fi | `FLAG_KEEP_SCREEN_ON` (controller screen only), `WifiManager.WifiLock` (`WIFI_MODE_FULL_LOW_LATENCY`, API 29+) |
+| Kotlin style (build-only) | Gradle plugin `org.jlleitschuh.gradle.ktlint:14.2.0` pinned to ktlint `1.5.0` (`ktlintCheck` in CI, `ktlintFormat` locally; `android_studio` style + trailing commas + 120 cols in `android/.editorconfig`; not shipped in the APK; alternatives: Spotless + ktfmt, kotlinter) |
 | Unit test coroutines | `org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3` (test-only `TestDispatcher` for deterministic `SessionController` / `RumbleMixer` virtual-clock tests, matching transitive `kotlinx-coroutines-core:1.7.3`; alternatives: real-clock `Thread.sleep` tests, custom scheduler) |
 
 ## 4. Repository Structure (Proposed Monorepo)
