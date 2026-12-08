@@ -13,8 +13,13 @@ check: host-check android-check
 host-fmt:
     cd host && test -z "$(gofmt -l .)"
 
-# Build static CGO_ENABLED=0 host binaries into host/bin/
+# Rewrite Go files with gofmt
+fmt:
+    cd host && gofmt -w .
+
+# Build all host packages and static CGO_ENABLED=0 binaries into host/bin/
 host-build:
+    cd host && CGO_ENABLED=0 go build ./...
     mkdir -p host/bin
     cd host && CGO_ENABLED=0 go build -o bin/thumbwaved ./cmd/thumbwaved
     cd host && CGO_ENABLED=0 go build -o bin/thumbwavectl ./cmd/thumbwavectl
@@ -46,6 +51,14 @@ doctor:
 pair:
     @just ctl pair
 
+# Install udev rules for non-root /dev/uinput and /dev/uhid access (uses sudo)
+udev-install:
+    sudo install -m 0644 host/packaging/udev/99-thumbwave.rules /etc/udev/rules.d/99-thumbwave.rules
+    sudo modprobe uinput
+    sudo udevadm control --reload-rules
+    sudo udevadm trigger /dev/uinput
+    if [ -e /dev/uhid ]; then sudo udevadm trigger /dev/uhid; fi
+
 # --- Android (Kotlin / Compose) ---
 
 # Run Android pure-JVM unit tests
@@ -68,6 +81,11 @@ android-check:
 android-install:
     cd android && ./gradlew installDebug
 
-# Stream Thumbwave Android logs from adb
+# Stream logs from the running Thumbwave app process via adb
 android-logs:
-    adb logcat -s Thumbwave:* T03:* T04:* T05:*
+    @pid="$(adb shell pidof -s dev.thumbwave.android)" || { echo "dev.thumbwave.android is not running" >&2; exit 1; }; adb logcat --pid="$pid"
+
+# Remove host binaries and Android build outputs
+clean:
+    rm -rf host/bin
+    cd android && ./gradlew clean

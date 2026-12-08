@@ -133,8 +133,10 @@ sequenceDiagram
 Install the canonical udev rules from [host/packaging/udev/99-thumbwave.rules](host/packaging/udev/99-thumbwave.rules) (covers `/dev/uinput` and `/dev/uhid`; see [host/packaging/udev/README.md](host/packaging/udev/README.md) for details):
 
 ```bash
-sudo cp host/packaging/udev/99-thumbwave.rules /etc/udev/rules.d/
-sudo udevadm control --reload-rules && sudo udevadm trigger
+sudo install -m 0644 host/packaging/udev/99-thumbwave.rules /etc/udev/rules.d/99-thumbwave.rules
+sudo modprobe uinput             # only if /dev/uinput does not exist yet
+sudo udevadm control --reload-rules
+sudo udevadm trigger /dev/uinput /dev/uhid
 # Optional if /dev/uinput is still not writable via uaccess:
 sudo usermod -aG input "$USER"   # log out and back in to apply
 ```
@@ -170,9 +172,13 @@ cd android
 just                  # list all recipes
 just check            # run full host + Android checks (mirrors CI)
 just host-build       # build static CGO_ENABLED=0 binaries into host/bin/
-just host-run         # run thumbwaved
+just fmt              # rewrite Go files with gofmt
+just host-run         # run thumbwaved (e.g. just host-run -log-level debug)
 just pair             # generate QR + pairing URI via thumbwavectl
+just udev-install     # install udev rules (sudo)
 just android-install  # build & install debug APK via adb
+just android-logs     # stream logcat for the running app process
+just clean            # remove host/bin and Android build outputs
 ```
 
 ### 3. Start `thumbwaved` and use `thumbwavectl`
