@@ -271,22 +271,21 @@ private fun DrawScope.drawController(
         val pressed = snap.isPressed(btn.bit)
         when (btn.shape) {
             ButtonShape.CIRCLE -> {
-                val center = Offset(btn.cx, btn.cy)
-                drawCircle(
-                    color = palette.fillFor(pressed),
+                drawOutlinedCircle(
+                    center = Offset(btn.cx, btn.cy),
                     radius = btn.halfWidth,
-                    center = center,
+                    fill = palette.fillFor(pressed),
+                    outline = palette.controlOutline,
+                    stroke = cache.outlineStroke,
                 )
-                drawCircle(
-                    color = palette.controlOutline,
-                    radius = btn.halfWidth,
-                    center = center,
-                    style = cache.outlineStroke,
+                drawCenteredLabel(
+                    text = btn.label,
+                    cx = btn.cx,
+                    cy = btn.cy,
+                    paint = paint,
+                    color = palette.labelFor(pressed),
+                    textSize = btn.halfWidth * ControllerMetrics.CircleLabelRatio,
                 )
-                paint.color = palette.labelFor(pressed)
-                paint.textSize = btn.halfWidth * ControllerMetrics.CircleLabelRatio
-                val baseline = btn.cy - (paint.descent() + paint.ascent()) * 0.5f
-                drawContext.canvas.nativeCanvas.drawText(btn.label, btn.cx, baseline, paint)
             }
             ButtonShape.PILL -> {
                 drawPill(
@@ -316,8 +315,13 @@ private fun DrawScope.drawStick(
     stroke: Stroke,
 ) {
     val center = Offset(cx, cy)
-    drawCircle(color = palette.controlFill, radius = radius, center = center)
-    drawCircle(color = palette.controlOutline, radius = radius, center = center, style = stroke)
+    drawOutlinedCircle(
+        center = center,
+        radius = radius,
+        fill = palette.controlFill,
+        outline = palette.controlOutline,
+        stroke = stroke,
+    )
     val knob = Offset(
         cx + normX * radius * ControllerMetrics.StickTravelRatio,
         cy + normY * radius * ControllerMetrics.StickTravelRatio,
@@ -343,8 +347,13 @@ private fun DrawScope.drawDpad(
     )
 
     // Base cross outline circle
-    drawCircle(color = palette.controlFill, radius = d.radius, center = Offset(d.cx, d.cy))
-    drawCircle(color = palette.controlOutline, radius = d.radius, center = Offset(d.cx, d.cy), style = stroke)
+    drawOutlinedCircle(
+        center = Offset(d.cx, d.cy),
+        radius = d.radius,
+        fill = palette.controlFill,
+        outline = palette.controlOutline,
+        stroke = stroke,
+    )
 
     // Four directional arms
     drawRoundRect(
@@ -387,27 +396,68 @@ private fun DrawScope.drawPill(
     val topLeft = Offset(cx - halfW, cy - halfH)
     val rectSize = Size(halfW * 2f, halfH * 2f)
     val corner = CornerRadius(halfH, halfH)
+    drawOutlinedRoundRect(
+        topLeft = topLeft,
+        rectSize = rectSize,
+        cornerRadius = corner,
+        fill = palette.fillFor(pressed),
+        outline = palette.controlOutline,
+        stroke = stroke,
+    )
+    drawCenteredLabel(
+        text = label,
+        cx = cx,
+        cy = cy,
+        paint = paint,
+        color = palette.labelFor(pressed),
+        textSize = halfH * ControllerMetrics.PillLabelRatio,
+        maxWidth = halfW * ControllerMetrics.PillLabelMaxWidth,
+    )
+}
+
+private fun DrawScope.drawOutlinedCircle(center: Offset, radius: Float, fill: Color, outline: Color, stroke: Stroke) {
+    drawCircle(color = fill, radius = radius, center = center)
+    drawCircle(color = outline, radius = radius, center = center, style = stroke)
+}
+
+private fun DrawScope.drawOutlinedRoundRect(
+    topLeft: Offset,
+    rectSize: Size,
+    cornerRadius: CornerRadius,
+    fill: Color,
+    outline: Color,
+    stroke: Stroke,
+) {
     drawRoundRect(
-        color = palette.fillFor(pressed),
+        color = fill,
         topLeft = topLeft,
         size = rectSize,
-        cornerRadius = corner,
+        cornerRadius = cornerRadius,
     )
     drawRoundRect(
-        color = palette.controlOutline,
+        color = outline,
         topLeft = topLeft,
         size = rectSize,
-        cornerRadius = corner,
+        cornerRadius = cornerRadius,
         style = stroke,
     )
-    paint.color = palette.labelFor(pressed)
-    val baseSize = halfH * ControllerMetrics.PillLabelRatio
-    paint.textSize = baseSize
-    val maxTextWidth = halfW * ControllerMetrics.PillLabelMaxWidth
-    val measured = paint.measureText(label)
-    if (measured > maxTextWidth && measured > 0f) {
-        paint.textSize = baseSize * (maxTextWidth / measured)
+}
+
+private fun DrawScope.drawCenteredLabel(
+    text: String,
+    cx: Float,
+    cy: Float,
+    paint: Paint,
+    color: Int,
+    textSize: Float,
+    maxWidth: Float = Float.MAX_VALUE,
+) {
+    paint.color = color
+    paint.textSize = textSize
+    val measured = paint.measureText(text)
+    if (measured > maxWidth && measured > 0f) {
+        paint.textSize = textSize * (maxWidth / measured)
     }
     val baseline = cy - (paint.descent() + paint.ascent()) * 0.5f
-    drawContext.canvas.nativeCanvas.drawText(label, cx, baseline, paint)
+    drawContext.canvas.nativeCanvas.drawText(text, cx, baseline, paint)
 }
