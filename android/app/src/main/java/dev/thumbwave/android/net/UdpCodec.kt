@@ -5,8 +5,11 @@ import java.nio.ByteOrder
 
 open class ProtocolException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
-class UnknownControlTypeException(val msgType: UByte) :
-    ProtocolException("Unknown control message type: 0x${msgType.toString(16).padStart(2, '0')}")
+object RumbleOp {
+    const val PLAY: UByte = 1u
+    const val STOP: UByte = 2u
+    const val STOP_ALL: UByte = 3u
+}
 
 object UdpMsgType {
     const val INPUT_STATE: UByte = 0x01u
@@ -168,7 +171,9 @@ object UdpCodec {
         }
 
         is UdpMessage.Rumble -> {
-            if (msg.op !in 1u..3u) throw ProtocolException("Invalid rumble op: ${msg.op}")
+            if (msg.op !in RumbleOp.PLAY..RumbleOp.STOP_ALL) {
+                throw ProtocolException("Invalid rumble op: ${msg.op}")
+            }
             ByteBuffer.allocate(RUMBLE_SIZE).order(ByteOrder.LITTLE_ENDIAN).apply {
                 putShort(msg.rumbleSeq.toShort())
                 putShort(msg.effectId.toShort())
@@ -238,7 +243,9 @@ object UdpCodec {
             val rumbleSeq = buf.short.toUShort()
             val effectId = buf.short.toUShort()
             val op = buf.get().toUByte()
-            if (op !in 1u..3u) throw ProtocolException("Invalid rumble op: $op")
+            if (op !in RumbleOp.PLAY..RumbleOp.STOP_ALL) {
+                throw ProtocolException("Invalid rumble op: $op")
+            }
             UdpMessage.Rumble(
                 rumbleSeq = rumbleSeq,
                 effectId = effectId,

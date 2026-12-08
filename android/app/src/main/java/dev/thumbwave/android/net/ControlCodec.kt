@@ -7,6 +7,9 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 
+class UnknownControlTypeException(val msgType: UByte) :
+    ProtocolException("Unknown control message type: 0x${msgType.toString(16).padStart(2, '0')}")
+
 object ControlMsgType {
     const val CLIENT_HELLO: UByte = 0x01u
     const val SERVER_HELLO: UByte = 0x02u

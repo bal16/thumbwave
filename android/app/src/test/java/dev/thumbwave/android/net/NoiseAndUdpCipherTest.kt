@@ -1,5 +1,6 @@
 package dev.thumbwave.android.net
 
+import com.southernstorm.noise.protocol.HandshakeState
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
@@ -136,5 +137,60 @@ class NoiseAndUdpCipherTest {
         assertEquals(0x00.toByte(), framed[0])
         assertEquals(0x05.toByte(), framed[1])
         assertArrayEquals(payload, NoiseControlChannel.readFrame(ByteArrayInputStream(framed)))
+    }
+
+    @Test
+    fun noiseTransportEncryptsDecryptsAndRejectsTamperedFrames() {
+        val v = loadVectors()
+        val prologue = v.getValue("prologue").jsonPrimitive.content.toByteArray(Charsets.UTF_8)
+        val hostStaticPriv = v.getValue("host_static_seed_hex").jsonPrimitive.content.hexToBytes()
+        val hostStaticPub = v.getValue("host_static_pub_hex").jsonPrimitive.content.hexToBytes()
+        val clientStaticPriv = v.getValue("client_static_seed_hex").jsonPrimitive.content.hexToBytes()
+
+        val (initiator, msg1) = NoiseControlChannel.startInitiator(
+            clientStaticPriv = clientStaticPriv,
+            hostStaticPub = hostStaticPub,
+            prologue = prologue,
+        )
+
+        val responder = HandshakeState(NoiseControlChannel.PROTOCOL_NAME, HandshakeState.RESPONDER)
+        try {
+            responder.setPrologue(prologue, 0, prologue.size)
+            responder.localKeyPair.setPrivateKey(hostStaticPriv, 0)
+            responder.start()
+
+            assertEquals(0, responder.readMessage(msg1, 0, msg1.size, ByteArray(msg1.size), 0))
+            val msg2Buf = ByteArray(128)
+            val msg2Len = responder.writeMessage(msg2Buf, 0, null, 0, 0)
+            val responderPair = responder.split()
+            try {
+                initiator.completeHandshake(msg2Buf.copyOf(msg2Len)).use { clientTransport ->
+                    val hello = ControlCodec.encode(ControlMessage.StopAll(rumbleSeq = 7))
+                    val c2hCiphertext = clientTransport.encrypt(hello)
+                    val hostPlainBuf = ByteArray(c2hCiphertext.size)
+                    val hostPlainLen = responderPair.receiver.decryptWithAd(
+                        null, c2hCiphertext, 0, hostPlainBuf, 0, c2hCiphertext.size,
+                    )
+                    assertArrayEquals(hello, hostPlainBuf.copyOf(hostPlainLen))
+
+                    val h2cReply = ControlCodec.encode(ControlMessage.PairResult(ok = true))
+                    val h2cCiphertext = ByteArray(h2cReply.size + responderPair.sender.macLength)
+                    val h2cLen = responderPair.sender.encryptWithAd(
+                        null, h2cReply, 0, h2cCiphertext, 0, h2cReply.size,
+                    )
+                    val wireH2C = h2cCiphertext.copyOf(h2cLen)
+                    assertArrayEquals(h2cReply, clientTransport.decrypt(wireH2C))
+
+                    val tampered = wireH2C.copyOf().also { it[0] = (it[0].toInt() xor 0x01).toByte() }
+                    assertThrows(ProtocolException::class.java) {
+                        clientTransport.decrypt(tampered)
+                    }
+                }
+            } finally {
+                responderPair.destroy()
+            }
+        } finally {
+            responder.destroy()
+        }
     }
 }

@@ -58,7 +58,7 @@ class UdpCipher(key: ByteArray) {
 
     fun open(
         expectedSessionId: UInt,
-        expectedPayloadLen: Int,
+        expectedPayloadLen: Int?,
         replayWindow: ReplayWindow,
         packet: ByteArray,
         length: Int = packet.size,
@@ -89,7 +89,7 @@ class UdpCipher(key: ByteArray) {
         replayWindow.accept(header.counter)
 
         // Step 4: validate decrypted payload length for known message types.
-        if (expectedPayloadLen >= 0 && plaintext.size != expectedPayloadLen) {
+        if (expectedPayloadLen != null && plaintext.size != expectedPayloadLen) {
             throw ProtocolException("Unexpected UDP payload len ${plaintext.size} != $expectedPayloadLen")
         }
         return OpenedDatagram(header = header, plaintext = plaintext)
