@@ -53,6 +53,9 @@ data class ClientIdentity(
         result = 31 * result + caps.hashCode()
         return result
     }
+
+    override fun toString(): String =
+        "ClientIdentity(staticPriv=<redacted>, deviceName=$deviceName, caps=$caps)"
 }
 
 enum class DisconnectReason {

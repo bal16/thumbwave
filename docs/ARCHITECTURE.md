@@ -233,7 +233,7 @@ Active / Reconnecting -> Disconnected (timeout or Disconnect)
   - **UI-vs-game haptic arbitration:** Suppresses local UI button clicks while game rumble exceeds a configurable threshold (or re-asserts active rumble immediately after a short primitive) so button presses never silently kill ongoing game rumble.
 - **`sensors` (dedicated `HandlerThread`):** Captures `TYPE_GYROSCOPE` + `TYPE_ACCELEROMETER`, converts `SensorEvent.timestamp` (ns → µs), applies bias calibration.
 - **`ui`:** Jetpack Compose screens; never accesses networking directly, only observes state and emits events to `session`.
-- **Required Android Manifest Permissions:** `INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `CHANGE_WIFI_MULTICAST_STATE` (mDNS), `HIGH_SAMPLING_RATE_SENSORS` (Phase 2, API 31+).
+- **Required Android Manifest Permissions:** `INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `CHANGE_WIFI_MULTICAST_STATE` (mDNS), `WAKE_LOCK` (`WifiLock`), `HIGH_SAMPLING_RATE_SENSORS` (Phase 2, API 31+).
 
 ## 10. Security
 

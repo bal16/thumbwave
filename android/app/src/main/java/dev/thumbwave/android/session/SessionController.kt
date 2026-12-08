@@ -3,6 +3,10 @@ package dev.thumbwave.android.session
 import dev.thumbwave.android.net.ControlMessage
 import dev.thumbwave.android.net.UdpMessage
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -13,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -29,14 +34,14 @@ class SessionController(
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
     private var sessionJob: Job? = null
-    @Volatile
-    private var activeConnection: SessionConnection? = null
+    private val activeConnection = AtomicReference<SessionConnection?>(null)
+    private val gracefulCloseConn = AtomicReference<SessionConnection?>(null)
     @Volatile
     private var isPaused: Boolean = false
     private var lastTarget: Pair<HostEndpoint, ClientIdentity>? = null
     private var resumeTarget: Pair<HostEndpoint, ClientIdentity>? = null
-    private var pingToken: UInt = 1u
-    private var inputSeq: UShort = 0u
+    private val pingToken = AtomicInteger(1)
+    private val inputSeq = AtomicInteger(0)
 
     fun connect(
         host: HostEndpoint,
@@ -47,8 +52,7 @@ class SessionController(
         resumeTarget = null
         lastTarget = host to identity
         sessionJob?.cancel()
-        activeConnection?.close()
-        activeConnection = null
+        activeConnection.getAndSet(null)?.close()
         wifiLock.acquire()
         sessionJob = scope.launch(ioDispatcher) {
             runSessionLoop(host, identity, pairingToken)
@@ -60,16 +64,7 @@ class SessionController(
         isPaused = false
         lastTarget = null
         resumeTarget = null
-        val conn = activeConnection
-        activeConnection = null
-        sessionJob?.cancel()
-        sessionJob = null
-        if (conn != null) {
-            scope.launch(ioDispatcher) {
-                runCatching { conn.sendControl(ControlMessage.Disconnect(code = "user_disconnect")) }
-                conn.close()
-            }
-        }
+        closeGracefully(code = "user_disconnect")
         wifiLock.release()
         _state.value = SessionState.Disconnected(DisconnectReason.USER_DISCONNECT)
     }
@@ -84,9 +79,9 @@ class SessionController(
         rt: UByte,
     ) {
         if (isPaused) return
-        val conn = activeConnection ?: return
+        val conn = activeConnection.get() ?: return
         if (_state.value !is SessionState.Active) return
-        val seq = ++inputSeq
+        val seq = inputSeq.incrementAndGet().toUShort()
         val msg = UdpMessage.InputState(
             seq = seq,
             buttons = buttons,
@@ -105,9 +100,9 @@ class SessionController(
     fun onPause() {
         isPaused = true
         vibrator.stopAll()
-        val conn = activeConnection ?: return
+        val conn = activeConnection.get() ?: return
         if (_state.value !is SessionState.Active) return
-        val seq = ++inputSeq
+        val seq = inputSeq.incrementAndGet().toUShort()
         val neutral = UdpMessage.InputState(
             seq = seq,
             buttons = 0u,
@@ -137,19 +132,31 @@ class SessionController(
         if (shouldAutoReconnect) {
             resumeTarget = lastTarget
         }
-        val conn = activeConnection
-        activeConnection = null
-        sessionJob?.cancel()
-        sessionJob = null
-        if (conn != null) {
-            scope.launch(ioDispatcher) {
-                runCatching { conn.sendControl(ControlMessage.Disconnect(code = "app_stopped")) }
-                conn.close()
-            }
-        }
+        closeGracefully(code = "app_stopped")
         wifiLock.release()
         if (_state.value !is SessionState.PairingRequired) {
             _state.value = SessionState.Disconnected(DisconnectReason.APP_STOPPED)
+        }
+    }
+
+    private fun closeGracefully(code: String) {
+        val conn = activeConnection.getAndSet(null)
+        val job = sessionJob
+        sessionJob = null
+        if (conn != null && scope.isActive) {
+            gracefulCloseConn.set(conn)
+            job?.cancel()
+            scope.launch(ioDispatcher) {
+                try {
+                    runCatching { conn.sendControl(ControlMessage.Disconnect(code = code)) }
+                } finally {
+                    conn.close()
+                    gracefulCloseConn.compareAndSet(conn, null)
+                }
+            }
+        } else {
+            job?.cancel()
+            conn?.close()
         }
     }
 
@@ -209,7 +216,7 @@ class SessionController(
             vibrator.stopAll()
             return SessionOutcome.RETRY
         }
-        activeConnection = conn
+        activeConnection.set(conn)
         try {
             if (pairingToken != null) {
                 _state.value = SessionState.Pairing(host)
@@ -256,6 +263,25 @@ class SessionController(
                 }
                 else -> return SessionOutcome.RETRY
             }
+            if (serverHello.protocolVersion != PROTOCOL_VERSION) {
+                runCatching {
+                    conn.sendControl(
+                        ControlMessage.ControlError(
+                            code = ERROR_CODE_UNSUPPORTED_VERSION,
+                            name = ERROR_NAME_UNSUPPORTED_VERSION,
+                            message = "Unsupported protocol version ${serverHello.protocolVersion}",
+                        ),
+                    )
+                }
+                wifiLock.release()
+                _state.value = SessionState.Disconnected(DisconnectReason.PROTOCOL_ERROR)
+                return SessionOutcome.TERMINAL
+            }
+            if (serverHello.udpPort !in 1..65535) {
+                wifiLock.release()
+                _state.value = SessionState.Disconnected(DisconnectReason.PROTOCOL_ERROR)
+                return SessionOutcome.TERMINAL
+            }
             _state.value = SessionState.Connected(host, serverHello)
 
             val slot = when (val reply = conn.receiveControl()) {
@@ -265,6 +291,11 @@ class SessionController(
                     return SessionOutcome.TERMINAL
                 }
                 else -> return SessionOutcome.RETRY
+            }
+            if (slot.sessionId !in 1L..0xFFFF_FFFFL) {
+                wifiLock.release()
+                _state.value = SessionState.Disconnected(DisconnectReason.PROTOCOL_ERROR)
+                return SessionOutcome.TERMINAL
             }
             val secretB64 = slot.udpMasterSecret
                 ?: return SessionOutcome.RETRY
@@ -287,8 +318,10 @@ class SessionController(
             return SessionOutcome.RETRY
         } finally {
             vibrator.stopAll()
-            activeConnection = null
-            conn.close()
+            activeConnection.compareAndSet(conn, null)
+            if (gracefulCloseConn.get() !== conn) {
+                conn.close()
+            }
         }
     }
 
@@ -315,14 +348,14 @@ class SessionController(
         host: HostEndpoint,
         conn: SessionConnection,
     ): SessionOutcome = coroutineScope {
-        var pongReceived = false
-        var lastHostUdpMs = clockMs()
-        var failsafeTripped = false
-        var outcome = SessionOutcome.RETRY
+        val pongReceived = AtomicBoolean(false)
+        val lastHostUdpMs = AtomicLong(clockMs())
+        val failsafeTripped = AtomicBoolean(false)
+        val outcome = AtomicReference(SessionOutcome.RETRY)
 
         val bindPingJob = launch {
-            while (isActive && !pongReceived) {
-                val tok = pingToken++
+            while (isActive && !pongReceived.get()) {
+                val tok = pingToken.getAndIncrement().toUInt()
                 runCatching {
                     conn.sendUdp(UdpMessage.Ping(token = tok, tsUs = clockMs().toULong() * 1000UL))
                 }
@@ -332,14 +365,12 @@ class SessionController(
 
         val failsafeJob = launch {
             while (isActive) {
-                val elapsed = clockMs() - lastHostUdpMs
+                val elapsed = clockMs() - lastHostUdpMs.get()
                 if (elapsed >= FAILSAFE_TIMEOUT_MS) {
-                    if (!failsafeTripped) {
-                        failsafeTripped = true
+                    if (failsafeTripped.compareAndSet(false, true)) {
                         vibrator.stopAll()
-                        val current = _state.value
-                        if (current is SessionState.Active) {
-                            _state.value = current.copy(failsafeTripped = true)
+                        _state.update { current ->
+                            if (current is SessionState.Active) current.copy(failsafeTripped = true) else current
                         }
                     }
                     delay(FAILSAFE_POLL_MS)
@@ -352,12 +383,10 @@ class SessionController(
         val udpJob = launch {
             while (isActive) {
                 val msg = conn.receiveUdp() ?: break
-                lastHostUdpMs = clockMs()
-                if (failsafeTripped) {
-                    failsafeTripped = false
-                    val current = _state.value
-                    if (current is SessionState.Active) {
-                        _state.value = current.copy(failsafeTripped = false)
+                lastHostUdpMs.set(clockMs())
+                if (failsafeTripped.compareAndSet(true, false)) {
+                    _state.update { current ->
+                        if (current is SessionState.Active) current.copy(failsafeTripped = false) else current
                     }
                 }
                 when (msg) {
@@ -373,7 +402,7 @@ class SessionController(
                         }
                     }
                     is UdpMessage.Pong -> {
-                        pongReceived = true
+                        pongReceived.set(true)
                     }
                     is UdpMessage.Rumble -> {
                         if (!isPaused) {
@@ -392,13 +421,13 @@ class SessionController(
                     is ControlMessage.StopAll -> vibrator.stopAll(msg.rumbleSeq)
                     is ControlMessage.ControlError -> {
                         handleControlError(host, msg, duringPairing = false)
-                        outcome = SessionOutcome.TERMINAL
+                        outcome.set(SessionOutcome.TERMINAL)
                         break
                     }
                     is ControlMessage.Disconnect -> {
                         wifiLock.release()
                         _state.value = SessionState.Disconnected(DisconnectReason.CONNECTION_LOST)
-                        outcome = SessionOutcome.TERMINAL
+                        outcome.set(SessionOutcome.TERMINAL)
                         break
                     }
                     else -> Unit
@@ -410,7 +439,7 @@ class SessionController(
         bindPingJob.cancel()
         failsafeJob.cancel()
         udpJob.cancel()
-        outcome
+        outcome.get()
     }
 
     companion object {
@@ -420,6 +449,8 @@ class SessionController(
         private const val FAILSAFE_POLL_MS = 50L
         const val RECONNECT_INITIAL_DELAY_MS = 500L
         const val RECONNECT_MAX_DELAY_MS = 5_000L
+        const val ERROR_CODE_UNSUPPORTED_VERSION = 1
+        const val ERROR_NAME_UNSUPPORTED_VERSION = "unsupported_version"
         const val ERROR_CODE_NOT_PAIRED = 2
         const val ERROR_NAME_NOT_PAIRED = "not_paired"
     }

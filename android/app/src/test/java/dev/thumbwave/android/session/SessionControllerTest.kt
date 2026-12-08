@@ -329,6 +329,36 @@ class SessionControllerTest {
         runCurrent()
     }
 
+    @Test
+    fun unsupportedServerHelloVersionRejectsWithProtocolErrorWithoutLooping() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val env = TestEnv(this, dispatcher)
+        val conn = env.transport.enqueueConnection()
+
+        env.controller.connect(TEST_HOST, TEST_IDENTITY)
+        runCurrent()
+
+        conn.pushControl(
+            ControlMessage.ServerHello(
+                protocolVersion = 99,
+                hostName = "future-host",
+                supportedModes = listOf("generic"),
+                udpPort = 47801,
+            ),
+        )
+        runCurrent()
+
+        advanceTimeBy(5_000)
+        runCurrent()
+
+        assertEquals(SessionState.Disconnected(DisconnectReason.PROTOCOL_ERROR), env.controller.state.value)
+        assertTrue(!env.wifiLock.held)
+        assertEquals(1, env.transport.connectCalls.size)
+        val errMsg = conn.sentControl.filterIsInstance<ControlMessage.ControlError>().single()
+        assertEquals(SessionController.ERROR_CODE_UNSUPPORTED_VERSION, errMsg.code)
+        assertEquals(SessionController.ERROR_NAME_UNSUPPORTED_VERSION, errMsg.name)
+    }
+
     private fun TestEnv.connectToActive(sessionId: Long = 0x11223344L): FakeSessionConnection {
         val conn = transport.enqueueConnection()
         controller.connect(TEST_HOST, TEST_IDENTITY)
@@ -410,6 +440,7 @@ class SessionControllerTest {
         }
 
         override suspend fun sendControl(msg: ControlMessage) {
+            check(!closed) { "Cannot sendControl on closed connection" }
             sentControl.addLast(msg)
         }
 

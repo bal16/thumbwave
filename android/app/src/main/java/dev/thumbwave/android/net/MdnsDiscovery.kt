@@ -121,7 +121,8 @@ class NsdMdnsDiscovery(
             ?.createMulticastLock("Thumbwave::MdnsDiscovery")
             ?.apply { setReferenceCounted(false) }
 
-    private val callbackExecutor = Executors.newSingleThreadExecutor()
+    private val stateLock = Any()
+    private var callbackExecutor: java.util.concurrent.ExecutorService? = null
     private val discovered = ConcurrentHashMap<String, DiscoveredHost>()
     private val api34Callbacks = ConcurrentHashMap<String, NsdManager.ServiceInfoCallback>()
 
@@ -138,63 +139,77 @@ class NsdMdnsDiscovery(
 
     fun start() {
         val mgr = nsdManager ?: return
-        if (discoveryListener != null) return
-        if (multicastLock?.isHeld == false) {
-            multicastLock.acquire()
-        }
-        val listener = object : NsdManager.DiscoveryListener {
-            override fun onDiscoveryStarted(serviceType: String) = Unit
-            override fun onDiscoveryStopped(serviceType: String) = Unit
-            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                stop()
+        val listener: NsdManager.DiscoveryListener = synchronized(stateLock) {
+            if (discoveryListener != null) return
+            if (multicastLock?.isHeld == false) {
+                multicastLock.acquire()
             }
-
-            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-                discoveryListener = null
+            if (callbackExecutor == null || callbackExecutor?.isShutdown == true) {
+                callbackExecutor = Executors.newSingleThreadExecutor()
             }
-
-            override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    registerApi34Callback(mgr, serviceInfo)
-                } else {
-                    legacyQueue.enqueue(serviceInfo)
+            val l = object : NsdManager.DiscoveryListener {
+                override fun onDiscoveryStarted(serviceType: String) = Unit
+                override fun onDiscoveryStopped(serviceType: String) = Unit
+                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                    stop()
                 }
-            }
 
-            override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-                val name = serviceInfo.serviceName
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    api34Callbacks.remove(name)?.let { cb ->
-                        runCatching { mgr.unregisterServiceInfoCallback(cb) }
+                override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
+                    synchronized(stateLock) { discoveryListener = null }
+                }
+
+                override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        registerApi34Callback(mgr, serviceInfo)
+                    } else if (discoveryListener != null) {
+                        legacyQueue.enqueue(serviceInfo)
                     }
                 }
-                if (discovered.remove(name) != null) {
-                    publish()
+
+                override fun onServiceLost(serviceInfo: NsdServiceInfo) {
+                    val name = serviceInfo.serviceName
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        api34Callbacks.remove(name)?.let { cb ->
+                            runCatching { mgr.unregisterServiceInfoCallback(cb) }
+                        }
+                    }
+                    if (discovered.remove(name) != null) {
+                        publish()
+                    }
                 }
             }
+            discoveryListener = l
+            l
         }
-        discoveryListener = listener
         runCatching {
             mgr.discoverServices(MdnsTxtParser.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
         }.onFailure {
-            discoveryListener = null
-            releaseMulticastLock()
+            stop()
         }
     }
 
     fun stop() {
         val mgr = nsdManager
-        val listener = discoveryListener
-        discoveryListener = null
+        val listener: NsdManager.DiscoveryListener?
+        val callbacksToUnregister: List<NsdManager.ServiceInfoCallback>
+        val execToShutdown: java.util.concurrent.ExecutorService?
+        synchronized(stateLock) {
+            listener = discoveryListener
+            discoveryListener = null
+            callbacksToUnregister = api34Callbacks.values.toList()
+            api34Callbacks.clear()
+            execToShutdown = callbackExecutor
+            callbackExecutor = null
+        }
         if (mgr != null && listener != null) {
             runCatching { mgr.stopServiceDiscovery(listener) }
         }
         if (mgr != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            for (cb in api34Callbacks.values) {
+            for (cb in callbacksToUnregister) {
                 runCatching { mgr.unregisterServiceInfoCallback(cb) }
             }
-            api34Callbacks.clear()
         }
+        execToShutdown?.shutdownNow()
         legacyQueue.clear()
         discovered.clear()
         publish()
@@ -210,6 +225,7 @@ class NsdMdnsDiscovery(
             }
 
             override fun onServiceUpdated(updated: NsdServiceInfo) {
+                if (discoveryListener == null || updated.port <= 0) return
                 val addresses = updated.hostAddresses
                     .mapNotNull { it.hostAddress }
                     .map { HostAddress(it, updated.port) }
@@ -226,12 +242,16 @@ class NsdMdnsDiscovery(
                 api34Callbacks.remove(name, this)
             }
         }
-        val prev = api34Callbacks.put(name, cb)
-        if (prev != null) {
-            runCatching { mgr.unregisterServiceInfoCallback(prev) }
+        val exec = synchronized(stateLock) {
+            if (discoveryListener == null) return
+            val prev = api34Callbacks.put(name, cb)
+            if (prev != null) {
+                runCatching { mgr.unregisterServiceInfoCallback(prev) }
+            }
+            callbackExecutor ?: return
         }
         runCatching {
-            mgr.registerServiceInfoCallback(serviceInfo, callbackExecutor, cb)
+            mgr.registerServiceInfoCallback(serviceInfo, exec, cb)
         }.onFailure {
             api34Callbacks.remove(name, cb)
         }

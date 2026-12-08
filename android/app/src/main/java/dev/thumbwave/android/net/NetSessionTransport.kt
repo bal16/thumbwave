@@ -39,9 +39,14 @@ class NetSessionTransport(
                 clientStaticPriv = identity.staticPriv,
                 hostStaticPub = host.hostStaticPub,
             )
-            NoiseControlChannel.writeFrame(socket.getOutputStream(), msg1)
-            val msg2 = NoiseControlChannel.readFrame(socket.getInputStream())
-            val noise = channel.completeHandshake(msg2)
+            val noise = try {
+                NoiseControlChannel.writeFrame(socket.getOutputStream(), msg1)
+                val msg2 = NoiseControlChannel.readFrame(socket.getInputStream())
+                channel.completeHandshake(msg2)
+            } catch (t: Throwable) {
+                runCatching { channel.close() }
+                throw t
+            }
 
             // Clear handshake read timeout for long-lived control stream (TCP keepalive handles liveness).
             socket.soTimeout = 0
@@ -131,14 +136,17 @@ private class NetSessionConnection(
     }
 
     override fun startUdp(udpPort: Int, sessionId: UInt, udpMasterSecret: ByteArray) {
-        val keys = UdpCipher.deriveKeys(udpMasterSecret, noise.handshakeHash)
-        this.udpPort = udpPort
-        this.sessionId = sessionId
-        this.txCipher = UdpCipher(keys.c2h)
-        this.rxCipher = UdpCipher(keys.h2c)
-        this.txCounter = 0UL
-        this.udpSocket?.close()
-        this.udpSocket = DatagramSocket()
+        synchronized(udpWriteLock) {
+            if (closed.get()) return
+            val keys = UdpCipher.deriveKeys(udpMasterSecret, noise.handshakeHash)
+            this.udpPort = udpPort
+            this.sessionId = sessionId
+            this.txCipher = UdpCipher(keys.c2h)
+            this.rxCipher = UdpCipher(keys.h2c)
+            this.txCounter = 0UL
+            this.udpSocket?.close()
+            this.udpSocket = DatagramSocket()
+        }
     }
 
     override suspend fun sendUdp(msg: UdpMessage) = withContext(ioDispatcher) {
@@ -149,6 +157,10 @@ private class NetSessionConnection(
 
         val plaintext = UdpCodec.encode(msg)
         val packetBytes = synchronized(udpWriteLock) {
+            if (closed.get()) return@withContext
+            if (txCounter == ULong.MAX_VALUE) {
+                throw ProtocolException("UDP counter exhausted (reached 2^64 - 1)")
+            }
             val counter = txCounter++
             cipher.seal(msg.msgType, sid, counter, plaintext)
         }
@@ -164,6 +176,7 @@ private class NetSessionConnection(
         val dp = DatagramPacket(buf, buf.size)
 
         while (!closed.get()) {
+            dp.length = buf.size
             try {
                 sock.receive(dp)
             } catch (e: IOException) {
@@ -188,8 +201,16 @@ private class NetSessionConnection(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        runCatching { udpSocket?.close() }
+        // Close sockets first to unblock any in-flight blocking I/O before acquiring locks.
+        synchronized(udpWriteLock) {
+            runCatching { udpSocket?.close() }
+            udpSocket = null
+        }
         runCatching { tcpSocket.close() }
-        runCatching { noise.close() }
+        synchronized(tcpWriteLock) {
+            synchronized(tcpReadLock) {
+                runCatching { noise.close() }
+            }
+        }
     }
 }

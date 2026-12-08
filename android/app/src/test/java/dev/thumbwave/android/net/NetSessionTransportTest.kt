@@ -93,11 +93,28 @@ class NetSessionTransportTest {
                         val inputMsg = UdpCodec.decode(opened.header.type, opened.plaintext) as UdpMessage.InputState
                         assertEquals(0x05u, inputMsg.buttons)
 
-                        // Send tampered datagram first (must be silently dropped by client), then valid RUMBLE
+                        // Send short garbage packet, then tampered datagram (both silently dropped),
+                        // then short PING (12B) followed by larger PONG (20B) + RUMBLE (13B) to verify
+                        // DatagramPacket length is reset on every receive().
+                        val garbage = byteArrayOf(0x01, 0x02, 0x03)
+                        hostUdp.send(DatagramPacket(garbage, garbage.size, dp.address, dp.port))
+
+                        val validPing = txCipher.seal(
+                            msgType = UdpMsgType.PING,
+                            sessionId = sessionId,
+                            counter = 0UL,
+                            plaintext = UdpCodec.encode(UdpMessage.Ping(token = 7u, tsUs = 1234UL)),
+                        )
+                        val validPong = txCipher.seal(
+                            msgType = UdpMsgType.PONG,
+                            sessionId = sessionId,
+                            counter = 1UL,
+                            plaintext = UdpCodec.encode(UdpMessage.Pong(token = 7u, tsUs = 1234UL, peerTsUs = 5678UL)),
+                        )
                         val validRumble = txCipher.seal(
                             msgType = UdpMsgType.RUMBLE,
                             sessionId = sessionId,
-                            counter = 0UL,
+                            counter = 2UL,
                             plaintext = UdpCodec.encode(
                                 UdpMessage.Rumble(
                                     rumbleSeq = 1u,
@@ -112,6 +129,8 @@ class NetSessionTransportTest {
                         )
                         val tampered = validRumble.copyOf().also { it[it.lastIndex] = (it[it.lastIndex].toInt() xor 0xFF).toByte() }
                         hostUdp.send(DatagramPacket(tampered, tampered.size, dp.address, dp.port))
+                        hostUdp.send(DatagramPacket(validPing, validPing.size, dp.address, dp.port))
+                        hostUdp.send(DatagramPacket(validPong, validPong.size, dp.address, dp.port))
                         hostUdp.send(DatagramPacket(validRumble, validRumble.size, dp.address, dp.port))
                     }
                 }
@@ -170,13 +189,16 @@ class NetSessionTransportTest {
                     ),
                 )
 
+                val receivedPing = conn.receiveUdp() as UdpMessage.Ping
+                assertEquals(7u, receivedPing.token)
+                val receivedPong = conn.receiveUdp() as UdpMessage.Pong
+                assertEquals(5678UL, receivedPong.peerTsUs)
                 val received = conn.receiveUdp() as UdpMessage.Rumble
                 assertEquals(3u.toUShort(), received.effectId)
                 assertEquals(30000u.toUShort(), received.strong)
             }
 
             serverJob.await()
-            assertTrue(true)
         } finally {
             hostUdp.close()
             serverSocket.close()

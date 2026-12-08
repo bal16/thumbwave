@@ -39,7 +39,7 @@ class NoiseTransport internal constructor(
 
 class NoiseControlChannel private constructor(
     private val hs: HandshakeState,
-) {
+) : Closeable {
     fun completeHandshake(msg2: ByteArray): NoiseTransport {
         try {
             val payloadBuf = ByteArray(msg2.size)
@@ -57,6 +57,10 @@ class NoiseControlChannel private constructor(
         } finally {
             hs.destroy()
         }
+    }
+
+    override fun close() {
+        hs.destroy()
     }
 
     companion object {

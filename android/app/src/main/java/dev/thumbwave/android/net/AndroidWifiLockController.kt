@@ -13,6 +13,7 @@ class AndroidWifiLockController(
             ?.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, LOCK_TAG)
             ?.apply { setReferenceCounted(false) }
 
+    @Synchronized
     override fun acquire() {
         val lock = wifiLock ?: return
         if (!lock.isHeld) {
@@ -20,6 +21,7 @@ class AndroidWifiLockController(
         }
     }
 
+    @Synchronized
     override fun release() {
         val lock = wifiLock ?: return
         if (lock.isHeld) {
