@@ -23,8 +23,9 @@ android/local.properties
 *.keystore
 *.jks
 
-# OS / Editor
+# OS / Editor / Local Env
 .DS_Store
 Thumbs.db
 *.swp
 *~
+.envrc
