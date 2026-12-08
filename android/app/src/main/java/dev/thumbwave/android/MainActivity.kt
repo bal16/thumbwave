@@ -13,9 +13,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import dev.thumbwave.android.haptics.AndroidGameHapticDriver
 import dev.thumbwave.android.haptics.AndroidHapticPlatform
 import dev.thumbwave.android.haptics.AndroidUiHapticDriver
 import dev.thumbwave.android.haptics.HapticCapabilities
+import dev.thumbwave.android.haptics.RumbleMixer
 import dev.thumbwave.android.haptics.UiHapticsEngine
 import dev.thumbwave.android.input.ControllerInputMapper
 import dev.thumbwave.android.input.ControllerSnapshot
@@ -33,6 +35,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var transmitter: InputTransmitter
     private lateinit var hapticCapabilities: HapticCapabilities
     private lateinit var uiHaptics: UiHapticsEngine
+    private lateinit var rumbleMixer: RumbleMixer
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,6 +50,12 @@ class MainActivity : ComponentActivity() {
         uiHaptics = UiHapticsEngine(
             capabilities = probedCaps,
             driver = AndroidUiHapticDriver(vibrator),
+        )
+        rumbleMixer = RumbleMixer(
+            scope = lifecycleScope,
+            capabilities = probedCaps,
+            gameDriver = AndroidGameHapticDriver(vibrator),
+            uiHaptics = uiHaptics,
         )
 
         transmitter = InputTransmitter(
@@ -72,7 +81,7 @@ class MainActivity : ComponentActivity() {
                     onSnapshotChanged = { next ->
                         val prev = snapshotState.value
                         snapshotState.value = next
-                        uiHaptics.onControllerSnapshot(prev, next)
+                        rumbleMixer.onControllerSnapshot(prev, next)
                         transmitter.update(next)
                     },
                 )
@@ -82,6 +91,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        rumbleMixer.onResume()
         sessionController?.onResume()
         transmitter.start()
     }
@@ -89,7 +99,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         val neutral = mapper.onCancel()
         snapshotState.value = neutral
-        uiHaptics.cancel()
+        rumbleMixer.onPause()
         transmitter.resetToNeutral()
         transmitter.stop()
         sessionController?.onPause()

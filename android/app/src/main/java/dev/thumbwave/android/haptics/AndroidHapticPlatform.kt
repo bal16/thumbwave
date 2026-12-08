@@ -135,3 +135,65 @@ class AndroidUiHapticDriver(
         else -> null
     }
 }
+
+class AndroidGameHapticDriver(
+    private val vibrator: Vibrator?,
+) : GameHapticDriver {
+
+    private val gameAttributes: VibrationAttributes? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            VibrationAttributes.Builder()
+                .setUsage(VibrationAttributes.USAGE_HARDWARE_FEEDBACK)
+                .build()
+        } else {
+            null
+        }
+
+    override fun apply(plan: GameHapticPlan) {
+        val vib = vibrator ?: return
+        val effect = when (plan) {
+            GameHapticPlan.Stop -> {
+                vib.cancel()
+                return
+            }
+            is GameHapticPlan.Continuous -> {
+                val amp = toAndroidAmplitude(plan.amplitude)
+                VibrationEffect.createWaveform(
+                    longArrayOf(0L, CONTINUOUS_SEGMENT_MS),
+                    intArrayOf(0, amp),
+                    0,
+                )
+            }
+            is GameHapticPlan.PulsedWaveform -> {
+                val amp = toAndroidAmplitude(plan.amplitude)
+                VibrationEffect.createWaveform(
+                    longArrayOf(0L, plan.onMs, plan.offMs),
+                    intArrayOf(0, amp, 0),
+                    0,
+                )
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && gameAttributes != null) {
+            vib.vibrate(effect, gameAttributes)
+        } else {
+            @Suppress("DEPRECATION")
+            vib.vibrate(effect)
+        }
+    }
+
+    override fun cancel() {
+        vibrator?.cancel()
+    }
+
+    private fun toAndroidAmplitude(amplitude: Int): Int =
+        if (amplitude == UiHapticCommand.DEFAULT_AMPLITUDE) {
+            VibrationEffect.DEFAULT_AMPLITUDE
+        } else {
+            amplitude.coerceIn(1, 255)
+        }
+
+    companion object {
+        private const val CONTINUOUS_SEGMENT_MS = 4_000L
+    }
+}
