@@ -253,5 +253,5 @@ Active / Reconnecting -> Disconnected (timeout or Disconnect)
 ## 12. Open Technical Questions (Pre-`T1.10` Android Gate & Phase 3)
 
 1. ~~`java-noise` compatibility on Android (`minSdk 30`) and Go ↔ Kotlin interop against the `T0.6` fixed test vectors~~ — **Verified in `T0.6`**: `org.signal.forks:noise-java:0.1.1` + `javax.crypto.Cipher` (`ChaCha20-Poly1305`) + `HmacSHA256` HKDF reproduced all Go fixed vectors and completed a live encrypted TCP+UDP round-trip on Pixel 6a (Android 17, API 37).
-2. ~~Compose single-surface multitouch performance (`T0.3`) and Wi-Fi/USB RTT table (`T0.4`)~~ — **Verified in `T0.3` and `T0.4`** on Pixel 6a (Android 17, API 37); remaining: real-device rumble mapping + UI-vs-game arbitration across 2 phones (`T0.5`) before `T1.10`.
+2. ~~Compose single-surface multitouch performance (`T0.3`), Wi-Fi/USB RTT table (`T0.4`), and rumble mapping + UI-vs-game arbitration (`T0.5`)~~ — **Verified in `T0.3`, `T0.4`, and `T0.5`** on Google Pixel 6a (Android 17, API 37); 2nd API 30+ phone & healthy 5 GHz Wi-Fi re-check deferred to `T1.16` MVP acceptance.
 3. DualSense backend path: custom Go + `/dev/uhid` vs `inputtino` companion process (Phase 3, `T3.1`).
