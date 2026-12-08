@@ -4,20 +4,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -25,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,12 +33,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.dp
 import dev.thumbwave.android.net.DiscoveredHost
 import dev.thumbwave.android.session.ConnectUiMapper
 import dev.thumbwave.android.session.HostEndpoint
 import dev.thumbwave.android.session.PairedHostItem
 import dev.thumbwave.android.session.SessionState
+import dev.thumbwave.android.ui.components.EmptyStateText
+import dev.thumbwave.android.ui.components.HostCard
+import dev.thumbwave.android.ui.components.LanBadge
+import dev.thumbwave.android.ui.components.SectionHeader
+import dev.thumbwave.android.ui.format.formatAddresses
+import dev.thumbwave.android.ui.theme.Dimens
 
 @Composable
 fun ConnectScreen(
@@ -76,12 +77,12 @@ fun ConnectScreen(
                 .fillMaxSize()
                 .consumeWindowInsets(innerPadding),
             contentPadding = PaddingValues(
-                start = innerPadding.calculateStartPadding(layoutDirection) + 16.dp,
-                top = innerPadding.calculateTopPadding() + 12.dp,
-                end = innerPadding.calculateEndPadding(layoutDirection) + 16.dp,
-                bottom = innerPadding.calculateBottomPadding() + 16.dp,
+                start = innerPadding.calculateStartPadding(layoutDirection) + Dimens.ScreenPadding,
+                top = innerPadding.calculateTopPadding() + Dimens.ScreenPaddingTop,
+                end = innerPadding.calculateEndPadding(layoutDirection) + Dimens.ScreenPadding,
+                bottom = innerPadding.calculateBottomPadding() + Dimens.ScreenPadding,
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(Dimens.ListItemSpacing),
         ) {
             item(key = "header", contentType = "header") {
                 Row(
@@ -95,7 +96,7 @@ fun ConnectScreen(
                     )
                     OutlinedButton(
                         onClick = onOpenController,
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
                     ) {
                         Text(if (sessionState is SessionState.Active) "Open Controller" else "Test Controller")
                     }
@@ -115,7 +116,7 @@ fun ConnectScreen(
                 }
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = Dimens.CardShape,
                     colors = CardDefaults.cardColors(
                         containerColor = containerColor,
                         contentColor = contentColor,
@@ -124,7 +125,7 @@ fun ConnectScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
+                            .padding(Dimens.CardPadding),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -135,7 +136,7 @@ fun ConnectScreen(
                         if (isBusyOrActive) {
                             TextButton(
                                 onClick = onDisconnect,
-                                modifier = Modifier.heightIn(min = 48.dp),
+                                modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
                             ) {
                                 Text("Disconnect")
                             }
@@ -147,13 +148,13 @@ fun ConnectScreen(
             item(key = "pair", contentType = "pair") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = Dimens.CardShape,
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(Dimens.CardPadding),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
                     ) {
                         Text(
                             text = "Pair a Linux Host",
@@ -163,13 +164,13 @@ fun ConnectScreen(
                             onClick = onScanQr,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp),
+                                .heightIn(min = Dimens.MinTouchTarget),
                         ) {
                             Text("Scan QR Code")
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             OutlinedTextField(
@@ -186,7 +187,7 @@ fun ConnectScreen(
                                     }
                                 },
                                 enabled = manualUri.isNotBlank(),
-                                modifier = Modifier.heightIn(min = 48.dp),
+                                modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
                             ) {
                                 Text("Pair")
                             }
@@ -203,18 +204,16 @@ fun ConnectScreen(
             }
 
             item(key = "paired_header", contentType = "section_header") {
-                Text(
-                    text = "Paired Hosts (${merged.pairedItems.size})",
-                    style = MaterialTheme.typography.titleMedium,
+                SectionHeader(
+                    title = "Paired Hosts",
+                    count = merged.pairedItems.size,
                 )
             }
 
             if (merged.pairedItems.isEmpty()) {
                 item(key = "paired_empty", contentType = "empty") {
-                    Text(
+                    EmptyStateText(
                         text = "No paired Hosts yet. Run thumbwavectl pair on your PC.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             } else {
@@ -232,19 +231,17 @@ fun ConnectScreen(
             }
 
             item(key = "discovered_header", contentType = "section_header") {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Discovered on LAN (${merged.unpairedDiscovered.size})",
-                    style = MaterialTheme.typography.titleMedium,
+                SectionHeader(
+                    title = "Discovered on LAN",
+                    count = merged.unpairedDiscovered.size,
+                    topSpacing = Dimens.SectionSpacing,
                 )
             }
 
             if (merged.unpairedDiscovered.isEmpty()) {
                 item(key = "discovered_empty", contentType = "empty") {
-                    Text(
+                    EmptyStateText(
                         text = "Scanning _thumbwave._tcp on local network...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             } else {
@@ -262,90 +259,39 @@ fun ConnectScreen(
 
 @Composable
 private fun PairedHostRow(item: PairedHostItem, onConnect: () -> Unit, onForget: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = item.endpoint.hostName,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    if (item.isOnline) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                        ) {
-                            Text(
-                                text = "LAN",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = item.endpoint.addresses.joinToString(", ") { "${it.host}:${it.port}" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+    HostCard(
+        title = item.endpoint.hostName,
+        subtitle = formatAddresses(item.endpoint.addresses),
+        badge = { if (item.isOnline) LanBadge() },
+        actions = {
             TextButton(
                 onClick = onForget,
-                modifier = Modifier.heightIn(min = 48.dp),
+                modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
             ) {
                 Text("Forget")
             }
             Button(
                 onClick = onConnect,
-                modifier = Modifier.heightIn(min = 48.dp),
+                modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
             ) {
                 Text("Connect")
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable
 private fun DiscoveredHostRow(host: DiscoveredHost, onScanQr: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = host.hostName, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = host.addresses.joinToString(", ") { "${it.host}:${it.port}" } +
-                        " • Run thumbwavectl pair to connect",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+    HostCard(
+        title = host.hostName,
+        subtitle = formatAddresses(host.addresses) + " • Run thumbwavectl pair to connect",
+        actions = {
             OutlinedButton(
                 onClick = onScanQr,
-                modifier = Modifier.heightIn(min = 48.dp),
+                modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
             ) {
                 Text("Pair")
             }
-        }
-    }
+        },
+    )
 }
