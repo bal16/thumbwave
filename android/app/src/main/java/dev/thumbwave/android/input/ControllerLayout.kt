@@ -112,7 +112,7 @@ object ControllerLayoutBuilder {
         // Center system row: Back, Guide, Start.
         val sysY = top + safeH * 0.14f
         val sysHalfW = min(safeW * 0.036f, safeH * 0.085f)
-        val sysHalfH = safeH * 0.052f
+        val sysHalfH = safeH * 0.064f
 
         // Left thumbstick & D-pad.
         val leftStickR = min(safeH * 0.195f, safeW * 0.105f)
@@ -144,7 +144,7 @@ object ControllerLayoutBuilder {
         // Bottom-center stick click pills (L3 / R3).
         val clickY = top + safeH * 0.89f
         val clickHalfW = min(safeW * 0.038f, safeH * 0.085f)
-        val clickHalfH = safeH * 0.052f
+        val clickHalfH = safeH * 0.064f
 
         val buttons = listOf(
             ButtonZone(ControllerButtons.A, "A", faceCx, faceCy + faceSpread, faceR, faceR, ButtonShape.CIRCLE),

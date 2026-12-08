@@ -23,28 +23,32 @@ class InputTransmitter(
 
     private val latest = AtomicReference(ControllerSnapshot.NEUTRAL)
     private val running = AtomicBoolean(false)
-    private var periodicJob: Job? = null
+    private val periodicJob = AtomicReference<Job?>(null)
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
-        periodicJob = scope.launch {
+        val job = scope.launch {
             while (isActive && running.get()) {
                 delay(periodMs)
                 if (!running.get()) break
                 send(latest.get())
             }
         }
+        periodicJob.getAndSet(job)?.cancel()
+        if (!running.get()) {
+            job.cancel()
+            periodicJob.compareAndSet(job, null)
+        }
     }
 
     fun stop() {
         running.set(false)
-        periodicJob?.cancel()
-        periodicJob = null
+        periodicJob.getAndSet(null)?.cancel()
     }
 
     fun update(next: ControllerSnapshot) {
         val prev = latest.getAndSet(next)
-        if (running.get() && next.buttons != prev.buttons) {
+        if (running.get() && (next.buttons != prev.buttons || next.lt != prev.lt || next.rt != prev.rt)) {
             send(next)
         }
     }

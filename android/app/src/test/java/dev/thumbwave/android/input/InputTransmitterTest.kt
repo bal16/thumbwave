@@ -26,9 +26,9 @@ class InputTransmitterTest {
         )
 
         tx.start()
-        val moved = ControllerSnapshot(lx = 12345, ly = -5432, lt = 255u)
+        val moved = ControllerSnapshot(lx = 12345, ly = -5432)
         tx.update(moved)
-        // Analog-only update should not flood synchronously before the periodic tick.
+        // Analog-only stick update should not flood synchronously before the periodic tick.
         assertEquals(0, sent.size)
 
         advanceTimeBy(InputTransmitter.DEFAULT_PERIOD_MS * 3 + 1)
@@ -59,6 +59,12 @@ class InputTransmitterTest {
         tx.update(released)
         assertEquals(2, sent.size)
         assertEquals(released, sent[1])
+
+        // Digital trigger press/release also sends immediately.
+        val ltPressed = ControllerSnapshot(lt = 255u, lx = 1000)
+        tx.update(ltPressed)
+        assertEquals(3, sent.size)
+        assertEquals(ltPressed, sent[2])
         tx.stop()
     }
 

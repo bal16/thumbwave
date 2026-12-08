@@ -10,10 +10,25 @@ class ControllerInputMapperTest {
 
     @Test
     fun pressingEachButtonSetsExactProtocolBitmask() {
+        // Explicit wire-bit literals from docs/PROTOCOL.md Section 3.7 (independent of ControllerButtons).
+        val expectedBitsByLabel = mapOf(
+            "A" to (1u shl 0),
+            "B" to (1u shl 1),
+            "X" to (1u shl 2),
+            "Y" to (1u shl 3),
+            "LB" to (1u shl 4),
+            "RB" to (1u shl 5),
+            "BACK" to (1u shl 6),
+            "START" to (1u shl 7),
+            "HOME" to (1u shl 8),
+            "L3" to (1u shl 9),
+            "R3" to (1u shl 10),
+        )
         val mapper = ControllerInputMapper()
         for ((idx, btn) in layout.buttons.withIndex()) {
+            val expectedBit = expectedBitsByLabel.getValue(btn.label)
             val down = mapper.onPointerDown(idx.toLong(), btn.cx, btn.cy, layout)
-            assertEquals("bit for ${btn.label}", btn.bit, down.buttons)
+            assertEquals("wire bit for ${btn.label}", expectedBit, down.buttons)
             val up = mapper.onPointerUp(idx.toLong())
             assertEquals("release for ${btn.label}", 0u, up.buttons)
         }

@@ -1,8 +1,6 @@
 package dev.thumbwave.android.ui
 
-import android.app.Activity
 import android.graphics.Paint
-import android.view.WindowManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.WindowInsets
@@ -56,10 +54,9 @@ fun ControllerScreen(
 ) {
     val view = LocalView.current
     DisposableEffect(view) {
-        val window = (view.context as? Activity)?.window
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        view.keepScreenOn = true
         onDispose {
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            view.keepScreenOn = false
         }
     }
 
@@ -74,6 +71,7 @@ fun ControllerScreen(
     )
 
     val latestInsets by rememberUpdatedState(safeInsets)
+    val latestSnapshotState by rememberUpdatedState(snapshotState)
     val latestOnSnapshotChanged by rememberUpdatedState(onSnapshotChanged)
     val latestMapper by rememberUpdatedState(mapper)
 
@@ -90,7 +88,8 @@ fun ControllerScreen(
             labelPressedColor = colorScheme.onPrimary.toArgb(),
         )
     }
-    val drawCache = remember { ControllerDrawCache() }
+    val strokeWidthPx = density.density * 1.5f
+    val drawCache = remember(strokeWidthPx) { ControllerDrawCache(strokeWidthPx) }
 
     Canvas(
         modifier = modifier
@@ -122,7 +121,7 @@ fun ControllerScreen(
                         while (true) {
                             val event = awaitPointerEvent()
                             val layout = currentLayout()
-                            val prev = snapshotState.value
+                            val prev = latestSnapshotState.value
                             val activeMapper = latestMapper
                             val next = if (event.type == PointerEventType.Exit || event.changes.none { it.pressed }) {
                                 for (i in event.changes.indices) {
@@ -154,7 +153,7 @@ fun ControllerScreen(
                     }
                 } finally {
                     val neutral = latestMapper.onCancel()
-                    if (neutral != snapshotState.value) {
+                    if (neutral != latestSnapshotState.value) {
                         latestOnSnapshotChanged(neutral)
                     }
                 }
@@ -177,13 +176,13 @@ private data class ControllerPalette(
     val labelPressedColor: Int,
 )
 
-private class ControllerDrawCache {
+private class ControllerDrawCache(strokeWidthPx: Float) {
     var lastW = -1f
     var lastH = -1f
     var lastInsets = SafeInsets.ZERO
     var layout = ControllerLayout.EMPTY
 
-    val outlineStroke = Stroke(width = 3.5f)
+    val outlineStroke = Stroke(width = strokeWidthPx)
     val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true
