@@ -9,8 +9,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,6 +35,7 @@ import dev.thumbwave.android.session.SessionState
 import dev.thumbwave.android.ui.ConnectScreen
 import dev.thumbwave.android.ui.ControllerScreen
 import dev.thumbwave.android.ui.QrPairingScanner
+import dev.thumbwave.android.ui.theme.ThumbwaveTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -133,7 +132,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            ThumbwaveTheme {
                 if (showController) {
                     BackHandler {
                         showController = false
