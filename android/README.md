@@ -13,7 +13,7 @@ Native Kotlin + Jetpack Compose Android client (`minSdk 30` / Android 11+, `targ
 ./gradlew testDebugUnitTest assembleDebug lintDebug
 ```
 
-Pure-JVM unit tests verify bit-for-bit parity against all four shared vector files in `../protocol/testdata/`:
+Pure-JVM unit tests cover session/transport/mDNS, `ControllerInputMapper`/`ControllerLayoutBuilder`/`InputTransmitter`, and bit-for-bit parity against all four shared vector files in `../protocol/testdata/`:
 - `udp_vectors.json`
 - `control_vectors.json`
 - `replay_vectors.json`

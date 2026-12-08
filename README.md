@@ -30,7 +30,7 @@
 ---
 
 > [!NOTE]
-> **Active development:** The Linux host MVP (`thumbwaved`, `thumbwavectl`, udev rules), all Phase 0 Android spikes (`T0.3`–`T0.6`), and Android `T1.10` (`net` protocol/Noise/AEAD, `session` state machine, mDNS discovery, and 500 ms failsafe) are complete. Android controller UI, haptics, and pairing (`T1.11`–`T1.15`) are next on the [roadmap](docs/ROADMAP.md).
+> **Active development:** The Linux host MVP (`thumbwaved`, `thumbwavectl`, udev rules), all Phase 0 Android spikes (`T0.3`–`T0.6`), and Android `T1.10`–`T1.11` (`net` protocol/Noise/AEAD, `session` state machine, mDNS discovery, 500 ms failsafe, landscape `ControllerScreen`, and `ControllerInputMapper`) are complete. Android haptics, pairing, and settings (`T1.12`–`T1.15`) are next on the [roadmap](docs/ROADMAP.md).
 
 ## Why Thumbwave
 
@@ -192,7 +192,7 @@ Press `Ctrl+C` (`SIGINT`/`SIGTERM`) on `thumbwaved` to shut down cleanly—activ
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Wire format: Noise TCP framing, UDP AEAD datagrams, anti-replay, pairing URI |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Phased milestones, task checklist, and decision log |
 | [host/README.md](host/README.md) | Linux daemon (`thumbwaved`), CLI (`thumbwavectl`), flags, and development commands |
-| [android/README.md](android/README.md) | Android client (`minSdk 30`), `net`/`session` layers, and Gradle commands |
+| [android/README.md](android/README.md) | Android client (`minSdk 30`), `net`/`session`/`input`/`ui` layers, and Gradle commands |
 | [host/packaging/udev/README.md](host/packaging/udev/README.md) | Non-root udev setup for `/dev/uinput` and `/dev/uhid` |
 | [GLOSSARY.md](GLOSSARY.md) | Canonical domain terminology |
 | [AGENTS.md](AGENTS.md) | Contributor & AI coding assistant workflow and hard rules |
