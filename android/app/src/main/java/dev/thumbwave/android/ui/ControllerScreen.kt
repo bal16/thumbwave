@@ -11,9 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -75,11 +73,6 @@ fun ControllerScreen(
         bottom = safeDrawing.getBottom(density).toFloat(),
     )
 
-    val latestInsets by rememberUpdatedState(safeInsets)
-    val latestSnapshotState by rememberUpdatedState(snapshotState)
-    val latestOnSnapshotChanged by rememberUpdatedState(onSnapshotChanged)
-    val latestMapper by rememberUpdatedState(mapper)
-
     val colorScheme = MaterialTheme.colorScheme
     val palette = remember(colorScheme) {
         ControllerPalette(
@@ -102,71 +95,81 @@ fun ControllerScreen(
             .background(palette.surface)
             .systemGestureExclusion()
             .semantics { contentDescription = "Gamepad controller surface" }
-            .pointerInput(Unit) {
-                var cachedPointerLayout = ControllerLayout.EMPTY
-                var cachedW = -1f
-                var cachedH = -1f
-                var cachedInsets = SafeInsets.ZERO
-
-                fun currentLayout(): ControllerLayout {
-                    val w = size.width.toFloat()
-                    val h = size.height.toFloat()
-                    val insets = latestInsets
-                    if (w != cachedW || h != cachedH || insets != cachedInsets) {
-                        cachedW = w
-                        cachedH = h
-                        cachedInsets = insets
-                        cachedPointerLayout = ControllerLayoutBuilder.build(w, h, insets)
-                    }
-                    return cachedPointerLayout
-                }
-
-                try {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val layout = currentLayout()
-                            val prev = latestSnapshotState.value
-                            val activeMapper = latestMapper
-                            val next = if (event.type == PointerEventType.Exit || event.changes.none { it.pressed }) {
-                                for (i in event.changes.indices) {
-                                    event.changes[i].consume()
-                                }
-                                activeMapper.onCancel()
-                            } else {
-                                var latest = prev
-                                for (i in event.changes.indices) {
-                                    val change = event.changes[i]
-                                    val id = change.id.value
-                                    latest = when {
-                                        change.pressed && !change.previousPressed ->
-                                            activeMapper.onPointerDown(id, change.position.x, change.position.y, layout)
-                                        !change.pressed && change.previousPressed ->
-                                            activeMapper.onPointerUp(id)
-                                        change.pressed ->
-                                            activeMapper.onPointerMove(id, change.position.x, change.position.y, layout)
-                                        else -> latest
-                                    }
-                                    change.consume()
-                                }
-                                latest
-                            }
-                            if (next != prev) {
-                                latestOnSnapshotChanged(next)
-                            }
-                        }
-                    }
-                } finally {
-                    val neutral = latestMapper.onCancel()
-                    if (neutral != latestSnapshotState.value) {
-                        latestOnSnapshotChanged(neutral)
-                    }
-                }
-            },
+            .controllerPointerInput(
+                insets = safeInsets,
+                snapshot = snapshotState,
+                onSnapshotChanged = onSnapshotChanged,
+                mapper = mapper,
+            ),
     ) {
         val layout = drawCache.layoutFor(size.width, size.height, safeInsets)
         val snap = snapshotState.value
         drawController(layout, snap, palette, drawCache)
+    }
+}
+
+private fun Modifier.controllerPointerInput(
+    insets: SafeInsets,
+    snapshot: State<ControllerSnapshot>,
+    onSnapshotChanged: (ControllerSnapshot) -> Unit,
+    mapper: ControllerInputMapper,
+): Modifier = pointerInput(insets) {
+    var cachedPointerLayout = ControllerLayout.EMPTY
+    var cachedW = -1f
+    var cachedH = -1f
+    var cachedInsets = SafeInsets.ZERO
+
+    fun currentLayout(): ControllerLayout {
+        val w = size.width.toFloat()
+        val h = size.height.toFloat()
+        if (w != cachedW || h != cachedH || insets != cachedInsets) {
+            cachedW = w
+            cachedH = h
+            cachedInsets = insets
+            cachedPointerLayout = ControllerLayoutBuilder.build(w, h, insets)
+        }
+        return cachedPointerLayout
+    }
+
+    try {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent()
+                val layout = currentLayout()
+                val prev = snapshot.value
+                val next = if (event.type == PointerEventType.Exit || event.changes.none { it.pressed }) {
+                    for (i in event.changes.indices) {
+                        event.changes[i].consume()
+                    }
+                    mapper.onCancel()
+                } else {
+                    var latest = prev
+                    for (i in event.changes.indices) {
+                        val change = event.changes[i]
+                        val id = change.id.value
+                        latest = when {
+                            change.pressed && !change.previousPressed ->
+                                mapper.onPointerDown(id, change.position.x, change.position.y, layout)
+                            !change.pressed && change.previousPressed ->
+                                mapper.onPointerUp(id)
+                            change.pressed ->
+                                mapper.onPointerMove(id, change.position.x, change.position.y, layout)
+                            else -> latest
+                        }
+                        change.consume()
+                    }
+                    latest
+                }
+                if (next != prev) {
+                    onSnapshotChanged(next)
+                }
+            }
+        }
+    } finally {
+        val neutral = mapper.onCancel()
+        if (neutral != snapshot.value) {
+            onSnapshotChanged(neutral)
+        }
     }
 }
 
