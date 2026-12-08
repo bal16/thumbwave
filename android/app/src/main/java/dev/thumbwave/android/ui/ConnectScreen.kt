@@ -1,7 +1,6 @@
 package dev.thumbwave.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -11,16 +10,12 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,7 +36,9 @@ import dev.thumbwave.android.session.SessionState
 import dev.thumbwave.android.ui.components.EmptyStateText
 import dev.thumbwave.android.ui.components.HostCard
 import dev.thumbwave.android.ui.components.LanBadge
+import dev.thumbwave.android.ui.components.PairHostCard
 import dev.thumbwave.android.ui.components.SectionHeader
+import dev.thumbwave.android.ui.components.StatusBannerCard
 import dev.thumbwave.android.ui.format.formatAddresses
 import dev.thumbwave.android.ui.theme.Dimens
 
@@ -104,103 +101,22 @@ fun ConnectScreen(
             }
 
             item(key = "status", contentType = "status") {
-                val containerColor = when {
-                    banner.isError -> MaterialTheme.colorScheme.errorContainer
-                    isActive -> MaterialTheme.colorScheme.primaryContainer
-                    else -> MaterialTheme.colorScheme.surfaceVariant
-                }
-                val contentColor = when {
-                    banner.isError -> MaterialTheme.colorScheme.onErrorContainer
-                    isActive -> MaterialTheme.colorScheme.onPrimaryContainer
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = Dimens.CardShape,
-                    colors = CardDefaults.cardColors(
-                        containerColor = containerColor,
-                        contentColor = contentColor,
-                    ),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(Dimens.CardPadding),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(text = banner.title, style = MaterialTheme.typography.titleMedium)
-                            Text(text = banner.message, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        if (canDisconnect) {
-                            TextButton(
-                                onClick = onDisconnect,
-                                modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
-                            ) {
-                                Text("Disconnect")
-                            }
-                        }
-                    }
-                }
+                StatusBannerCard(
+                    banner = banner,
+                    isActive = isActive,
+                    showDisconnect = canDisconnect,
+                    onDisconnect = onDisconnect,
+                )
             }
 
             item(key = "pair", contentType = "pair") {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = Dimens.CardShape,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(Dimens.CardPadding),
-                        verticalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
-                    ) {
-                        Text(
-                            text = "Pair a Linux Host",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Button(
-                            onClick = onScanQr,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = Dimens.MinTouchTarget),
-                        ) {
-                            Text("Scan QR Code")
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedTextField(
-                                value = manualUri,
-                                onValueChange = { manualUri = it },
-                                label = { Text("thumbwave://pair?...") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Button(
-                                onClick = {
-                                    if (manualUri.isNotBlank()) {
-                                        onPairUri(manualUri)
-                                    }
-                                },
-                                enabled = manualUri.isNotBlank(),
-                                modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
-                            ) {
-                                Text("Pair")
-                            }
-                        }
-                        if (!pairingError.isNullOrBlank()) {
-                            Text(
-                                text = pairingError,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    }
-                }
+                PairHostCard(
+                    uri = manualUri,
+                    onUriChange = { manualUri = it },
+                    error = pairingError,
+                    onScanQr = onScanQr,
+                    onPair = { onPairUri(manualUri) },
+                )
             }
 
             item(key = "paired_header", contentType = "section_header") {
