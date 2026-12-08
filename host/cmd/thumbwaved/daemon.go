@@ -327,7 +327,8 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 	}
 
 	peerKey := nc.PeerStatic()
-	if !d.store.IsTrusted(peerKey) {
+	alreadyTrusted := d.store.IsTrusted(peerKey)
+	if !alreadyTrusted {
 		if _, err := d.pairMgr.HandleUnpaired(nc, conn.RemoteAddr().String()); err != nil {
 			return
 		}
@@ -335,22 +336,24 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 		nc.SetPaired(true)
 	}
 
-	// Enforce a bounded wait for ClientHello (or re-pair PairRequest if client forgot host locally).
+	// Enforce a bounded wait for ClientHello (or re-pair PairRequest if already-trusted client forgot host locally).
 	_ = conn.SetReadDeadline(time.Now().Add(transport.UnpairedIdleTimeout))
 	_, msg, err := nc.ReadControl()
 	if err != nil {
 		_ = nc.Close()
 		return
 	}
-	if req, isPairReq := msg.(transport.PairRequest); isPairReq {
-		if _, err := d.pairMgr.HandlePairRequest(nc, req, conn.RemoteAddr().String()); err != nil {
-			return
-		}
-		_ = conn.SetReadDeadline(time.Now().Add(transport.UnpairedIdleTimeout))
-		_, msg, err = nc.ReadControl()
-		if err != nil {
-			_ = nc.Close()
-			return
+	if alreadyTrusted {
+		if req, isPairReq := msg.(transport.PairRequest); isPairReq {
+			if _, err := d.pairMgr.HandlePairRequest(nc, req, conn.RemoteAddr().String()); err != nil {
+				return
+			}
+			_ = conn.SetReadDeadline(time.Now().Add(transport.UnpairedIdleTimeout))
+			_, msg, err = nc.ReadControl()
+			if err != nil {
+				_ = nc.Close()
+				return
+			}
 		}
 	}
 	_ = conn.SetReadDeadline(time.Time{})
