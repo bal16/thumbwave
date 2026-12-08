@@ -159,17 +159,19 @@ fun ConnectScreen(
                             text = "Pair a Linux Host",
                             style = MaterialTheme.typography.titleMedium,
                         )
+                        Button(
+                            onClick = onScanQr,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Text("Scan QR Code")
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Button(
-                                onClick = onScanQr,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text("Scan QR")
-                            }
                             OutlinedTextField(
                                 value = manualUri,
                                 onValueChange = { manualUri = it },

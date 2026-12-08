@@ -1,5 +1,6 @@
 package dev.thumbwave.android
 
+import android.content.pm.ActivityInfo
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
@@ -71,6 +72,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        showController = savedInstanceState?.getBoolean(KEY_SHOW_CONTROLLER, false) ?: false
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
@@ -120,9 +122,11 @@ class MainActivity : ComponentActivity() {
             val pairedHosts by clientStore.pairedHosts.collectAsState()
             val discoveredHosts by mdnsDiscovery.hosts.collectAsState()
 
-            // Automatically open ControllerScreen when a session becomes Active.
+            // Auto-open ControllerScreen once per new Active session (not on Back-triggered rotation).
             LaunchedEffect(sessionState) {
-                if (sessionState is SessionState.Active) {
+                val active = sessionState as? SessionState.Active
+                if (active != null && sessionViewModel.lastAutoOpenedSessionId != active.sessionId) {
+                    sessionViewModel.lastAutoOpenedSessionId = active.sessionId
                     pairingError = null
                     showController = true
                     configureSystemBars(immersive = true)
@@ -235,6 +239,11 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_SHOW_CONTROLLER, showController)
+    }
+
     override fun onStart() {
         super.onStart()
         mdnsDiscovery.start()
@@ -271,6 +280,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun configureSystemBars(immersive: Boolean) {
+        requestedOrientation = if (immersive) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (immersive) {
             controller.systemBarsBehavior =
@@ -279,5 +293,9 @@ class MainActivity : ComponentActivity() {
         } else {
             controller.show(WindowInsetsCompat.Type.systemBars())
         }
+    }
+
+    companion object {
+        private const val KEY_SHOW_CONTROLLER = "show_controller"
     }
 }

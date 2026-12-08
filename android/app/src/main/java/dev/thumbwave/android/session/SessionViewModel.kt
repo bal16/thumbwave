@@ -74,6 +74,10 @@ class AppSessionViewModel(
 
     val state: StateFlow<SessionState> get() = controller.state
 
+    // Tracks the last Active sessionId that auto-navigated to ControllerScreen so pressing Back
+    // and rotating to portrait does not re-open ControllerScreen for the same session.
+    var lastAutoOpenedSessionId: UInt? = null
+
     override fun onCleared() {
         rumbleMixer.onPause()
         controller.disconnect()
