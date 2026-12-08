@@ -62,7 +62,7 @@ func main() {
 		os.Exit(1)
 	}
 	logger.Info("listening",
-		"host", cfg.HostName,
+		"host", d.cfg.HostName,
 		"tcp", d.TCPAddr(),
 		"udp", fmt.Sprintf(":%d", d.UDPPort()),
 		"socket", d.apiSrv.SocketPath(),

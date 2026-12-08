@@ -321,7 +321,13 @@ func (d *Daemon) RevokeDevice(id string) (bool, error) {
 		return false, fmt.Errorf("revoke device: %w", err)
 	}
 	if ok {
-		d.logger.Info("device revoked", "device_id", id)
+		// Revoke accepts either a 16-hex fingerprint ID or a 43-char base64url public key;
+		// never log raw keys (AGENTS.md Hard Rule 4).
+		if len(id) <= 16 {
+			d.logger.Info("device revoked", "device_id", id)
+		} else {
+			d.logger.Info("device revoked")
+		}
 	}
 	return ok, nil
 }
@@ -429,9 +435,10 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 	}()
 
 	remote := conn.RemoteAddr().String()
+	connLog := d.logger.With("remote", remote)
 	nc, err := transport.AcceptNoise(conn, d.hostKey, transport.UnpairedIdleTimeout, nil)
 	if err != nil {
-		d.logger.Warn("noise handshake failed", "remote", remote, "err", err)
+		connLog.Warn("noise handshake failed", "err", err)
 		return
 	}
 
@@ -440,10 +447,10 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 	if !alreadyTrusted {
 		dev, err := d.pairMgr.HandleUnpaired(nc, remote)
 		if err != nil {
-			d.logger.Warn("pairing rejected", "remote", remote, "err", err)
+			connLog.Warn("pairing rejected", "err", err)
 			return
 		}
-		d.logger.Info("client paired", "device_id", dev.ID, "remote", remote)
+		connLog.Info("client paired", "device_id", dev.ID)
 	} else {
 		nc.SetPaired(true)
 	}
@@ -452,7 +459,7 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 	_ = conn.SetReadDeadline(time.Now().Add(transport.UnpairedIdleTimeout))
 	_, msg, err := nc.ReadControl()
 	if err != nil {
-		d.logger.Warn("control read failed before session", "remote", remote, "err", err)
+		connLog.Warn("control read failed before session", "err", err)
 		_ = nc.Close()
 		return
 	}
@@ -460,14 +467,14 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 		if req, isPairReq := msg.(transport.PairRequest); isPairReq {
 			dev, err := d.pairMgr.HandlePairRequest(nc, req, remote)
 			if err != nil {
-				d.logger.Warn("re-pairing rejected", "remote", remote, "err", err)
+				connLog.Warn("re-pairing rejected", "err", err)
 				return
 			}
-			d.logger.Info("client re-paired", "device_id", dev.ID, "remote", remote)
+			connLog.Info("client re-paired", "device_id", dev.ID)
 			_ = conn.SetReadDeadline(time.Now().Add(transport.UnpairedIdleTimeout))
 			_, msg, err = nc.ReadControl()
 			if err != nil {
-				d.logger.Warn("control read failed after re-pair", "remote", remote, "err", err)
+				connLog.Warn("control read failed after re-pair", "err", err)
 				_ = nc.Close()
 				return
 			}
@@ -476,12 +483,12 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 	_ = conn.SetReadDeadline(time.Time{})
 	hello, ok := msg.(transport.ClientHello)
 	if !ok {
-		d.logger.Warn("unexpected control message before ClientHello", "remote", remote)
+		connLog.Warn("unexpected control message before ClientHello")
 		_ = nc.Close()
 		return
 	}
 	if hello.ProtocolVersion != transport.ProtocolVersion {
-		d.logger.Warn("unsupported protocol version", "remote", remote, "version", hello.ProtocolVersion)
+		connLog.Warn("unsupported protocol version", "version", hello.ProtocolVersion)
 		_ = nc.WriteControl(transport.ControlError{
 			Code:    transport.ErrCodeUnsupportedVersion,
 			Name:    "unsupported_version",
@@ -492,7 +499,7 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 	}
 	trusted, _ := d.store.UpdateName(peerKey, hello.DeviceName)
 	if !trusted {
-		d.logger.Warn("client not paired", "remote", remote)
+		connLog.Warn("client not paired")
 		_ = conn.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
 		_ = nc.WriteControl(transport.ControlError{
 			Code:    transport.ErrCodeNotPaired,
@@ -509,7 +516,7 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 		SupportedModes:  []string{"generic"},
 		UDPPort:         uint16(d.UDPPort()),
 	}); err != nil {
-		d.logger.Warn("write ServerHello failed", "remote", remote, "err", err)
+		connLog.Warn("write ServerHello failed", "err", err)
 		_ = nc.Close()
 		return
 	}
@@ -526,32 +533,27 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 	stopCancel = nil
 	sess, err := d.sessions.Attach(nc, peerKey, caps)
 	if err != nil {
-		d.logger.Warn("session attach failed", "remote", remote, "device", hello.DeviceName, "err", err)
+		connLog.Warn("session attach failed", "device", hello.DeviceName, "err", err)
 		_ = nc.Close()
 		return
 	}
 	// Close any TOCTOU window if the client was revoked concurrently with Attach.
 	if !d.store.IsTrusted(peerKey) {
-		d.logger.Info("closing session for concurrently revoked client", "remote", remote, "device", hello.DeviceName)
+		connLog.Info("closing session for concurrently revoked client", "device", hello.DeviceName)
 		_ = sess.Close()
 		return
 	}
-	d.logger.Info("session attached",
+	sessLog := connLog.With(
 		"slot", sess.Slot(),
 		"session_id", sess.ID(),
 		"device", hello.DeviceName,
-		"remote", remote,
 	)
+	sessLog.Info("session attached")
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
 		<-sess.Done()
-		d.logger.Info("session ended",
-			"slot", sess.Slot(),
-			"session_id", sess.ID(),
-			"device", hello.DeviceName,
-			"remote", remote,
-		)
+		sessLog.Info("session ended")
 	}()
 }
 
