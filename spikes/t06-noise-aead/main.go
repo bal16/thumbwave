@@ -248,7 +248,7 @@ func runServer(fixed bool, tcpListen, udpListen string) error {
 	if fixed {
 		hostStatic, err = cs.GenerateKeypair(bytes.NewReader(mustFixedBytes(0x10, 32)))
 		if err != nil {
-			return err
+			return fmt.Errorf("generate fixed host static keypair: %w", err)
 		}
 		hostEphRng = bytes.NewReader(mustFixedBytes(0x70, 32))
 		udpMasterSecret = mustFixedBytes(0x90, 32)
@@ -256,17 +256,17 @@ func runServer(fixed bool, tcpListen, udpListen string) error {
 	} else {
 		hostStatic, err = cs.GenerateKeypair(rand.Reader)
 		if err != nil {
-			return err
+			return fmt.Errorf("generate host static keypair: %w", err)
 		}
 		hostEphRng = rand.Reader
 		udpMasterSecret = make([]byte, 32)
 		if _, err = io.ReadFull(rand.Reader, udpMasterSecret); err != nil {
-			return err
+			return fmt.Errorf("read udp_master_secret: %w", err)
 		}
 		var sid [4]byte
 		for sessionID == 0 {
 			if _, err = io.ReadFull(rand.Reader, sid[:]); err != nil {
-				return err
+				return fmt.Errorf("read session_id: %w", err)
 			}
 			sessionID = binary.LittleEndian.Uint32(sid[:])
 		}
@@ -347,7 +347,7 @@ func runServer(fixed bool, tcpListen, udpListen string) error {
 
 	kC2H, kH2C, err := deriveUDPKeys(udpMasterSecret, handshakeHash)
 	if err != nil {
-		return err
+		return fmt.Errorf("derive UDP keys: %w", err)
 	}
 
 	saJSON, err := json.Marshal(slotAssignedMsg{
@@ -358,7 +358,7 @@ func runServer(fixed bool, tcpListen, udpListen string) error {
 		UDPPort:         hostUDPPort,
 	})
 	if err != nil {
-		return err
+		return fmt.Errorf("marshal SlotAssigned: %w", err)
 	}
 	saCT, err := csSend.Encrypt(nil, nil, append([]byte{ctrlMsgSlotAssigned}, saJSON...))
 	if err != nil {
@@ -370,11 +370,11 @@ func runServer(fixed bool, tcpListen, udpListen string) error {
 
 	aeadC2H, err := chacha20poly1305.New(kC2H[:])
 	if err != nil {
-		return err
+		return fmt.Errorf("init c2h AEAD: %w", err)
 	}
 	aeadH2C, err := chacha20poly1305.New(kH2C[:])
 	if err != nil {
-		return err
+		return fmt.Errorf("init h2c AEAD: %w", err)
 	}
 
 	hostWin := &replayWindow{}
