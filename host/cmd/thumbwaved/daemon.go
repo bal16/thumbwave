@@ -129,7 +129,11 @@ func NewDaemon(cfg DaemonConfig) (*Daemon, error) {
 			return iface.Addrs()
 		},
 		registerMDNS: func(instance, service, domain string, port int, text []string, ifaces []net.Interface) (mdnsServer, error) {
-			return zeroconf.Register(instance, service, domain, port, text, ifaces)
+			srv, err := zeroconf.Register(instance, service, domain, port, text, ifaces)
+			if err != nil {
+				return nil, err
+			}
+			return srv, nil
 		},
 		ctx:    ctx,
 		cancel: cancel,
@@ -365,18 +369,17 @@ func ifaceFingerprint(ifaces []net.Interface, addrsOf func(net.Interface) ([]net
 	}
 	parts := make([]string, 0, len(ifaces))
 	for _, iface := range ifaces {
-		addrs, err := addrsOf(iface)
-		if err != nil {
-			continue
-		}
-		ips := make([]string, 0, len(addrs))
-		for _, a := range addrs {
-			if ipNet, ok := a.(*net.IPNet); ok && ipNet.IP != nil && !ipNet.IP.IsLoopback() {
-				ips = append(ips, ipNet.IP.String())
+		var ips []string
+		if addrs, err := addrsOf(iface); err == nil {
+			ips = make([]string, 0, len(addrs))
+			for _, a := range addrs {
+				if ipNet, ok := a.(*net.IPNet); ok && ipNet.IP != nil && !ipNet.IP.IsLoopback() {
+					ips = append(ips, ipNet.IP.String())
+				}
 			}
+			sort.Strings(ips)
 		}
-		sort.Strings(ips)
-		parts = append(parts, iface.Name+"="+strings.Join(ips, ","))
+		parts = append(parts, fmt.Sprintf("%d:%s=%s", iface.Index, iface.Name, strings.Join(ips, ",")))
 	}
 	sort.Strings(parts)
 	return strings.Join(parts, ";")

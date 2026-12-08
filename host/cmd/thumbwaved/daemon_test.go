@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -193,12 +194,57 @@ func TestDaemon_RefreshMDNSHotPlug(t *testing.T) {
 		UDPAddr:        "127.0.0.1:0",
 		SocketPath:     filepath.Join(tmp, "thumbwaved.sock"),
 		StateDir:       filepath.Join(tmp, "state"),
-		DisableMDNS:    true,
+		DisableMDNS:    false,
 		BackendFactory: func() backend.Backend { return backend.NewFake("generic", 8) },
 	})
 	if err != nil {
 		t.Fatalf("NewDaemon: %v", err)
 	}
+
+	wlan := net.Interface{Index: 1, Name: "wlan0", Flags: net.FlagUp | net.FlagMulticast}
+	ncm := net.Interface{Index: 2, Name: "ncm0", Flags: net.FlagUp | net.FlagMulticast}
+	ncmReplugged := net.Interface{Index: 5, Name: "ncm0", Flags: net.FlagUp | net.FlagMulticast}
+	docker := net.Interface{Index: 3, Name: "docker0", Flags: net.FlagUp | net.FlagMulticast}
+
+	var mu sync.Mutex
+	currentIfaces := []net.Interface{wlan, docker}
+	ifaceIPs := map[string][]net.Addr{
+		"wlan0":   {&net.IPNet{IP: net.ParseIP("192.168.1.10"), Mask: net.CIDRMask(24, 32)}},
+		"ncm0":    {&net.IPNet{IP: net.ParseIP("10.42.151.237"), Mask: net.CIDRMask(24, 32)}},
+		"docker0": {&net.IPNet{IP: net.ParseIP("172.17.0.1"), Mask: net.CIDRMask(16, 32)}},
+	}
+
+	d.listIfaces = func() ([]net.Interface, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		out := make([]net.Interface, len(currentIfaces))
+		copy(out, currentIfaces)
+		return out, nil
+	}
+	d.addrsOf = func(iface net.Interface) ([]net.Addr, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return ifaceIPs[iface.Name], nil
+	}
+
+	var registerCount, shutdownCount int
+	var lastRegisteredNames []string
+	d.registerMDNS = func(_, _, _ string, _ int, _ []string, ifaces []net.Interface) (mdnsServer, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		registerCount++
+		lastRegisteredNames = make([]string, len(ifaces))
+		for i, f := range ifaces {
+			lastRegisteredNames[i] = f.Name
+		}
+		return &fakeMDNSServer{onShutdown: func() {
+			mu.Lock()
+			shutdownCount++
+			mu.Unlock()
+		}}, nil
+	}
+
+	// 1. Start() with DisableMDNS=false registers wlan0 (excluding docker0) and starts watch loop.
 	if err := d.Start(); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -208,67 +254,82 @@ func TestDaemon_RefreshMDNSHotPlug(t *testing.T) {
 		_ = d.Shutdown(ctx)
 	}()
 
-	wlan := net.Interface{Index: 1, Name: "wlan0", Flags: net.FlagUp | net.FlagMulticast}
-	ncm := net.Interface{Index: 2, Name: "ncm0", Flags: net.FlagUp | net.FlagMulticast}
-	docker := net.Interface{Index: 3, Name: "docker0", Flags: net.FlagUp | net.FlagMulticast}
-
-	var currentIfaces []net.Interface
-	ifaceIPs := map[string][]net.Addr{
-		"wlan0":   {&net.IPNet{IP: net.ParseIP("192.168.1.10"), Mask: net.CIDRMask(24, 32)}},
-		"ncm0":    {&net.IPNet{IP: net.ParseIP("10.42.151.237"), Mask: net.CIDRMask(24, 32)}},
-		"docker0": {&net.IPNet{IP: net.ParseIP("172.17.0.1"), Mask: net.CIDRMask(16, 32)}},
-	}
-
-	d.listIfaces = func() ([]net.Interface, error) { return currentIfaces, nil }
-	d.addrsOf = func(iface net.Interface) ([]net.Addr, error) { return ifaceIPs[iface.Name], nil }
-
-	var registerCount, shutdownCount int
-	var lastRegisteredNames []string
-	d.registerMDNS = func(_, _, _ string, _ int, _ []string, ifaces []net.Interface) (mdnsServer, error) {
-		registerCount++
-		lastRegisteredNames = make([]string, len(ifaces))
-		for i, f := range ifaces {
-			lastRegisteredNames[i] = f.Name
-		}
-		return &fakeMDNSServer{onShutdown: func() { shutdownCount++ }}, nil
-	}
-
-	// 1. Initial Wi-Fi + excluded docker0 -> registers only wlan0.
-	currentIfaces = []net.Interface{wlan, docker}
-	d.refreshMDNS()
+	mu.Lock()
 	if registerCount != 1 || shutdownCount != 0 || len(lastRegisteredNames) != 1 || lastRegisteredNames[0] != "wlan0" {
 		t.Fatalf("step 1: reg=%d shut=%d names=%v", registerCount, shutdownCount, lastRegisteredNames)
 	}
+	mu.Unlock()
 
 	// 2. Same interfaces/IPs on next tick -> no-op.
 	d.refreshMDNS()
+	mu.Lock()
 	if registerCount != 1 || shutdownCount != 0 {
 		t.Fatalf("step 2 expected no-op: reg=%d shut=%d", registerCount, shutdownCount)
 	}
+	mu.Unlock()
 
-	// 3. Hot-plug USB tethering (ncm0) -> shuts down old and re-registers both wlan0 and ncm0.
+	// 3. Hot-plug USB tethering (ncm0) -> shuts down old and re-registers wlan0 + ncm0.
+	mu.Lock()
 	currentIfaces = []net.Interface{wlan, ncm, docker}
+	mu.Unlock()
 	d.refreshMDNS()
-	if registerCount != 2 || shutdownCount != 1 || len(lastRegisteredNames) != 2 {
+	mu.Lock()
+	if registerCount != 2 || shutdownCount != 1 || len(lastRegisteredNames) != 2 ||
+		lastRegisteredNames[0] != "wlan0" || lastRegisteredNames[1] != "ncm0" {
 		t.Fatalf("step 3 hot-plug: reg=%d shut=%d names=%v", registerCount, shutdownCount, lastRegisteredNames)
 	}
+	mu.Unlock()
 
-	// 4. All LAN interfaces disappear -> shuts down active mDNS without re-registering.
-	currentIfaces = []net.Interface{docker}
+	// 4. Rapid USB replug (new iface.Index, same name/IP) + Wi-Fi IP change -> re-registers.
+	mu.Lock()
+	currentIfaces = []net.Interface{wlan, ncmReplugged}
+	ifaceIPs["wlan0"] = []net.Addr{&net.IPNet{IP: net.ParseIP("192.168.1.99"), Mask: net.CIDRMask(24, 32)}}
+	mu.Unlock()
 	d.refreshMDNS()
-	if registerCount != 2 || shutdownCount != 2 {
-		t.Fatalf("step 4 unplug all: reg=%d shut=%d", registerCount, shutdownCount)
+	mu.Lock()
+	if registerCount != 3 || shutdownCount != 2 {
+		t.Fatalf("step 4 index/ip change: reg=%d shut=%d", registerCount, shutdownCount)
 	}
+	mu.Unlock()
 
-	// 5. After Shutdown(), refreshMDNS is a no-op.
+	// 5. All LAN interfaces disappear -> shuts down active mDNS without re-registering.
+	mu.Lock()
+	currentIfaces = []net.Interface{docker}
+	mu.Unlock()
+	d.refreshMDNS()
+	mu.Lock()
+	if registerCount != 3 || shutdownCount != 3 {
+		t.Fatalf("step 5 unplug all: reg=%d shut=%d", registerCount, shutdownCount)
+	}
+	mu.Unlock()
+
+	// 6. Bring wlan0 back so mDNS is active, then Shutdown() tears down active mDNS + watch loop.
+	mu.Lock()
+	currentIfaces = []net.Interface{wlan}
+	mu.Unlock()
+	d.refreshMDNS()
+	mu.Lock()
+	if registerCount != 4 || shutdownCount != 3 {
+		t.Fatalf("step 6 re-enable: reg=%d shut=%d", registerCount, shutdownCount)
+	}
+	mu.Unlock()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := d.Shutdown(ctx); err != nil {
 		t.Fatalf("Shutdown: %v", err)
 	}
-	currentIfaces = []net.Interface{wlan}
-	d.refreshMDNS()
-	if registerCount != 2 {
-		t.Fatalf("step 5 post-shutdown registered: reg=%d, want 2", registerCount)
+	mu.Lock()
+	if shutdownCount != 4 {
+		t.Fatalf("step 6 shutdown did not stop active mDNS: shut=%d, want 4", shutdownCount)
 	}
+	mu.Unlock()
+
+	// 7. Post-shutdown refreshMDNS is a no-op.
+	d.refreshMDNS()
+	mu.Lock()
+	if registerCount != 4 {
+		t.Fatalf("step 7 post-shutdown registered: reg=%d, want 4", registerCount)
+	}
+	mu.Unlock()
 }
