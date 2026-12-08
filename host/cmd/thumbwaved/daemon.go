@@ -43,6 +43,10 @@ type DaemonConfig struct {
 	BackendFactory func() backend.Backend
 }
 
+type mdnsServer interface {
+	Shutdown()
+}
+
 type Daemon struct {
 	cfg     DaemonConfig
 	hostKey noise.DHKey
@@ -55,8 +59,12 @@ type Daemon struct {
 	sessions *session.Manager
 	apiSrv   *control.Server
 	mdnsMu   sync.Mutex
-	mdnsSrv  *zeroconf.Server
+	mdnsSrv  mdnsServer
 	mdnsKey  string
+
+	listIfaces   func() ([]net.Interface, error)
+	addrsOf      func(net.Interface) ([]net.Addr, error)
+	registerMDNS func(instance, service, domain string, port int, text []string, ifaces []net.Interface) (mdnsServer, error)
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -112,12 +120,19 @@ func NewDaemon(cfg DaemonConfig) (*Daemon, error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Daemon{
-		cfg:     cfg,
-		hostKey: hostKey,
-		store:   store,
-		pairMgr: pairMgr,
-		ctx:     ctx,
-		cancel:  cancel,
+		cfg:        cfg,
+		hostKey:    hostKey,
+		store:      store,
+		pairMgr:    pairMgr,
+		listIfaces: net.Interfaces,
+		addrsOf: func(iface net.Interface) ([]net.Addr, error) {
+			return iface.Addrs()
+		},
+		registerMDNS: func(instance, service, domain string, port int, text []string, ifaces []net.Interface) (mdnsServer, error) {
+			return zeroconf.Register(instance, service, domain, port, text, ifaces)
+		},
+		ctx:    ctx,
+		cancel: cancel,
 	}, nil
 }
 
@@ -313,13 +328,13 @@ func (d *Daemon) mdnsWatchLoop() {
 // refreshMDNS reconciles the active zeroconf advertisement with current LAN/USB interfaces so
 // hot-plugged USB tethering or Wi-Fi switches are advertised without restarting thumbwaved.
 func (d *Daemon) refreshMDNS() {
-	ifaces, err := net.Interfaces()
+	ifaces, err := d.listIfaces()
 	if err != nil {
 		log.Printf("thumbwaved: mDNS interface lookup failed: %v", err)
 		return
 	}
 	filtered := control.FilterLANInterfaces(ifaces)
-	key := ifaceFingerprint(filtered)
+	key := ifaceFingerprint(filtered, d.addrsOf)
 
 	d.mdnsMu.Lock()
 	defer d.mdnsMu.Unlock()
@@ -335,7 +350,7 @@ func (d *Daemon) refreshMDNS() {
 		return
 	}
 	txt := control.MDNSTXTRecords(d.cfg.HostName, d.hostKey.Public)
-	srv, err := zeroconf.Register(d.cfg.HostName, mdnsService, mdnsDomain, d.TCPPort(), txt, filtered)
+	srv, err := d.registerMDNS(d.cfg.HostName, mdnsService, mdnsDomain, d.TCPPort(), txt, filtered)
 	if err != nil {
 		log.Printf("thumbwaved: mDNS registration failed: %v", err)
 		return
@@ -344,13 +359,13 @@ func (d *Daemon) refreshMDNS() {
 	d.mdnsKey = key
 }
 
-func ifaceFingerprint(ifaces []net.Interface) string {
+func ifaceFingerprint(ifaces []net.Interface, addrsOf func(net.Interface) ([]net.Addr, error)) string {
 	if len(ifaces) == 0 {
 		return ""
 	}
 	parts := make([]string, 0, len(ifaces))
 	for _, iface := range ifaces {
-		addrs, err := iface.Addrs()
+		addrs, err := addrsOf(iface)
 		if err != nil {
 			continue
 		}
