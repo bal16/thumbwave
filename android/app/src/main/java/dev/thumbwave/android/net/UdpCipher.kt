@@ -39,6 +39,13 @@ class UdpCipher(key: ByteArray) {
         counter: ULong,
         plaintext: ByteArray,
     ): ByteArray {
+        if (counter == ULong.MAX_VALUE) {
+            throw ProtocolException("UDP counter exhausted (reached 2^64 - 1)")
+        }
+        val totalLen = UdpCodec.HEADER_SIZE + plaintext.size + TAG_SIZE
+        if (totalLen > MAX_DATAGRAM_SIZE) {
+            throw ProtocolException("UDP datagram exceeds MTU cap $MAX_DATAGRAM_SIZE: $totalLen")
+        }
         val header = UdpCodec.encodeHeader(
             UdpHeader(
                 version = UdpCodec.PROTOCOL_VERSION,
@@ -58,13 +65,16 @@ class UdpCipher(key: ByteArray) {
 
     fun open(
         expectedSessionId: UInt,
-        expectedPayloadLen: Int?,
         replayWindow: ReplayWindow,
         packet: ByteArray,
         length: Int = packet.size,
+        expectedPayloadLen: Int? = null,
     ): OpenedDatagram {
         if (length < UdpCodec.HEADER_SIZE + TAG_SIZE || length > packet.size) {
             throw ProtocolException("UDP datagram too short: $length")
+        }
+        if (length > MAX_DATAGRAM_SIZE) {
+            throw ProtocolException("UDP datagram exceeds MTU cap $MAX_DATAGRAM_SIZE: $length")
         }
         val header = UdpCodec.decodeHeader(packet, 0, UdpCodec.HEADER_SIZE)
 
@@ -89,8 +99,9 @@ class UdpCipher(key: ByteArray) {
         replayWindow.accept(header.counter)
 
         // Step 4: validate decrypted payload length for known message types.
-        if (expectedPayloadLen != null && plaintext.size != expectedPayloadLen) {
-            throw ProtocolException("Unexpected UDP payload len ${plaintext.size} != $expectedPayloadLen")
+        val requiredLen = expectedPayloadLen ?: UdpMsgType.expectedPayloadSize(header.type)
+        if (requiredLen != null && plaintext.size != requiredLen) {
+            throw ProtocolException("Unexpected UDP payload len ${plaintext.size} != $requiredLen")
         }
         return OpenedDatagram(header = header, plaintext = plaintext)
     }
@@ -105,6 +116,7 @@ class UdpCipher(key: ByteArray) {
         const val KEY_SIZE = 32
         const val NONCE_SIZE = 12
         const val TAG_SIZE = 16
+        const val MAX_DATAGRAM_SIZE = 512
 
         private val INFO_C2H = "thumbwave-udp-c2h-v0".toByteArray(Charsets.UTF_8)
         private val INFO_H2C = "thumbwave-udp-h2c-v0".toByteArray(Charsets.UTF_8)

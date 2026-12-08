@@ -67,7 +67,7 @@ All candidates require **[VERIFY]** (maintenance status, license, feature covera
 | Discovery | `NsdManager` (mDNS; use `registerServiceInfoCallback` on API 34+, serialized `resolveService` on API <34) |
 | QR scanning | Google Code Scanner (ML Kit); fallback: manual pairing for devices without Google Play Services |
 | Noise Protocol | `org.signal.forks:noise-java:0.1.1` (Signal's Maven Central fork of `rweather/noise-java`, pure Java, zero transitive deps, MIT; verified Go ↔ Kotlin interop in `T0.6`; alternatives: vendored `rweather/noise-java`, custom Noise over Tink/Lazysodium) |
-| Control JSON | `kotlinx.serialization` (JSON) |
+| Control JSON | `org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3` (official JetBrains Kotlin-first compile-time serializer, Apache-2.0, zero reflection; alternatives: Moshi, Gson, `org.json`) |
 | UDP AEAD & HKDF | `javax.crypto.Cipher` (`ChaCha20-Poly1305`, native API 30+, fallback `"ChaCha20/Poly1305/NoPadding"`) + RFC 5869 `HKDF-SHA256` via `javax.crypto.Mac` (`HmacSHA256`, zero extra deps; verified in `T0.6`) |
 | Keep screen awake & Wi-Fi | `FLAG_KEEP_SCREEN_ON` (controller screen only), `WifiManager.WifiLock` (`WIFI_MODE_FULL_LOW_LATENCY`, API 29+) |
 

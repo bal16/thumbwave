@@ -68,7 +68,30 @@ class NoiseControlChannel private constructor(
             clientStaticPriv: ByteArray,
             hostStaticPub: ByteArray,
             prologue: ByteArray = DEFAULT_PROLOGUE,
-            fixedEphemeralPriv: ByteArray? = null,
+        ): Pair<NoiseControlChannel, ByteArray> = startInitiatorInternal(
+            clientStaticPriv = clientStaticPriv,
+            hostStaticPub = hostStaticPub,
+            prologue = prologue,
+            fixedEphemeralPriv = null,
+        )
+
+        internal fun startInitiatorWithFixedEphemeral(
+            clientStaticPriv: ByteArray,
+            hostStaticPub: ByteArray,
+            prologue: ByteArray = DEFAULT_PROLOGUE,
+            fixedEphemeralPriv: ByteArray,
+        ): Pair<NoiseControlChannel, ByteArray> = startInitiatorInternal(
+            clientStaticPriv = clientStaticPriv,
+            hostStaticPub = hostStaticPub,
+            prologue = prologue,
+            fixedEphemeralPriv = fixedEphemeralPriv,
+        )
+
+        private fun startInitiatorInternal(
+            clientStaticPriv: ByteArray,
+            hostStaticPub: ByteArray,
+            prologue: ByteArray,
+            fixedEphemeralPriv: ByteArray?,
         ): Pair<NoiseControlChannel, ByteArray> {
             val hs = HandshakeState(PROTOCOL_NAME, HandshakeState.INITIATOR)
             try {

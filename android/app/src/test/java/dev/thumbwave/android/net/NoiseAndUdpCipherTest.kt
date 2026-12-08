@@ -36,7 +36,7 @@ class NoiseAndUdpCipherTest {
         val hostStaticPub = v.getValue("host_static_pub_hex").jsonPrimitive.content.hexToBytes()
         val clientEphPriv = v.getValue("client_eph_rng_hex").jsonPrimitive.content.hexToBytes()
 
-        val (handshake, msg1) = NoiseControlChannel.startInitiator(
+        val (handshake, msg1) = NoiseControlChannel.startInitiatorWithFixedEphemeral(
             clientStaticPriv = clientStaticPriv,
             hostStaticPub = hostStaticPub,
             prologue = prologue,
@@ -64,7 +64,7 @@ class NoiseAndUdpCipherTest {
             val c2hWire = c2hCipher.seal(c2hType, sessionId, 0UL, c2hPlain)
             assertArrayEquals(expectedC2HWire, c2hWire)
 
-            val c2hOpened = c2hCipher.open(sessionId, c2hPlain.size, ReplayWindow(), c2hWire)
+            val c2hOpened = c2hCipher.open(sessionId, ReplayWindow(), c2hWire)
             assertEquals(c2hType, c2hOpened.header.type)
             assertEquals(0UL, c2hOpened.header.counter)
             assertArrayEquals(c2hPlain, c2hOpened.plaintext)
@@ -75,7 +75,7 @@ class NoiseAndUdpCipherTest {
             val h2cWire = h2cCipher.seal(h2cType, sessionId, 0UL, h2cPlain)
             assertArrayEquals(expectedH2CWire, h2cWire)
 
-            val h2cOpened = h2cCipher.open(sessionId, h2cPlain.size, ReplayWindow(), h2cWire)
+            val h2cOpened = h2cCipher.open(sessionId, ReplayWindow(), h2cWire)
             assertEquals(h2cType, h2cOpened.header.type)
             assertEquals(0UL, h2cOpened.header.counter)
             assertArrayEquals(h2cPlain, h2cOpened.plaintext)
@@ -98,32 +98,32 @@ class NoiseAndUdpCipherTest {
         val win = ReplayWindow()
 
         val pkt0 = c2hCipher.seal(c2hType, sessionId, 0UL, c2hPlain)
-        c2hCipher.open(sessionId, c2hPlain.size, win, pkt0)
+        c2hCipher.open(sessionId, win, pkt0)
 
         val pkt1 = c2hCipher.seal(c2hType, sessionId, 1UL, c2hPlain)
 
         val tamperedCt = pkt1.copyOf().also { it[UdpCodec.HEADER_SIZE] = (it[UdpCodec.HEADER_SIZE].toInt() xor 0x01).toByte() }
         assertThrows(ProtocolException::class.java) {
-            c2hCipher.open(sessionId, c2hPlain.size, win, tamperedCt)
+            c2hCipher.open(sessionId, win, tamperedCt)
         }
 
         val tamperedAad = pkt1.copyOf().also { it[3] = (it[3].toInt() xor 0x01).toByte() }
         assertThrows(ProtocolException::class.java) {
-            c2hCipher.open(sessionId, c2hPlain.size, win, tamperedAad)
+            c2hCipher.open(sessionId, win, tamperedAad)
         }
 
         // Wrong directional key must fail without mutating replay window.
         assertThrows(ProtocolException::class.java) {
-            h2cCipher.open(sessionId, c2hPlain.size, win, pkt1)
+            h2cCipher.open(sessionId, win, pkt1)
         }
 
         // Counter 1 must still succeed after all failed auth attempts above.
-        val opened1 = c2hCipher.open(sessionId, c2hPlain.size, win, pkt1)
+        val opened1 = c2hCipher.open(sessionId, win, pkt1)
         assertEquals(1UL, opened1.header.counter)
 
         // Replay of counter 0 must be rejected.
         assertThrows(ProtocolException::class.java) {
-            c2hCipher.open(sessionId, c2hPlain.size, win, pkt0)
+            c2hCipher.open(sessionId, win, pkt0)
         }
     }
 
@@ -192,5 +192,37 @@ class NoiseAndUdpCipherTest {
         } finally {
             responder.destroy()
         }
+    }
+
+    @Test
+    fun enforcesMtuCapCounterExhaustionAndKnownPayloadSize() {
+        val cipher = UdpCipher(ByteArray(UdpCipher.KEY_SIZE) { it.toByte() })
+        val sessionId = 42u
+
+        // Counter exhaustion (2^64 - 1) must be rejected before sealing.
+        assertThrows(ProtocolException::class.java) {
+            cipher.seal(UdpMsgType.PING, sessionId, ULong.MAX_VALUE, ByteArray(16))
+        }
+
+        // Oversized datagram (> 512 bytes) must be rejected by both seal() and open().
+        val maxPlain = UdpCipher.MAX_DATAGRAM_SIZE - UdpCodec.HEADER_SIZE - UdpCipher.TAG_SIZE
+        assertThrows(ProtocolException::class.java) {
+            cipher.seal(0xFEu, sessionId, 0UL, ByteArray(maxPlain + 1))
+        }
+        assertThrows(ProtocolException::class.java) {
+            cipher.open(sessionId, ReplayWindow(), ByteArray(UdpCipher.MAX_DATAGRAM_SIZE + 1))
+        }
+
+        // Known message type with mismatched payload length must be rejected automatically in Step 4.
+        val badPing = cipher.seal(UdpMsgType.PING, sessionId, 1UL, ByteArray(8))
+        assertThrows(ProtocolException::class.java) {
+            cipher.open(sessionId, ReplayWindow(), badPing)
+        }
+
+        // Unknown message type skips known-size check (forward compatibility).
+        val unknownType = cipher.seal(0xFEu, sessionId, 2UL, ByteArray(7))
+        val opened = cipher.open(sessionId, ReplayWindow(), unknownType)
+        assertEquals(0xFEu.toUByte(), opened.header.type)
+        assertEquals(7, opened.plaintext.size)
     }
 }
