@@ -68,10 +68,7 @@ sealed interface ControlMessage {
     }
 
     @Serializable
-    data class PairResult(
-        val ok: Boolean,
-        val reason: String? = null,
-    ) : ControlMessage {
+    data class PairResult(val ok: Boolean, val reason: String? = null) : ControlMessage {
         override val controlType: UByte get() = ControlMsgType.PAIR_RESULT
     }
 
@@ -86,9 +83,7 @@ sealed interface ControlMessage {
     }
 
     @Serializable
-    data class SetMode(
-        val mode: String,
-    ) : ControlMessage {
+    data class SetMode(val mode: String) : ControlMessage {
         override val controlType: UByte get() = ControlMsgType.SET_MODE
     }
 
@@ -102,41 +97,27 @@ sealed interface ControlMessage {
     }
 
     @Serializable
-    data class ProfileSync(
-        val profile: JsonElement,
-    ) : ControlMessage {
+    data class ProfileSync(val profile: JsonElement) : ControlMessage {
         override val controlType: UByte get() = ControlMsgType.PROFILE_SYNC
     }
 
     @Serializable
-    data class StopAll(
-        @SerialName("rumble_seq") val rumbleSeq: Int,
-    ) : ControlMessage {
+    data class StopAll(@SerialName("rumble_seq") val rumbleSeq: Int) : ControlMessage {
         override val controlType: UByte get() = ControlMsgType.STOP_ALL
     }
 
     @Serializable
-    data class Disconnect(
-        val code: String? = null,
-        val message: String? = null,
-    ) : ControlMessage {
+    data class Disconnect(val code: String? = null, val message: String? = null) : ControlMessage {
         override val controlType: UByte get() = ControlMsgType.DISCONNECT
     }
 
     @Serializable
-    data class ControlError(
-        val code: Int,
-        val name: String,
-        val message: String? = null,
-    ) : ControlMessage {
+    data class ControlError(val code: Int, val name: String, val message: String? = null) : ControlMessage {
         override val controlType: UByte get() = ControlMsgType.ERROR
     }
 
     @Serializable
-    data class SetMotionConfig(
-        val enabled: Boolean,
-        @SerialName("target_hz") val targetHz: Int,
-    ) : ControlMessage {
+    data class SetMotionConfig(val enabled: Boolean, @SerialName("target_hz") val targetHz: Int) : ControlMessage {
         override val controlType: UByte get() = ControlMsgType.SET_MOTION_CONFIG
     }
 }

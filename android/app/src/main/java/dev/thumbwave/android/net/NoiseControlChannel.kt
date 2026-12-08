@@ -8,10 +8,8 @@ import java.io.DataOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 
-class NoiseTransport internal constructor(
-    val handshakeHash: ByteArray,
-    private val pair: CipherStatePair,
-) : Closeable {
+class NoiseTransport internal constructor(val handshakeHash: ByteArray, private val pair: CipherStatePair) :
+    Closeable {
 
     fun encrypt(plaintext: ByteArray): ByteArray {
         val out = ByteArray(plaintext.size + pair.sender.macLength)
@@ -37,9 +35,7 @@ class NoiseTransport internal constructor(
     }
 }
 
-class NoiseControlChannel private constructor(
-    private val hs: HandshakeState,
-) : Closeable {
+class NoiseControlChannel private constructor(private val hs: HandshakeState) : Closeable {
     fun completeHandshake(msg2: ByteArray): NoiseTransport {
         try {
             val payloadBuf = ByteArray(msg2.size)

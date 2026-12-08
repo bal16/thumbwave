@@ -5,10 +5,7 @@ import dev.thumbwave.android.net.ControlMessage
 import dev.thumbwave.android.net.UdpMessage
 import java.io.Closeable
 
-data class HostAddress(
-    val host: String,
-    val port: Int,
-)
+data class HostAddress(val host: String, val port: Int)
 
 data class HostEndpoint(
     val hostId: String,
@@ -34,11 +31,7 @@ data class HostEndpoint(
     }
 }
 
-data class ClientIdentity(
-    val staticPriv: ByteArray,
-    val deviceName: String,
-    val caps: ClientCapsPayload,
-) {
+data class ClientIdentity(val staticPriv: ByteArray, val deviceName: String, val caps: ClientCapsPayload) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is ClientIdentity) return false
@@ -54,8 +47,7 @@ data class ClientIdentity(
         return result
     }
 
-    override fun toString(): String =
-        "ClientIdentity(staticPriv=<redacted>, deviceName=$deviceName, caps=$caps)"
+    override fun toString(): String = "ClientIdentity(staticPriv=<redacted>, deviceName=$deviceName, caps=$caps)"
 }
 
 enum class DisconnectReason {

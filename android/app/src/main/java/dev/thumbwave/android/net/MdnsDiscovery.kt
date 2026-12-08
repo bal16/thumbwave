@@ -14,11 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-data class DiscoveredHostTxt(
-    val protocolVersion: Int,
-    val hostName: String,
-    val pkFingerprint: String,
-)
+data class DiscoveredHostTxt(val protocolVersion: Int, val hostName: String, val pkFingerprint: String)
 
 data class DiscoveredHost(
     val serviceName: String,
@@ -57,10 +53,7 @@ object MdnsTxtParser {
     }
 }
 
-class SerializedResolveQueue<T>(
-    private val keyOf: (T) -> String,
-    private val dispatch: (T) -> Unit,
-) {
+class SerializedResolveQueue<T>(private val keyOf: (T) -> String, private val dispatch: (T) -> Unit) {
     private val lock = Any()
     private val pending = ArrayDeque<T>()
     private val queuedKeys = HashSet<String>()
@@ -111,9 +104,7 @@ class SerializedResolveQueue<T>(
     }
 }
 
-class NsdMdnsDiscovery(
-    context: Context,
-) {
+class NsdMdnsDiscovery(context: Context) {
     private val appContext = context.applicationContext
     private val nsdManager = appContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val multicastLock: WifiManager.MulticastLock? =
@@ -122,6 +113,7 @@ class NsdMdnsDiscovery(
             ?.apply { setReferenceCounted(false) }
 
     private val stateLock = Any()
+
     // Inline executor runs NsdManager callbacks on ConnectivityThread without shutdown races
     // (unregisterServiceInfoCallback delivers onServiceInfoCallbackUnregistered asynchronously).
     private val directExecutor = Executor { runnable -> runnable.run() }
@@ -284,11 +276,7 @@ class NsdMdnsDiscovery(
         }
     }
 
-    private fun upsert(
-        serviceName: String,
-        attributes: Map<String, ByteArray?>,
-        addresses: List<HostAddress>,
-    ) {
+    private fun upsert(serviceName: String, attributes: Map<String, ByteArray?>, addresses: List<HostAddress>) {
         if (addresses.isEmpty()) return
         val txt = MdnsTxtParser.parse(attributes) ?: return
         discovered[serviceName] = DiscoveredHost(

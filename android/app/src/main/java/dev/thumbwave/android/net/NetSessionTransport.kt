@@ -22,40 +22,38 @@ class NetSessionTransport(
     private val connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
 ) : SessionTransport {
 
-    override suspend fun connect(
-        host: HostEndpoint,
-        identity: ClientIdentity,
-    ): SessionConnection = withContext(ioDispatcher) {
-        if (host.addresses.isEmpty()) {
-            throw IOException("Host ${host.hostName} has no candidate addresses")
-        }
-        val (socket, remoteAddr) = dialFirstReachable(host.addresses)
-        try {
-            socket.tcpNoDelay = true
-            socket.keepAlive = true
-            socket.soTimeout = HANDSHAKE_TIMEOUT_MS
+    override suspend fun connect(host: HostEndpoint, identity: ClientIdentity): SessionConnection =
+        withContext(ioDispatcher) {
+            if (host.addresses.isEmpty()) {
+                throw IOException("Host ${host.hostName} has no candidate addresses")
+            }
+            val (socket, remoteAddr) = dialFirstReachable(host.addresses)
+            try {
+                socket.tcpNoDelay = true
+                socket.keepAlive = true
+                socket.soTimeout = HANDSHAKE_TIMEOUT_MS
 
-            val (channel, msg1) = NoiseControlChannel.startInitiator(
-                clientStaticPriv = identity.staticPriv,
-                hostStaticPub = host.hostStaticPub,
-            )
-            val noise = try {
-                NoiseControlChannel.writeFrame(socket.getOutputStream(), msg1)
-                val msg2 = NoiseControlChannel.readFrame(socket.getInputStream())
-                channel.completeHandshake(msg2)
+                val (channel, msg1) = NoiseControlChannel.startInitiator(
+                    clientStaticPriv = identity.staticPriv,
+                    hostStaticPub = host.hostStaticPub,
+                )
+                val noise = try {
+                    NoiseControlChannel.writeFrame(socket.getOutputStream(), msg1)
+                    val msg2 = NoiseControlChannel.readFrame(socket.getInputStream())
+                    channel.completeHandshake(msg2)
+                } catch (t: Throwable) {
+                    runCatching { channel.close() }
+                    throw t
+                }
+
+                // Clear handshake read timeout for long-lived control stream (TCP keepalive handles liveness).
+                socket.soTimeout = 0
+                NetSessionConnection(socket, remoteAddr, noise, ioDispatcher)
             } catch (t: Throwable) {
-                runCatching { channel.close() }
+                runCatching { socket.close() }
                 throw t
             }
-
-            // Clear handshake read timeout for long-lived control stream (TCP keepalive handles liveness).
-            socket.soTimeout = 0
-            NetSessionConnection(socket, remoteAddr, noise, ioDispatcher)
-        } catch (t: Throwable) {
-            runCatching { socket.close() }
-            throw t
         }
-    }
 
     private fun dialFirstReachable(addresses: List<HostAddress>): Pair<Socket, InetAddress> {
         var lastError: IOException? = null
@@ -93,12 +91,16 @@ private class NetSessionConnection(
 
     @Volatile
     private var udpSocket: DatagramSocket? = null
+
     @Volatile
     private var udpPort: Int = 0
+
     @Volatile
     private var sessionId: UInt = 0u
+
     @Volatile
     private var txCipher: UdpCipher? = null
+
     @Volatile
     private var rxCipher: UdpCipher? = null
     private val replayWindow = ReplayWindow()

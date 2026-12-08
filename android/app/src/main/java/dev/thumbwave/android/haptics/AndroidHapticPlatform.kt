@@ -67,9 +67,7 @@ object AndroidHapticPlatform {
     }
 }
 
-class AndroidUiHapticDriver(
-    private val vibrator: Vibrator?,
-) : HapticDriver {
+class AndroidUiHapticDriver(private val vibrator: Vibrator?) : HapticDriver {
 
     private val touchAttributes: VibrationAttributes? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -136,9 +134,7 @@ class AndroidUiHapticDriver(
     }
 }
 
-class AndroidGameHapticDriver(
-    private val vibrator: Vibrator?,
-) : GameHapticDriver {
+class AndroidGameHapticDriver(private val vibrator: Vibrator?) : GameHapticDriver {
 
     private val gameAttributes: VibrationAttributes? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -186,12 +182,11 @@ class AndroidGameHapticDriver(
         vibrator?.cancel()
     }
 
-    private fun toAndroidAmplitude(amplitude: Int): Int =
-        if (amplitude == UiHapticCommand.DEFAULT_AMPLITUDE) {
-            VibrationEffect.DEFAULT_AMPLITUDE
-        } else {
-            amplitude.coerceIn(1, 255)
-        }
+    private fun toAndroidAmplitude(amplitude: Int): Int = if (amplitude == UiHapticCommand.DEFAULT_AMPLITUDE) {
+        VibrationEffect.DEFAULT_AMPLITUDE
+    } else {
+        amplitude.coerceIn(1, 255)
+    }
 
     companion object {
         private const val CONTINUOUS_SEGMENT_MS = 4_000L

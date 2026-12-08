@@ -6,28 +6,15 @@ enum class TriggerSide { LEFT, RIGHT }
 
 enum class ButtonShape { CIRCLE, PILL }
 
-data class SafeInsets(
-    val left: Float = 0f,
-    val top: Float = 0f,
-    val right: Float = 0f,
-    val bottom: Float = 0f,
-) {
+data class SafeInsets(val left: Float = 0f, val top: Float = 0f, val right: Float = 0f, val bottom: Float = 0f) {
     companion object {
         val ZERO = SafeInsets()
     }
 }
 
-data class StickZone(
-    val cx: Float,
-    val cy: Float,
-    val radius: Float,
-)
+data class StickZone(val cx: Float, val cy: Float, val radius: Float)
 
-data class DpadZone(
-    val cx: Float,
-    val cy: Float,
-    val radius: Float,
-)
+data class DpadZone(val cx: Float, val cy: Float, val radius: Float)
 
 data class ButtonZone(
     val bit: UInt,
@@ -71,11 +58,7 @@ data class ControllerLayout(
 }
 
 object ControllerLayoutBuilder {
-    fun build(
-        width: Float,
-        height: Float,
-        insets: SafeInsets = SafeInsets.ZERO,
-    ): ControllerLayout {
+    fun build(width: Float, height: Float, insets: SafeInsets = SafeInsets.ZERO): ControllerLayout {
         val safeW = (width - insets.left - insets.right).coerceAtLeast(0f)
         val safeH = (height - insets.top - insets.bottom).coerceAtLeast(0f)
         if (safeW <= 0f || safeH <= 0f) {
@@ -151,13 +134,69 @@ object ControllerLayoutBuilder {
             ButtonZone(ControllerButtons.B, "B", faceCx + faceSpread, faceCy, faceR, faceR, ButtonShape.CIRCLE),
             ButtonZone(ControllerButtons.X, "X", faceCx - faceSpread, faceCy, faceR, faceR, ButtonShape.CIRCLE),
             ButtonZone(ControllerButtons.Y, "Y", faceCx, faceCy - faceSpread, faceR, faceR, ButtonShape.CIRCLE),
-            ButtonZone(ControllerButtons.LB, "LB", left + safeW * 0.25f, shoulderY, shoulderHalfW, shoulderHalfH, ButtonShape.PILL),
-            ButtonZone(ControllerButtons.RB, "RB", left + safeW * 0.75f, shoulderY, shoulderHalfW, shoulderHalfH, ButtonShape.PILL),
-            ButtonZone(ControllerButtons.BACK, "BACK", left + safeW * 0.39f, sysY, sysHalfW, sysHalfH, ButtonShape.PILL),
-            ButtonZone(ControllerButtons.GUIDE, "HOME", left + safeW * 0.50f, sysY, sysHalfW, sysHalfH, ButtonShape.PILL),
-            ButtonZone(ControllerButtons.START, "START", left + safeW * 0.61f, sysY, sysHalfW, sysHalfH, ButtonShape.PILL),
-            ButtonZone(ControllerButtons.L3, "L3", left + safeW * 0.44f, clickY, clickHalfW, clickHalfH, ButtonShape.PILL),
-            ButtonZone(ControllerButtons.R3, "R3", left + safeW * 0.56f, clickY, clickHalfW, clickHalfH, ButtonShape.PILL),
+            ButtonZone(
+                ControllerButtons.LB,
+                "LB",
+                left + safeW * 0.25f,
+                shoulderY,
+                shoulderHalfW,
+                shoulderHalfH,
+                ButtonShape.PILL,
+            ),
+            ButtonZone(
+                ControllerButtons.RB,
+                "RB",
+                left + safeW * 0.75f,
+                shoulderY,
+                shoulderHalfW,
+                shoulderHalfH,
+                ButtonShape.PILL,
+            ),
+            ButtonZone(
+                ControllerButtons.BACK,
+                "BACK",
+                left + safeW * 0.39f,
+                sysY,
+                sysHalfW,
+                sysHalfH,
+                ButtonShape.PILL,
+            ),
+            ButtonZone(
+                ControllerButtons.GUIDE,
+                "HOME",
+                left + safeW * 0.50f,
+                sysY,
+                sysHalfW,
+                sysHalfH,
+                ButtonShape.PILL,
+            ),
+            ButtonZone(
+                ControllerButtons.START,
+                "START",
+                left + safeW * 0.61f,
+                sysY,
+                sysHalfW,
+                sysHalfH,
+                ButtonShape.PILL,
+            ),
+            ButtonZone(
+                ControllerButtons.L3,
+                "L3",
+                left + safeW * 0.44f,
+                clickY,
+                clickHalfW,
+                clickHalfH,
+                ButtonShape.PILL,
+            ),
+            ButtonZone(
+                ControllerButtons.R3,
+                "R3",
+                left + safeW * 0.56f,
+                clickY,
+                clickHalfW,
+                clickHalfH,
+                ButtonShape.PILL,
+            ),
         )
 
         return ControllerLayout(

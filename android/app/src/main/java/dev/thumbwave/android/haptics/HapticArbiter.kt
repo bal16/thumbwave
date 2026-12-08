@@ -8,10 +8,7 @@ enum class HapticArbitrationPolicy {
 sealed interface UiArbitrationDecision {
     data object PlayUiOnly : UiArbitrationDecision
     data object SuppressUi : UiArbitrationDecision
-    data class PlayUiThenReassert(
-        val resumePlan: GameHapticPlan,
-        val reassertDelayMs: Long,
-    ) : UiArbitrationDecision
+    data class PlayUiThenReassert(val resumePlan: GameHapticPlan, val reassertDelayMs: Long) : UiArbitrationDecision
 }
 
 /**

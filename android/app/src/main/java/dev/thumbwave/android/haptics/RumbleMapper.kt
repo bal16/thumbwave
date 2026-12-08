@@ -41,12 +41,11 @@ object RumbleMapper {
         val w = weak.coerceIn(0, 65535)
         if (s == 0 && w == 0) return GameHapticPlan.Stop
 
-        fun amplitudeFor(raw: Double): Int =
-            if (hasAmplitudeControl) {
-                (((raw / MAX_U16) * 255.0) * scale).roundToInt().coerceIn(1, 255)
-            } else {
-                UiHapticCommand.DEFAULT_AMPLITUDE
-            }
+        fun amplitudeFor(raw: Double): Int = if (hasAmplitudeControl) {
+            (((raw / MAX_U16) * 255.0) * scale).roundToInt().coerceIn(1, 255)
+        } else {
+            UiHapticCommand.DEFAULT_AMPLITUDE
+        }
 
         return when (strategy) {
             RumbleStrategy.COMBINED -> {

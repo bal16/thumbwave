@@ -10,10 +10,7 @@ import javax.crypto.spec.SecretKeySpec
 
 class UdpKeys(val c2h: ByteArray, val h2c: ByteArray)
 
-data class OpenedDatagram(
-    val header: UdpHeader,
-    val plaintext: ByteArray,
-) {
+data class OpenedDatagram(val header: UdpHeader, val plaintext: ByteArray) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is OpenedDatagram) return false
@@ -33,12 +30,7 @@ class UdpCipher(key: ByteArray) {
         keySpec = SecretKeySpec(key.copyOf(), "ChaCha20")
     }
 
-    fun seal(
-        msgType: UByte,
-        sessionId: UInt,
-        counter: ULong,
-        plaintext: ByteArray,
-    ): ByteArray {
+    fun seal(msgType: UByte, sessionId: UInt, counter: ULong, plaintext: ByteArray): ByteArray {
         if (counter == ULong.MAX_VALUE) {
             throw ProtocolException("UDP counter exhausted (reached 2^64 - 1)")
         }

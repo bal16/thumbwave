@@ -24,8 +24,7 @@ data class HapticCapabilities(
     val primitivesMask: Long,
     val vibratorCount: Int = if (hasVibrator) 1 else 0,
 ) {
-    fun supportsPrimitive(bit: Long): Boolean =
-        hasVibrator && (primitivesMask and bit) != 0L
+    fun supportsPrimitive(bit: Long): Boolean = hasVibrator && (primitivesMask and bit) != 0L
 
     fun toClientCapsPayload(
         sensors: Long = 0L,

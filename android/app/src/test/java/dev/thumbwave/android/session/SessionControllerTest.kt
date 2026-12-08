@@ -407,8 +407,7 @@ class SessionControllerTest {
         private val queue = ArrayDeque<FakeSessionConnection>()
         val connectCalls = mutableListOf<HostEndpoint>()
 
-        fun enqueueConnection(): FakeSessionConnection =
-            FakeSessionConnection().also { queue.addLast(it) }
+        fun enqueueConnection(): FakeSessionConnection = FakeSessionConnection().also { queue.addLast(it) }
 
         override suspend fun connect(host: HostEndpoint, identity: ClientIdentity): SessionConnection {
             connectCalls.add(host)
@@ -444,8 +443,7 @@ class SessionControllerTest {
             sentControl.addLast(msg)
         }
 
-        override suspend fun receiveControl(): ControlMessage? =
-            rxControl.receiveCatching().getOrNull()
+        override suspend fun receiveControl(): ControlMessage? = rxControl.receiveCatching().getOrNull()
 
         override fun startUdp(udpPort: Int, sessionId: UInt, udpMasterSecret: ByteArray) {
             this.udpPort = udpPort
@@ -457,8 +455,7 @@ class SessionControllerTest {
             sentUdp.add(msg)
         }
 
-        override suspend fun receiveUdp(): UdpMessage? =
-            rxUdp.receiveCatching().getOrNull()
+        override suspend fun receiveUdp(): UdpMessage? = rxUdp.receiveCatching().getOrNull()
 
         override fun close() {
             closed = true
@@ -496,9 +493,7 @@ class SessionControllerTest {
         }
     }
 
-    private class FakeTrustStore(
-        val trusted: MutableSet<String> = mutableSetOf(),
-    ) : TrustStore {
+    private class FakeTrustStore(val trusted: MutableSet<String> = mutableSetOf()) : TrustStore {
         override fun isTrusted(hostId: String): Boolean = hostId in trusted
         override fun markTrusted(host: HostEndpoint) {
             trusted.add(host.hostId)

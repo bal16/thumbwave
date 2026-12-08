@@ -30,12 +30,7 @@ object UdpMsgType {
     }
 }
 
-data class UdpHeader(
-    val version: UByte,
-    val type: UByte,
-    val sessionId: UInt,
-    val counter: ULong,
-)
+data class UdpHeader(val version: UByte, val type: UByte, val sessionId: UInt, val counter: ULong)
 
 sealed interface UdpMessage {
     val msgType: UByte
@@ -78,27 +73,15 @@ sealed interface UdpMessage {
         override val msgType: UByte get() = UdpMsgType.RUMBLE
     }
 
-    data class Lightbar(
-        val r: UByte,
-        val g: UByte,
-        val b: UByte,
-        val playerLed: UByte,
-    ) : UdpMessage {
+    data class Lightbar(val r: UByte, val g: UByte, val b: UByte, val playerLed: UByte) : UdpMessage {
         override val msgType: UByte get() = UdpMsgType.LIGHTBAR
     }
 
-    data class Ping(
-        val token: UInt,
-        val tsUs: ULong,
-    ) : UdpMessage {
+    data class Ping(val token: UInt, val tsUs: ULong) : UdpMessage {
         override val msgType: UByte get() = UdpMsgType.PING
     }
 
-    data class Pong(
-        val token: UInt,
-        val tsUs: ULong,
-        val peerTsUs: ULong,
-    ) : UdpMessage {
+    data class Pong(val token: UInt, val tsUs: ULong, val peerTsUs: ULong) : UdpMessage {
         override val msgType: UByte get() = UdpMsgType.PONG
     }
 }
@@ -294,8 +277,12 @@ object UdpCodec {
     }
 
     private fun validateMotion(msg: UdpMessage.Motion) {
-        if (!msg.accelX.isFinite() || !msg.accelY.isFinite() || !msg.accelZ.isFinite() ||
-            !msg.gyroX.isFinite() || !msg.gyroY.isFinite() || !msg.gyroZ.isFinite()
+        if (!msg.accelX.isFinite() ||
+            !msg.accelY.isFinite() ||
+            !msg.accelZ.isFinite() ||
+            !msg.gyroX.isFinite() ||
+            !msg.gyroY.isFinite() ||
+            !msg.gyroZ.isFinite()
         ) {
             throw ProtocolException("Non-finite float in MOTION payload")
         }

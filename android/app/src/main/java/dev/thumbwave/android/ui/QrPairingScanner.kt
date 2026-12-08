@@ -10,11 +10,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
  * QR codes. Devices without Google Play Services fall back to manual URI paste on [ConnectScreen].
  */
 object QrPairingScanner {
-    fun scan(
-        context: Context,
-        onResult: (String) -> Unit,
-        onError: (String) -> Unit,
-    ) {
+    fun scan(context: Context, onResult: (String) -> Unit, onError: (String) -> Unit) {
         try {
             val options = GmsBarcodeScannerOptions.Builder()
                 .setBarcodeFormats(Barcode.FORMAT_QR_CODE)

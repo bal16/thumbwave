@@ -36,12 +36,7 @@ class RumbleMixer(
         require(maxDurationMs > 0L) { "maxDurationMs must be positive" }
     }
 
-    private class EffectSlot(
-        val strong: Int,
-        val weak: Int,
-        var engaged: Boolean,
-        var job: Job? = null,
-    )
+    private class EffectSlot(val strong: Int, val weak: Int, var engaged: Boolean, var job: Job? = null)
 
     private val lock = Any()
     private val effects = HashMap<UShort, EffectSlot>()
@@ -190,7 +185,8 @@ class RumbleMixer(
         val it = lastEffectSeq.entries.iterator()
         while (it.hasNext()) {
             val entry = it.next()
-            if (entry.key != effectId && !effects.containsKey(entry.key) &&
+            if (entry.key != effectId &&
+                !effects.containsKey(entry.key) &&
                 seqDiff(seq, entry.value) > SEQ_RETIRE_WINDOW
             ) {
                 it.remove()
@@ -199,13 +195,7 @@ class RumbleMixer(
         return true
     }
 
-    private fun startOrReplaceEffectLocked(
-        effectId: UShort,
-        strong: Int,
-        weak: Int,
-        durationMs: Long,
-        delayMs: Long,
-    ) {
+    private fun startOrReplaceEffectLocked(effectId: UShort, strong: Int, weak: Int, durationMs: Long, delayMs: Long) {
         val wasEngaged = effects[effectId]?.engaged == true
         removeEffectLocked(effectId)
         val effectiveDurationMs = if (durationMs == 0L) {

@@ -25,10 +25,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Serializable
-private data class StoredAddress(
-    val host: String,
-    val port: Int,
-)
+private data class StoredAddress(val host: String, val port: Int)
 
 @Serializable
 private data class StoredHost(
@@ -43,10 +40,8 @@ private data class StoredHost(
  * paired [HostEndpoint] list. Implements [TrustStore] with an in-memory cache kept in sync
  * with DataStore.
  */
-class DataStoreClientStore(
-    private val dataStore: DataStore<Preferences>,
-    private val scope: CoroutineScope,
-) : TrustStore {
+class DataStoreClientStore(private val dataStore: DataStore<Preferences>, private val scope: CoroutineScope) :
+    TrustStore {
 
     private val lock = Any()
     private val writeMutex = Mutex()
@@ -108,8 +103,7 @@ class DataStoreClientStore(
         }
     }
 
-    override fun isTrusted(hostId: String): Boolean =
-        synchronized(lock) { hostsById.containsKey(hostId) }
+    override fun isTrusted(hostId: String): Boolean = synchronized(lock) { hostsById.containsKey(hostId) }
 
     override fun markTrusted(host: HostEndpoint) {
         synchronized(lock) {

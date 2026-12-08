@@ -1,6 +1,9 @@
 package dev.thumbwave.android.net
 
 import com.southernstorm.noise.protocol.HandshakeState
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
@@ -11,9 +14,6 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.File
 
 class NoiseAndUdpCipherTest {
 
@@ -102,7 +102,10 @@ class NoiseAndUdpCipherTest {
 
         val pkt1 = c2hCipher.seal(c2hType, sessionId, 1UL, c2hPlain)
 
-        val tamperedCt = pkt1.copyOf().also { it[UdpCodec.HEADER_SIZE] = (it[UdpCodec.HEADER_SIZE].toInt() xor 0x01).toByte() }
+        val tamperedCt = pkt1.copyOf().also {
+            it[UdpCodec.HEADER_SIZE] =
+                (it[UdpCodec.HEADER_SIZE].toInt() xor 0x01).toByte()
+        }
         assertThrows(ProtocolException::class.java) {
             c2hCipher.open(sessionId, win, tamperedCt)
         }
@@ -169,14 +172,24 @@ class NoiseAndUdpCipherTest {
                     val c2hCiphertext = clientTransport.encrypt(hello)
                     val hostPlainBuf = ByteArray(c2hCiphertext.size)
                     val hostPlainLen = responderPair.receiver.decryptWithAd(
-                        null, c2hCiphertext, 0, hostPlainBuf, 0, c2hCiphertext.size,
+                        null,
+                        c2hCiphertext,
+                        0,
+                        hostPlainBuf,
+                        0,
+                        c2hCiphertext.size,
                     )
                     assertArrayEquals(hello, hostPlainBuf.copyOf(hostPlainLen))
 
                     val h2cReply = ControlCodec.encode(ControlMessage.PairResult(ok = true))
                     val h2cCiphertext = ByteArray(h2cReply.size + responderPair.sender.macLength)
                     val h2cLen = responderPair.sender.encryptWithAd(
-                        null, h2cReply, 0, h2cCiphertext, 0, h2cReply.size,
+                        null,
+                        h2cReply,
+                        0,
+                        h2cCiphertext,
+                        0,
+                        h2cReply.size,
                     )
                     val wireH2C = h2cCiphertext.copyOf(h2cLen)
                     assertArrayEquals(h2cReply, clientTransport.decrypt(wireH2C))

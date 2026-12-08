@@ -4,9 +4,7 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import dev.thumbwave.android.session.WifiLockController
 
-class AndroidWifiLockController(
-    context: Context,
-) : WifiLockController {
+class AndroidWifiLockController(context: Context) : WifiLockController {
 
     private val wifiLock: WifiManager.WifiLock? =
         (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)

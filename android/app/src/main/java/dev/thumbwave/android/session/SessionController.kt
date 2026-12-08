@@ -39,6 +39,7 @@ class SessionController(
     private val activeConnection = AtomicReference<SessionConnection?>(null)
     private val gracefulCloseConn = AtomicReference<SessionConnection?>(null)
     private val lastNeutralJob = AtomicReference<Job?>(null)
+
     @Volatile
     private var isPaused: Boolean = false
     private var lastTarget: Pair<HostEndpoint, ClientIdentity>? = null
@@ -46,11 +47,7 @@ class SessionController(
     private val pingToken = AtomicInteger(1)
     private val inputSeq = AtomicInteger(0)
 
-    fun connect(
-        host: HostEndpoint,
-        identity: ClientIdentity,
-        pairingToken: String? = null,
-    ) {
+    fun connect(host: HostEndpoint, identity: ClientIdentity, pairingToken: String? = null) {
         isPaused = false
         resumeTarget = null
         lastTarget = host to identity
@@ -77,15 +74,7 @@ class SessionController(
         _state.value = SessionState.Disconnected(DisconnectReason.USER_DISCONNECT)
     }
 
-    fun sendInput(
-        buttons: UInt,
-        lx: Short,
-        ly: Short,
-        rx: Short,
-        ry: Short,
-        lt: UByte,
-        rt: UByte,
-    ) {
+    fun sendInput(buttons: UInt, lx: Short, ly: Short, rx: Short, ry: Short, lt: UByte, rt: UByte) {
         if (isPaused) return
         val conn = activeConnection.get() ?: return
         if (_state.value !is SessionState.Active) return
@@ -364,106 +353,103 @@ class SessionController(
         }
     }
 
-    private suspend fun runActiveLoops(
-        gen: Long,
-        host: HostEndpoint,
-        conn: SessionConnection,
-    ): SessionOutcome = coroutineScope {
-        val pongReceived = AtomicBoolean(false)
-        val lastHostUdpMs = AtomicLong(clockMs())
-        val failsafeTripped = AtomicBoolean(false)
-        val outcome = AtomicReference(SessionOutcome.RETRY)
+    private suspend fun runActiveLoops(gen: Long, host: HostEndpoint, conn: SessionConnection): SessionOutcome =
+        coroutineScope {
+            val pongReceived = AtomicBoolean(false)
+            val lastHostUdpMs = AtomicLong(clockMs())
+            val failsafeTripped = AtomicBoolean(false)
+            val outcome = AtomicReference(SessionOutcome.RETRY)
 
-        val bindPingJob = launch {
-            while (isActive && !pongReceived.get()) {
-                val tok = pingToken.getAndIncrement().toUInt()
-                runCatching {
-                    conn.sendUdp(UdpMessage.Ping(token = tok, tsUs = clockMs().toULong() * 1000UL))
+            val bindPingJob = launch {
+                while (isActive && !pongReceived.get()) {
+                    val tok = pingToken.getAndIncrement().toUInt()
+                    runCatching {
+                        conn.sendUdp(UdpMessage.Ping(token = tok, tsUs = clockMs().toULong() * 1000UL))
+                    }
+                    delay(UDP_BIND_PING_INTERVAL_MS)
                 }
-                delay(UDP_BIND_PING_INTERVAL_MS)
             }
-        }
 
-        val failsafeJob = launch {
-            while (isActive) {
-                val elapsed = clockMs() - lastHostUdpMs.get()
-                if (elapsed >= FAILSAFE_TIMEOUT_MS) {
-                    if (failsafeTripped.compareAndSet(false, true)) {
-                        vibrator.stopAll()
+            val failsafeJob = launch {
+                while (isActive) {
+                    val elapsed = clockMs() - lastHostUdpMs.get()
+                    if (elapsed >= FAILSAFE_TIMEOUT_MS) {
+                        if (failsafeTripped.compareAndSet(false, true)) {
+                            vibrator.stopAll()
+                            _state.update { current ->
+                                if (current is SessionState.Active) current.copy(failsafeTripped = true) else current
+                            }
+                        }
+                        delay(FAILSAFE_POLL_MS)
+                    } else {
+                        delay(FAILSAFE_TIMEOUT_MS - elapsed)
+                    }
+                }
+            }
+
+            val udpJob = launch {
+                while (isActive) {
+                    val msg = conn.receiveUdp() ?: break
+                    lastHostUdpMs.set(clockMs())
+                    if (failsafeTripped.compareAndSet(true, false)) {
                         _state.update { current ->
-                            if (current is SessionState.Active) current.copy(failsafeTripped = true) else current
+                            if (current is SessionState.Active) current.copy(failsafeTripped = false) else current
                         }
                     }
-                    delay(FAILSAFE_POLL_MS)
-                } else {
-                    delay(FAILSAFE_TIMEOUT_MS - elapsed)
+                    when (msg) {
+                        is UdpMessage.Ping -> {
+                            runCatching {
+                                conn.sendUdp(
+                                    UdpMessage.Pong(
+                                        token = msg.token,
+                                        tsUs = msg.tsUs,
+                                        peerTsUs = clockMs().toULong() * 1000UL,
+                                    ),
+                                )
+                            }
+                        }
+                        is UdpMessage.Pong -> {
+                            pongReceived.set(true)
+                        }
+                        is UdpMessage.Rumble -> {
+                            if (!isPaused) {
+                                vibrator.onRumble(msg)
+                            }
+                        }
+                        else -> Unit
+                    }
                 }
             }
-        }
 
-        val udpJob = launch {
-            while (isActive) {
-                val msg = conn.receiveUdp() ?: break
-                lastHostUdpMs.set(clockMs())
-                if (failsafeTripped.compareAndSet(true, false)) {
-                    _state.update { current ->
-                        if (current is SessionState.Active) current.copy(failsafeTripped = false) else current
-                    }
-                }
-                when (msg) {
-                    is UdpMessage.Ping -> {
-                        runCatching {
-                            conn.sendUdp(
-                                UdpMessage.Pong(
-                                    token = msg.token,
-                                    tsUs = msg.tsUs,
-                                    peerTsUs = clockMs().toULong() * 1000UL,
-                                ),
-                            )
+            val controlJob = launch {
+                while (isActive) {
+                    val msg = conn.receiveControl() ?: break
+                    when (msg) {
+                        is ControlMessage.StopAll -> vibrator.stopAll(msg.rumbleSeq)
+                        is ControlMessage.ControlError -> {
+                            handleControlError(gen, host, msg, duringPairing = false)
+                            outcome.set(SessionOutcome.TERMINAL)
+                            break
                         }
-                    }
-                    is UdpMessage.Pong -> {
-                        pongReceived.set(true)
-                    }
-                    is UdpMessage.Rumble -> {
-                        if (!isPaused) {
-                            vibrator.onRumble(msg)
+                        is ControlMessage.Disconnect -> {
+                            if (sessionGen.get() == gen) {
+                                wifiLock.release()
+                                _state.value = SessionState.Disconnected(DisconnectReason.CONNECTION_LOST)
+                            }
+                            outcome.set(SessionOutcome.TERMINAL)
+                            break
                         }
+                        else -> Unit
                     }
-                    else -> Unit
                 }
             }
-        }
 
-        val controlJob = launch {
-            while (isActive) {
-                val msg = conn.receiveControl() ?: break
-                when (msg) {
-                    is ControlMessage.StopAll -> vibrator.stopAll(msg.rumbleSeq)
-                    is ControlMessage.ControlError -> {
-                        handleControlError(gen, host, msg, duringPairing = false)
-                        outcome.set(SessionOutcome.TERMINAL)
-                        break
-                    }
-                    is ControlMessage.Disconnect -> {
-                        if (sessionGen.get() == gen) {
-                            wifiLock.release()
-                            _state.value = SessionState.Disconnected(DisconnectReason.CONNECTION_LOST)
-                        }
-                        outcome.set(SessionOutcome.TERMINAL)
-                        break
-                    }
-                    else -> Unit
-                }
-            }
+            controlJob.join()
+            bindPingJob.cancel()
+            failsafeJob.cancel()
+            udpJob.cancel()
+            outcome.get()
         }
-
-        controlJob.join()
-        bindPingJob.cancel()
-        failsafeJob.cancel()
-        udpJob.cancel()
-        outcome.get()
-    }
 
     companion object {
         const val PROTOCOL_VERSION = 0

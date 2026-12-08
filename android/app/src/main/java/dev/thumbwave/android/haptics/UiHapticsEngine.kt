@@ -129,7 +129,6 @@ class UiHapticsEngine(
         private const val CLICK_AMPLITUDE = 180
         private const val TICK_AMPLITUDE = 120
 
-        private fun sanitizeIntensity(value: Float): Float =
-            if (value.isNaN()) 0f else value.coerceIn(0f, 1f)
+        private fun sanitizeIntensity(value: Float): Float = if (value.isNaN()) 0f else value.coerceIn(0f, 1f)
     }
 }

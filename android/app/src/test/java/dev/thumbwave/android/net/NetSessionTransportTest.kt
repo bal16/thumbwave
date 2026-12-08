@@ -13,7 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetSessionTransportTest {
@@ -127,7 +126,10 @@ class NetSessionTransportTest {
                                 ),
                             ),
                         )
-                        val tampered = validRumble.copyOf().also { it[it.lastIndex] = (it[it.lastIndex].toInt() xor 0xFF).toByte() }
+                        val tampered = validRumble.copyOf().also {
+                            it[it.lastIndex] =
+                                (it[it.lastIndex].toInt() xor 0xFF).toByte()
+                        }
                         hostUdp.send(DatagramPacket(tampered, tampered.size, dp.address, dp.port))
                         hostUdp.send(DatagramPacket(validPing, validPing.size, dp.address, dp.port))
                         hostUdp.send(DatagramPacket(validPong, validPong.size, dp.address, dp.port))

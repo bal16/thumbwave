@@ -261,11 +261,7 @@ fun ConnectScreen(
 }
 
 @Composable
-private fun PairedHostRow(
-    item: PairedHostItem,
-    onConnect: () -> Unit,
-    onForget: () -> Unit,
-) {
+private fun PairedHostRow(item: PairedHostItem, onConnect: () -> Unit, onForget: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
@@ -323,10 +319,7 @@ private fun PairedHostRow(
 }
 
 @Composable
-private fun DiscoveredHostRow(
-    host: DiscoveredHost,
-    onScanQr: () -> Unit,
-) {
+private fun DiscoveredHostRow(host: DiscoveredHost, onScanQr: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),

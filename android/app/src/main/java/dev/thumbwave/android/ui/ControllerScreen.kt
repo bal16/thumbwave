@@ -314,12 +314,7 @@ private fun DrawScope.drawStick(
     )
 }
 
-private fun DrawScope.drawDpad(
-    layout: ControllerLayout,
-    buttons: UInt,
-    palette: ControllerPalette,
-    stroke: Stroke,
-) {
+private fun DrawScope.drawDpad(layout: ControllerLayout, buttons: UInt, palette: ControllerPalette, stroke: Stroke) {
     val d = layout.dpad
     val arm = d.radius * 0.34f
     val corner = CornerRadius(arm * 0.35f, arm * 0.35f)

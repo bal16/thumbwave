@@ -49,12 +49,11 @@ private object ProcessClientStoreHolder {
     @Volatile
     private var instance: DataStoreClientStore? = null
 
-    fun get(context: android.content.Context): DataStoreClientStore =
-        instance ?: synchronized(this) {
-            instance ?: DataStoreClientStore.create(context.applicationContext, storeScope).also {
-                instance = it
-            }
+    fun get(context: android.content.Context): DataStoreClientStore = instance ?: synchronized(this) {
+        instance ?: DataStoreClientStore.create(context.applicationContext, storeScope).also {
+            instance = it
         }
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -85,13 +84,12 @@ class MainActivity : ComponentActivity() {
             this,
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    AppSessionViewModel(
-                        appContext = applicationContext,
-                        transport = NetSessionTransport(),
-                        wifiLock = AndroidWifiLockController(applicationContext),
-                        trustStore = clientStore,
-                    ) as T
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = AppSessionViewModel(
+                    appContext = applicationContext,
+                    transport = NetSessionTransport(),
+                    wifiLock = AndroidWifiLockController(applicationContext),
+                    trustStore = clientStore,
+                ) as T
             },
         )[AppSessionViewModel::class.java]
 

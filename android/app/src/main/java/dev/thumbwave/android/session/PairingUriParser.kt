@@ -4,13 +4,9 @@ import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 
-data class ParsedPairingUri(
-    val endpoint: HostEndpoint,
-    val token: String,
-) {
-    override fun toString(): String =
-        "ParsedPairingUri(hostId=${endpoint.hostId}, hostName=${endpoint.hostName}, " +
-            "addresses=${endpoint.addresses}, token=<redacted>)"
+data class ParsedPairingUri(val endpoint: HostEndpoint, val token: String) {
+    override fun toString(): String = "ParsedPairingUri(hostId=${endpoint.hostId}, hostName=${endpoint.hostName}, " +
+        "addresses=${endpoint.addresses}, token=<redacted>)"
 }
 
 /**

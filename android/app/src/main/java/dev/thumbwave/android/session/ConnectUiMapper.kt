@@ -2,21 +2,11 @@ package dev.thumbwave.android.session
 
 import dev.thumbwave.android.net.DiscoveredHost
 
-data class PairedHostItem(
-    val endpoint: HostEndpoint,
-    val isOnline: Boolean,
-)
+data class PairedHostItem(val endpoint: HostEndpoint, val isOnline: Boolean)
 
-data class MergedHostLists(
-    val pairedItems: List<PairedHostItem>,
-    val unpairedDiscovered: List<DiscoveredHost>,
-)
+data class MergedHostLists(val pairedItems: List<PairedHostItem>, val unpairedDiscovered: List<DiscoveredHost>)
 
-data class SessionStatusBanner(
-    val title: String,
-    val message: String,
-    val isError: Boolean,
-)
+data class SessionStatusBanner(val title: String, val message: String, val isError: Boolean)
 
 /**
  * Pure presentation mapper correlating paired hosts with mDNS LAN discoveries and formatting
@@ -24,10 +14,7 @@ data class SessionStatusBanner(
  */
 object ConnectUiMapper {
 
-    fun mergeHosts(
-        paired: List<HostEndpoint>,
-        discovered: List<DiscoveredHost>,
-    ): MergedHostLists {
+    fun mergeHosts(paired: List<HostEndpoint>, discovered: List<DiscoveredHost>): MergedHostLists {
         val discoveredByPk = LinkedHashMap<String, DiscoveredHost>()
         for (d in discovered) {
             discoveredByPk[d.pkFingerprint] = d
@@ -75,7 +62,9 @@ object ConnectUiMapper {
             )
             DisconnectReason.PAIRING_FAILED -> SessionStatusBanner(
                 title = "Pairing failed",
-                message = "Pairing token expired/invalid, or Host unreachable. Check LAN/USB and run thumbwavectl pair again.",
+                message =
+                "Pairing token expired/invalid, or Host unreachable. " +
+                    "Check LAN/USB and run thumbwavectl pair again.",
                 isError = true,
             )
             DisconnectReason.CONNECTION_LOST -> SessionStatusBanner(

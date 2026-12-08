@@ -68,7 +68,8 @@ class ControllerInputMapper {
 
         // 4. Left thumbstick
         val ls = layout.leftStick
-        if (leftStickPointerId == null && ls.radius > 0f &&
+        if (leftStickPointerId == null &&
+            ls.radius > 0f &&
             hypot(x - ls.cx, y - ls.cy) <= ls.radius * STICK_HIT_SLOP
         ) {
             leftStickPointerId = id
@@ -79,7 +80,8 @@ class ControllerInputMapper {
 
         // 5. Right thumbstick
         val rs = layout.rightStick
-        if (rightStickPointerId == null && rs.radius > 0f &&
+        if (rightStickPointerId == null &&
+            rs.radius > 0f &&
             hypot(x - rs.cx, y - rs.cy) <= rs.radius * STICK_HIT_SLOP
         ) {
             rightStickPointerId = id
@@ -212,8 +214,7 @@ class ControllerInputMapper {
         )
     }
 
-    private fun scaleAxis(norm: Float): Short =
-        (norm * Short.MAX_VALUE).roundToInt().coerceIn(-32768, 32767).toShort()
+    private fun scaleAxis(norm: Float): Short = (norm * Short.MAX_VALUE).roundToInt().coerceIn(-32768, 32767).toShort()
 
     companion object {
         private const val HIT_SLOP = 1.15f
