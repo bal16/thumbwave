@@ -23,8 +23,8 @@ Pure-JVM unit tests verify bit-for-bit parity against all four shared vector fil
 
 | Package | Status | Responsibility |
 |---|---|---|
-| `net/` | Implemented (`T1.10a`) | `UdpCodec`, `ControlCodec`, `ReplayWindow` (128-packet 4-step anti-replay), `NoiseControlChannel` (`Noise_IK_25519_ChaChaPoly_SHA256`, 2-byte BE framing), `UdpCipher` (`HKDF-SHA256` + `ChaCha20-Poly1305`) |
-| `session/` | Planned (`T1.10b`) | Session state machine, `NsdManager` mDNS discovery, `WifiLock`, reconnect loop, 500 ms vibration failsafe |
+| `net/` | Implemented (`T1.10a`–`T1.10b`) | `UdpCodec`, `ControlCodec`, `ReplayWindow` (128-packet 4-step anti-replay), `NoiseControlChannel` (`Noise_IK_25519_ChaChaPoly_SHA256`, 2-byte BE framing), `UdpCipher` (`HKDF-SHA256` + `ChaCha20-Poly1305`), `NetSessionTransport`, `AndroidWifiLockController`, `NsdMdnsDiscovery` |
+| `session/` | Implemented (`T1.10b`) | `SessionController`, `SessionViewModel`, `SessionState` state machine, 500 ms vibration failsafe, lifecycle hooks (`onPause`/`onStop`/`onResume`), auto-reconnect, `Error(not_paired)` recovery |
 | `input/` | Planned (`T1.11`) | Single-surface pointer-ID multitouch mapping |
 | `haptics/` | Planned (`T1.12`–`T1.13`) | Capability detection, local UI haptics, `RumbleMixer` (`SPLIT_BY_CHARACTER` + `SUPPRESS_UI_OVER_THRESHOLD`) |
 | `ui/` | Planned (`T1.11`, `T1.14`–`T1.15`) | Jetpack Compose controller, pairing, and settings screens |
