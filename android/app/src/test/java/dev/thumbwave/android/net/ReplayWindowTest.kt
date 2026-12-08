@@ -8,10 +8,24 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 class ReplayWindowTest {
+
+    @Test
+    fun rejectsHugeCounterGapGreaterThan32BitWithoutIntWraparound() {
+        val window = ReplayWindow()
+        val high = 1UL shl 40 // diff = 2^40 wraps to 0 if cast to Int before ULong guard
+        assertTrue(window.accept(high))
+        assertFalse(window.check(0UL))
+        assertFalse(window.accept(0UL))
+        // Window state remains intact for counters within [high - 127, high].
+        assertTrue(window.accept(high - 1UL))
+        assertFalse(window.accept(high - 1UL))
+    }
 
     @Test
     fun allReplayVectorCasesPass() {
