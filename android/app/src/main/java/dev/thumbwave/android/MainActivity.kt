@@ -268,7 +268,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         mdnsDiscovery.stop()
-        sessionViewModel.controller.onStop()
+        if (!isChangingConfigurations) {
+            sessionViewModel.controller.onStop()
+        }
         super.onStop()
     }
 
