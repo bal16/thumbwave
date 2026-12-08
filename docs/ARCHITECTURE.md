@@ -66,7 +66,8 @@ All candidates require **[VERIFY]** (maintenance status, license, feature covera
 | Haptics | `VibrationEffect`, `Vibrator` / `VibratorManager` (API 31+), `VibrationAttributes` (API 33+), `hasAmplitudeControl()`, composition primitives (API 30+) |
 | Sensors | `SensorManager` (`TYPE_GYROSCOPE`, `TYPE_ACCELEROMETER`); >200 Hz on Android 12+ requires `HIGH_SAMPLING_RATE_SENSORS` **[VERIFY Phase 2]** |
 | Discovery | `NsdManager` (mDNS; use `registerServiceInfoCallback` on API 34+, serialized `resolveService` on API <34) |
-| QR scanning | Google Code Scanner (ML Kit); fallback: manual pairing for devices without Google Play Services |
+| QR scanning | `com.google.android.gms:play-services-code-scanner:16.1.0` (Google Code Scanner / ML Kit: zero-permission QR scanning via Play Services; fallback: manual `thumbwave://pair?...` URI paste for devices without Google Play Services; alternatives: CameraX + ZXing requiring `CAMERA` permission) |
+| App-private storage | `androidx.datastore:datastore-preferences:1.1.1` (coroutine-native Jetpack DataStore for client static X25519 keypair and paired Host list under `allowBackup="false"`, pure-JVM testable via `PreferenceDataStoreFactory`; alternatives: `SharedPreferences`, raw JSON file) |
 | Noise Protocol | `org.signal.forks:noise-java:0.1.1` (Signal's Maven Central fork of `rweather/noise-java`, pure Java, zero transitive deps, MIT; verified Go ↔ Kotlin interop in `T0.6`; alternatives: vendored `rweather/noise-java`, custom Noise over Tink/Lazysodium) |
 | Control JSON | `org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3` (official JetBrains Kotlin-first compile-time serializer, Apache-2.0, zero reflection; alternatives: Moshi, Gson, `org.json`) |
 | UDP AEAD & HKDF | `javax.crypto.Cipher` (`ChaCha20-Poly1305`, native API 30+, fallback `"ChaCha20/Poly1305/NoPadding"`) + RFC 5869 `HKDF-SHA256` via `javax.crypto.Mac` (`HmacSHA256`, zero extra deps; verified in `T0.6`) |
