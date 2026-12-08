@@ -46,6 +46,17 @@ class PairingUriParserTest {
     }
 
     @Test
+    fun parsesUnencodedIpv6BracketsAndNeverLeaksTokenInErrors() {
+        val ipv6Uri = "thumbwave://pair?v=0&host=[fe80::1]:47800&pk=$pubKeyB64&tok=abc123"
+        val parsed = PairingUriParser.parse(ipv6Uri).getOrThrow()
+        assertEquals(listOf(HostAddress("fe80::1", 47800)), parsed.endpoint.addresses)
+
+        val badWithWhitespace = "thumbwave://pair?v=0&host=10.0.0.1:47800 bad&pk=$pubKeyB64&tok=SUPER_SECRET_TOKEN"
+        val err = PairingUriParser.parse(badWithWhitespace).exceptionOrNull()!!
+        assertFalse("error must not echo token", err.message.orEmpty().contains("SUPER_SECRET_TOKEN"))
+    }
+
+    @Test
     fun rejectsMalformedOrUnsupportedPairingUris() {
         val badUris = listOf(
             "",

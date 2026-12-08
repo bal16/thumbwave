@@ -21,24 +21,18 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
-import dev.thumbwave.android.haptics.AndroidGameHapticDriver
-import dev.thumbwave.android.haptics.AndroidHapticPlatform
-import dev.thumbwave.android.haptics.AndroidUiHapticDriver
-import dev.thumbwave.android.haptics.HapticCapabilities
-import dev.thumbwave.android.haptics.RumbleMixer
-import dev.thumbwave.android.haptics.UiHapticsEngine
 import dev.thumbwave.android.input.ControllerInputMapper
 import dev.thumbwave.android.input.ControllerSnapshot
 import dev.thumbwave.android.input.InputTransmitter
 import dev.thumbwave.android.net.AndroidWifiLockController
 import dev.thumbwave.android.net.NetSessionTransport
 import dev.thumbwave.android.net.NsdMdnsDiscovery
+import dev.thumbwave.android.session.AppSessionViewModel
 import dev.thumbwave.android.session.ClientIdentity
 import dev.thumbwave.android.session.DataStoreClientStore
 import dev.thumbwave.android.session.HostEndpoint
 import dev.thumbwave.android.session.PairingUriParser
 import dev.thumbwave.android.session.SessionState
-import dev.thumbwave.android.session.SessionViewModel
 import dev.thumbwave.android.ui.ConnectScreen
 import dev.thumbwave.android.ui.ControllerScreen
 import dev.thumbwave.android.ui.QrPairingScanner
@@ -46,9 +40,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private object ProcessClientStoreHolder {
     private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     @Volatile
     private var instance: DataStoreClientStore? = null
 
@@ -67,11 +63,8 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var clientStore: DataStoreClientStore
     private lateinit var mdnsDiscovery: NsdMdnsDiscovery
-    private lateinit var sessionViewModel: SessionViewModel
+    private lateinit var sessionViewModel: AppSessionViewModel
     private lateinit var transmitter: InputTransmitter
-    private lateinit var hapticCapabilities: HapticCapabilities
-    private lateinit var uiHaptics: UiHapticsEngine
-    private lateinit var rumbleMixer: RumbleMixer
 
     private var showController by mutableStateOf(false)
     private var pairingError by mutableStateOf<String?>(null)
@@ -86,36 +79,25 @@ class MainActivity : ComponentActivity() {
         clientStore = ProcessClientStoreHolder.get(applicationContext)
         mdnsDiscovery = NsdMdnsDiscovery(applicationContext)
 
-        val (vibrator, probedCaps) = AndroidHapticPlatform.probe(this)
-        hapticCapabilities = probedCaps
-        uiHaptics = UiHapticsEngine(
-            capabilities = probedCaps,
-            driver = AndroidUiHapticDriver(vibrator),
-        )
-        rumbleMixer = RumbleMixer(
-            scope = lifecycleScope,
-            capabilities = probedCaps,
-            gameDriver = AndroidGameHapticDriver(vibrator),
-            uiHaptics = uiHaptics,
-        )
-
         sessionViewModel = ViewModelProvider(
             this,
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    SessionViewModel(
+                    AppSessionViewModel(
+                        appContext = applicationContext,
                         transport = NetSessionTransport(),
-                        vibrator = rumbleMixer,
                         wifiLock = AndroidWifiLockController(applicationContext),
                         trustStore = clientStore,
                     ) as T
             },
-        )[SessionViewModel::class.java]
+        )[AppSessionViewModel::class.java]
 
         lifecycleScope.launch(Dispatchers.IO) {
-            clientStore.initialize()
-            clientStore.loadOrCreatePrivateKey()
+            runCatching {
+                clientStore.initialize()
+                clientStore.loadOrCreatePrivateKey()
+            }
         }
 
         transmitter = InputTransmitter(
@@ -161,7 +143,7 @@ class MainActivity : ComponentActivity() {
                         onSnapshotChanged = { next ->
                             val prev = snapshotState.value
                             snapshotState.value = next
-                            rumbleMixer.onControllerSnapshot(prev, next)
+                            sessionViewModel.rumbleMixer.onControllerSnapshot(prev, next)
                             transmitter.update(next)
                         },
                     )
@@ -181,7 +163,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onPairUri = { raw -> pairWithUri(raw) },
                         onConnectHost = { endpoint -> connectToHost(endpoint) },
-                        onForgetHost = { hostId -> clientStore.clearTrust(hostId) },
+                        onForgetHost = { hostId -> forgetHost(hostId) },
                         onDisconnect = { sessionViewModel.controller.disconnect() },
                         onOpenController = {
                             showController = true
@@ -200,7 +182,10 @@ class MainActivity : ComponentActivity() {
         }
         pairingError = null
         lifecycleScope.launch {
-            val identity = buildClientIdentity()
+            val identity = runCatching { buildClientIdentity() }.getOrElse {
+                pairingError = "Could not load local client key."
+                return@launch
+            }
             sessionViewModel.controller.connect(
                 host = parsed.endpoint,
                 identity = identity,
@@ -213,7 +198,10 @@ class MainActivity : ComponentActivity() {
         pairingError = null
         clientStore.updateHostAddresses(endpoint.hostId, endpoint.addresses)
         lifecycleScope.launch {
-            val identity = buildClientIdentity()
+            val identity = runCatching { buildClientIdentity() }.getOrElse {
+                pairingError = "Could not load local client key."
+                return@launch
+            }
             sessionViewModel.controller.connect(
                 host = endpoint,
                 identity = identity,
@@ -221,13 +209,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun buildClientIdentity(): ClientIdentity {
+    private fun forgetHost(hostId: String) {
+        val currentHostId = when (val s = sessionViewModel.state.value) {
+            is SessionState.Handshaking -> s.host.hostId
+            is SessionState.Pairing -> s.host.hostId
+            is SessionState.Connected -> s.host.hostId
+            is SessionState.Active -> s.host.hostId
+            is SessionState.Reconnecting -> s.host.hostId
+            else -> null
+        }
+        if (currentHostId == hostId) {
+            sessionViewModel.controller.disconnect()
+        }
+        clientStore.clearTrust(hostId)
+    }
+
+    private suspend fun buildClientIdentity(): ClientIdentity = withContext(Dispatchers.IO) {
+        clientStore.initialize()
         val priv = clientStore.loadOrCreatePrivateKey()
         val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifEmpty { "Android" }
-        return ClientIdentity(
+        ClientIdentity(
             staticPriv = priv,
             deviceName = deviceName,
-            caps = hapticCapabilities.toClientCapsPayload(androidSdk = Build.VERSION.SDK_INT),
+            caps = sessionViewModel.hapticCapabilities.toClientCapsPayload(androidSdk = Build.VERSION.SDK_INT),
         )
     }
 
@@ -238,7 +242,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        rumbleMixer.onResume()
+        sessionViewModel.rumbleMixer.onResume()
         sessionViewModel.controller.onResume()
         transmitter.start()
     }
@@ -246,7 +250,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         val neutral = mapper.onCancel()
         snapshotState.value = neutral
-        rumbleMixer.onPause()
+        sessionViewModel.rumbleMixer.onPause()
         transmitter.resetToNeutral()
         transmitter.stop()
         sessionViewModel.controller.onPause()

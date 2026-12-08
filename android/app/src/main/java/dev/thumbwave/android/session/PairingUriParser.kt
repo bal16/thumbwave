@@ -1,6 +1,5 @@
 package dev.thumbwave.android.session
 
-import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.Base64
@@ -18,8 +17,7 @@ data class ParsedPairingUri(
  * Parses `thumbwave://pair?v=0&host=...&pk=...&tok=...&name=...` URIs per docs/PROTOCOL.md §2.1.
  */
 object PairingUriParser {
-    private const val SCHEME = "thumbwave"
-    private const val AUTHORITY = "pair"
+    private const val PREFIX = "thumbwave://pair?"
     private const val SUPPORTED_VERSION = 0
     private const val PUBKEY_BYTES = 32
     private const val FINGERPRINT_BYTES = 8
@@ -27,12 +25,11 @@ object PairingUriParser {
     fun parse(raw: String): Result<ParsedPairingUri> = runCatching {
         val trimmed = raw.trim()
         require(trimmed.isNotEmpty()) { "Pairing URI is empty" }
+        require(!trimmed.any { it.isWhitespace() }) { "Malformed pairing URI" }
+        require(trimmed.startsWith(PREFIX)) { "Unsupported URI (expected thumbwave://pair?...)" }
 
-        val uri = URI(trimmed)
-        require(uri.scheme == SCHEME) { "Unsupported URI scheme (expected thumbwave://pair)" }
-        require(uri.host == AUTHORITY) { "Unsupported URI action (expected thumbwave://pair)" }
-
-        val params = parseQuery(uri.rawQuery.orEmpty())
+        val rawQuery = trimmed.substring(PREFIX.length)
+        val params = parseQuery(rawQuery)
         val version = params["v"]?.toIntOrNull()
             ?: throw IllegalArgumentException("Missing or invalid protocol version")
         require(version == SUPPORTED_VERSION) { "Unsupported protocol version: $version" }
@@ -91,8 +88,11 @@ object PairingUriParser {
         return out
     }
 
-    private fun decodeComponent(s: String): String =
+    private fun decodeComponent(s: String): String = try {
         URLDecoder.decode(s, StandardCharsets.UTF_8.name())
+    } catch (_: IllegalArgumentException) {
+        throw IllegalArgumentException("Malformed percent-encoding in pairing URI")
+    }
 
     private fun parseHostPort(raw: String): HostAddress {
         val host: String

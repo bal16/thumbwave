@@ -75,7 +75,7 @@ object ConnectUiMapper {
             )
             DisconnectReason.PAIRING_FAILED -> SessionStatusBanner(
                 title = "Pairing failed",
-                message = "Pairing token expired, already used, or invalid. Run thumbwavectl pair again.",
+                message = "Pairing token expired/invalid, or Host unreachable. Check LAN/USB and run thumbwavectl pair again.",
                 isError = true,
             )
             DisconnectReason.CONNECTION_LOST -> SessionStatusBanner(

@@ -2,9 +2,11 @@ package dev.thumbwave.android.session
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.southernstorm.noise.protocol.Noise
 import java.io.File
@@ -56,25 +58,33 @@ class DataStoreClientStore(
     private var cachedPrivKey: ByteArray? = null
 
     @Volatile
+    private var initialized: Boolean = false
+
+    @Volatile
     private var lastWriteJob: Job? = null
 
     suspend fun initialize() {
-        val prefs = dataStore.data.first()
-        val privB64 = prefs[KEY_CLIENT_PRIV]
-        if (!privB64.isNullOrBlank()) {
-            runCatching { Base64.getUrlDecoder().decode(privB64) }
-                .getOrNull()
-                ?.takeIf { it.size == KEY_LEN }
-                ?.let { cachedPrivKey = it }
-        }
-        val rawHosts = prefs[KEY_PAIRED_HOSTS]
-        val loaded = decodeHosts(rawHosts)
-        synchronized(lock) {
-            hostsById.clear()
-            for (h in loaded) {
-                hostsById[h.hostId] = h
+        if (initialized) return
+        writeMutex.withLock {
+            if (initialized) return@withLock
+            val prefs = dataStore.data.first()
+            val privB64 = prefs[KEY_CLIENT_PRIV]
+            if (!privB64.isNullOrBlank()) {
+                runCatching { Base64.getUrlDecoder().decode(privB64) }
+                    .getOrNull()
+                    ?.takeIf { it.size == KEY_LEN }
+                    ?.let { cachedPrivKey = it }
             }
-            _pairedHosts.value = hostsById.values.toList()
+            val rawHosts = prefs[KEY_PAIRED_HOSTS]
+            val loaded = decodeHosts(rawHosts)
+            synchronized(lock) {
+                // Preserve any in-memory additions that arrived before initial load completed.
+                for (h in loaded) {
+                    hostsById.putIfAbsent(h.hostId, h)
+                }
+                _pairedHosts.value = hostsById.values.toList()
+            }
+            initialized = true
         }
     }
 
@@ -102,46 +112,45 @@ class DataStoreClientStore(
         synchronized(lock) { hostsById.containsKey(hostId) }
 
     override fun markTrusted(host: HostEndpoint) {
-        val snapshot = synchronized(lock) {
+        synchronized(lock) {
             hostsById[host.hostId] = host
-            val list = hostsById.values.toList()
-            _pairedHosts.value = list
-            list
+            _pairedHosts.value = hostsById.values.toList()
         }
-        schedulePersist(snapshot)
+        schedulePersist()
     }
 
     override fun clearTrust(hostId: String) {
-        val snapshot = synchronized(lock) {
+        synchronized(lock) {
             if (hostsById.remove(hostId) == null) return
-            val list = hostsById.values.toList()
-            _pairedHosts.value = list
-            list
+            _pairedHosts.value = hostsById.values.toList()
         }
-        schedulePersist(snapshot)
+        schedulePersist()
     }
 
     fun updateHostAddresses(hostId: String, addresses: List<HostAddress>) {
         if (addresses.isEmpty()) return
-        val snapshot = synchronized(lock) {
+        synchronized(lock) {
             val existing = hostsById[hostId] ?: return
             if (existing.addresses == addresses) return
             hostsById[hostId] = existing.copy(addresses = addresses)
-            val list = hostsById.values.toList()
-            _pairedHosts.value = list
-            list
+            _pairedHosts.value = hostsById.values.toList()
         }
-        schedulePersist(snapshot)
+        schedulePersist()
     }
 
     suspend fun awaitPendingWrites() {
         lastWriteJob?.join()
+        // Wait for any in-flight mutex write to finish.
+        writeMutex.withLock {}
     }
 
-    private fun schedulePersist(snapshot: List<HostEndpoint>) {
+    private fun schedulePersist() {
         lastWriteJob = scope.launch {
             writeMutex.withLock {
-                val encoded = encodeHosts(snapshot)
+                // Always read the latest in-memory snapshot under writeMutex so out-of-order
+                // coroutines can never overwrite newer state with a stale snapshot.
+                val latest = synchronized(lock) { hostsById.values.toList() }
+                val encoded = encodeHosts(latest)
                 dataStore.edit { it[KEY_PAIRED_HOSTS] = encoded }
             }
         }
@@ -200,7 +209,10 @@ class DataStoreClientStore(
         private val json = Json { ignoreUnknownKeys = true }
 
         fun create(context: Context, scope: CoroutineScope): DataStoreClientStore {
-            val ds = PreferenceDataStoreFactory.create(scope = scope) {
+            val ds = PreferenceDataStoreFactory.create(
+                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                scope = scope,
+            ) {
                 File(context.applicationContext.filesDir, "datastore/$STORE_FILE_NAME")
             }
             return DataStoreClientStore(ds, scope)

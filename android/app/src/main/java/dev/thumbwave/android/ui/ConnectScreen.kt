@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,10 +31,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.thumbwave.android.net.DiscoveredHost
 import dev.thumbwave.android.session.ConnectUiMapper
@@ -55,8 +59,11 @@ fun ConnectScreen(
     modifier: Modifier = Modifier,
 ) {
     var manualUri by rememberSaveable { mutableStateOf("") }
-    val banner = ConnectUiMapper.statusBanner(sessionState)
-    val merged = ConnectUiMapper.mergeHosts(pairedHosts, discoveredHosts)
+    val banner = remember(sessionState) { ConnectUiMapper.statusBanner(sessionState) }
+    val merged = remember(pairedHosts, discoveredHosts) {
+        ConnectUiMapper.mergeHosts(pairedHosts, discoveredHosts)
+    }
+    val layoutDirection = LocalLayoutDirection.current
     val isBusyOrActive = sessionState !is SessionState.Disconnected &&
         sessionState !is SessionState.PairingRequired
 
@@ -69,9 +76,9 @@ fun ConnectScreen(
                 .fillMaxSize()
                 .consumeWindowInsets(innerPadding),
             contentPadding = PaddingValues(
-                start = innerPadding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) + 16.dp,
+                start = innerPadding.calculateStartPadding(layoutDirection) + 16.dp,
                 top = innerPadding.calculateTopPadding() + 12.dp,
-                end = innerPadding.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) + 16.dp,
+                end = innerPadding.calculateEndPadding(layoutDirection) + 16.dp,
                 bottom = innerPadding.calculateBottomPadding() + 16.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),

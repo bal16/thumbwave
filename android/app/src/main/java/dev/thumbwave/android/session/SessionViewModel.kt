@@ -1,7 +1,14 @@
 package dev.thumbwave.android.session
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.thumbwave.android.haptics.AndroidGameHapticDriver
+import dev.thumbwave.android.haptics.AndroidHapticPlatform
+import dev.thumbwave.android.haptics.AndroidUiHapticDriver
+import dev.thumbwave.android.haptics.HapticCapabilities
+import dev.thumbwave.android.haptics.RumbleMixer
+import dev.thumbwave.android.haptics.UiHapticsEngine
 import kotlinx.coroutines.flow.StateFlow
 
 class SessionViewModel(
@@ -22,6 +29,53 @@ class SessionViewModel(
     val state: StateFlow<SessionState> get() = controller.state
 
     override fun onCleared() {
+        controller.disconnect()
+        super.onCleared()
+    }
+}
+
+/**
+ * ViewModel hosting both [SessionController] and [RumbleMixer] on [viewModelScope] so active
+ * sessions and haptics survive Activity configuration changes (e.g., 180-degree landscape flips).
+ */
+class AppSessionViewModel(
+    appContext: Context,
+    transport: SessionTransport,
+    wifiLock: WifiLockController,
+    trustStore: TrustStore,
+) : ViewModel() {
+
+    val hapticCapabilities: HapticCapabilities
+    val uiHaptics: UiHapticsEngine
+    val rumbleMixer: RumbleMixer
+    val controller: SessionController
+
+    init {
+        val (vibrator, probedCaps) = AndroidHapticPlatform.probe(appContext.applicationContext)
+        hapticCapabilities = probedCaps
+        uiHaptics = UiHapticsEngine(
+            capabilities = probedCaps,
+            driver = AndroidUiHapticDriver(vibrator),
+        )
+        rumbleMixer = RumbleMixer(
+            scope = viewModelScope,
+            capabilities = probedCaps,
+            gameDriver = AndroidGameHapticDriver(vibrator),
+            uiHaptics = uiHaptics,
+        )
+        controller = SessionController(
+            scope = viewModelScope,
+            transport = transport,
+            vibrator = rumbleMixer,
+            wifiLock = wifiLock,
+            trustStore = trustStore,
+        )
+    }
+
+    val state: StateFlow<SessionState> get() = controller.state
+
+    override fun onCleared() {
+        rumbleMixer.onPause()
         controller.disconnect()
         super.onCleared()
     }
