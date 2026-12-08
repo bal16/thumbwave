@@ -30,7 +30,7 @@
 ---
 
 > [!NOTE]
-> **Active development:** The Linux host MVP (`thumbwaved`, `thumbwavectl`, and canonical udev rules) is complete and verified in CI. The Android client (Pre-`T1.10` gate & `T1.10`–`T1.15`) is next on the [roadmap](docs/ROADMAP.md).
+> **Active development:** The Linux host MVP (`thumbwaved`, `thumbwavectl`, udev rules), all Phase 0 Android spikes (`T0.3`–`T0.6`), and Android `T1.10a` (Gradle skeleton, CI, and Kotlin `net` protocol/Noise/AEAD codecs) are complete. Android session, controller UI, haptics, and pairing (`T1.10b`–`T1.15`) are next on the [roadmap](docs/ROADMAP.md).
 
 ## Why Thumbwave
 
@@ -51,7 +51,7 @@ Most phone gamepad apps only send button presses one way—touchscreens feel fla
 | **Pairing & device trust** | Single-use 120s CSPRNG tokens, rate-limited pairing, `0600` key store, instant revocation | Available |
 | **Discovery & local API** | mDNS (`_thumbwave._tcp`) over Wi-Fi LAN & USB tethering + `0600` Unix HTTP/JSON API | Available |
 | **Host CLI & udev tooling** | `thumbwavectl` (`pair` with QR, `status`, `devices`, `revoke`, `doctor`) + `99-thumbwave.rules` | Available |
-| **Android client** | Kotlin + Jetpack Compose (`minSdk 30`), multitouch layout, local UI haptics, `RumbleMixer` | Planned |
+| **Android client** | Kotlin + Jetpack Compose (`minSdk 30`), `net` protocol/Noise/AEAD codecs, multitouch UI, `RumbleMixer` | In Progress |
 | **Motion & DualSense** | Cemuhook DSU gyro/accel sidecar, per-game profiles, virtual DualSense backend | Planned |
 
 ### Verified Compatibility
@@ -147,7 +147,7 @@ cd host && go run ./cmd/thumbwavectl doctor
 
 ### 2. Build & run tests
 
-Requires **Go 1.26+** on Linux:
+**Linux host** (requires **Go 1.26+**; see [host/README.md](host/README.md)):
 
 ```bash
 cd host
@@ -155,6 +155,13 @@ test -z "$(gofmt -l .)"
 CGO_ENABLED=0 go build ./...
 go vet ./...
 go test -race ./...
+```
+
+**Android client** (requires **JDK 17** and **Android SDK 35**; see [android/README.md](android/README.md)):
+
+```bash
+cd android
+./gradlew testDebugUnitTest assembleDebug lintDebug
 ```
 
 ### 3. Start `thumbwaved` and use `thumbwavectl`
@@ -184,12 +191,14 @@ Press `Ctrl+C` (`SIGINT`/`SIGTERM`) on `thumbwaved` to shut down cleanly—activ
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Package layout, threading model, backend interfaces, and ADRs |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Wire format: Noise TCP framing, UDP AEAD datagrams, anti-replay, pairing URI |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Phased milestones, task checklist, and decision log |
+| [host/README.md](host/README.md) | Linux daemon (`thumbwaved`), CLI (`thumbwavectl`), flags, and development commands |
+| [android/README.md](android/README.md) | Android client (`minSdk 30`), Kotlin `net` crypto/protocol layer, and Gradle commands |
 | [host/packaging/udev/README.md](host/packaging/udev/README.md) | Non-root udev setup for `/dev/uinput` and `/dev/uhid` |
 | [GLOSSARY.md](GLOSSARY.md) | Canonical domain terminology |
 | [AGENTS.md](AGENTS.md) | Contributor & AI coding assistant workflow and hard rules |
 
 ## Contributing & License
 
-Contributions and feedback are welcome—please read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [AGENTS.md](AGENTS.md) before opening a pull request, and keep `gofmt`, `go vet`, and `go test -race ./...` green.
+Contributions and feedback are welcome—please read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [AGENTS.md](AGENTS.md) before opening a pull request, and keep Go (`gofmt`, `go vet`, `go test -race ./...`) and Android (`./gradlew testDebugUnitTest assembleDebug lintDebug`) checks green.
 
 > **License:** Not yet selected. Add a `LICENSE` file before publishing public releases.
