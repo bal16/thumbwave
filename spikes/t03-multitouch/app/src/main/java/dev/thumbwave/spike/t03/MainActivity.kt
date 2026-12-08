@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
     private val lastButtons = AtomicInteger(0)
     private val vibrateOnNextEcho = AtomicBoolean(false)
 
-    private var hostIp by mutableStateOf("10.42.151.237")
+    private var hostIp by mutableStateOf("192.168.1.100")
     private var connected by mutableStateOf(false)
     private var snapshot by mutableStateOf(ControllerSnapshot())
     private var txCount by mutableLongStateOf(0L)
@@ -227,6 +227,7 @@ private fun SpikeScreen(
 ) {
     var layout by rememberSurfaceLayout()
     val latestLayout by rememberUpdatedState(layout)
+    val latestSnapshot by rememberUpdatedState(snapshot)
     val latestOnSnapshotChanged by rememberUpdatedState(onSnapshotChanged)
 
     Column(
@@ -267,17 +268,17 @@ private fun SpikeScreen(
                     layout = buildLayout(size.width.toFloat(), size.height.toFloat())
                 }
                 .pointerInput(Unit) {
-                    var lastEmitted = ControllerSnapshot()
                     try {
                         awaitPointerEventScope {
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val currentLayout = latestLayout
+                                val prevSnapshot = latestSnapshot
                                 val next = if (event.type == PointerEventType.Exit || event.changes.none { it.pressed }) {
                                     for (change in event.changes) change.consume()
                                     tracker.onCancel()
                                 } else {
-                                    var latest = lastEmitted
+                                    var latest = prevSnapshot
                                     for (change in event.changes) {
                                         val id = change.id.value
                                         latest = when {
@@ -293,42 +294,40 @@ private fun SpikeScreen(
                                     }
                                     latest
                                 }
-                                if (next != lastEmitted) {
-                                    lastEmitted = next
+                                if (next != prevSnapshot) {
                                     latestOnSnapshotChanged(next)
                                 }
                             }
                         }
                     } finally {
                         val neutral = tracker.onCancel()
-                        if (neutral != lastEmitted) {
-                            lastEmitted = neutral
+                        if (neutral != latestSnapshot) {
                             latestOnSnapshotChanged(neutral)
                         }
                     }
                 },
         ) {
-            val l = layout
+            val currentLayout = layout
             // Left analog stick base & knob.
-            val stickCenter = Offset(l.stickCenterX, l.stickCenterY)
+            val stickCenter = Offset(currentLayout.stickCenterX, currentLayout.stickCenterY)
             drawCircle(
                 color = Color(0xFF2B3540),
-                radius = l.stickRadius,
+                radius = currentLayout.stickRadius,
                 center = stickCenter,
             )
             drawCircle(
                 color = Color(0xFF64B5F6),
-                radius = l.stickRadius,
+                radius = currentLayout.stickRadius,
                 center = stickCenter,
                 style = Stroke(width = 4f),
             )
             val knobOffset = Offset(
-                x = l.stickCenterX + snapshot.stickNormX * l.stickRadius * 0.7f,
-                y = l.stickCenterY + snapshot.stickNormY * l.stickRadius * 0.7f,
+                x = currentLayout.stickCenterX + snapshot.stickNormX * currentLayout.stickRadius * 0.7f,
+                y = currentLayout.stickCenterY + snapshot.stickNormY * currentLayout.stickRadius * 0.7f,
             )
             drawCircle(
                 color = if (snapshot.lx != 0.toShort() || snapshot.ly != 0.toShort()) Color(0xFF29B6F6) else Color(0xFF90A4AE),
-                radius = l.stickRadius * 0.4f,
+                radius = currentLayout.stickRadius * 0.4f,
                 center = knobOffset,
             )
 
@@ -339,7 +338,7 @@ private fun SpikeScreen(
                 textSize = 42f
                 isAntiAlias = true
             }
-            for (btn in l.buttons) {
+            for (btn in currentLayout.buttons) {
                 val pressed = (snapshot.buttons and (1 shl btn.bit)) != 0
                 val center = Offset(btn.cx, btn.cy)
                 drawCircle(
