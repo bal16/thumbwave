@@ -164,6 +164,17 @@ cd android
 ./gradlew testDebugUnitTest assembleDebug lintDebug
 ```
 
+**Shortcut via [`just`](https://github.com/casey/just)** (see [justfile](justfile)):
+
+```bash
+just                  # list all recipes
+just check            # run full host + Android checks (mirrors CI)
+just host-build       # build static CGO_ENABLED=0 binaries into host/bin/
+just host-run         # run thumbwaved
+just pair             # generate QR + pairing URI via thumbwavectl
+just android-install  # build & install debug APK via adb
+```
+
 ### 3. Start `thumbwaved` and use `thumbwavectl`
 
 ```bash
