@@ -50,14 +50,18 @@ class UiHapticsEngine(
         this.intensity = sanitizeIntensity(intensity)
     }
 
-    fun onControllerSnapshot(prev: ControllerSnapshot, next: ControllerSnapshot) {
+    fun resolveStyle(prev: ControllerSnapshot, next: ControllerSnapshot): UiHapticStyle? {
         val newlyPressedButtons = next.buttons and prev.buttons.inv()
         val triggerPressed = (next.lt > 0u && prev.lt == 0u.toUByte()) ||
             (next.rt > 0u && prev.rt == 0u.toUByte())
-        if (newlyPressedButtons == 0u && !triggerPressed) return
+        if (newlyPressedButtons == 0u && !triggerPressed) return null
 
         val hasClickControl = triggerPressed || (newlyPressedButtons and LIGHT_TICK_MASK.inv()) != 0u
-        val style = if (hasClickControl) UiHapticStyle.CLICK else UiHapticStyle.TICK
+        return if (hasClickControl) UiHapticStyle.CLICK else UiHapticStyle.TICK
+    }
+
+    fun onControllerSnapshot(prev: ControllerSnapshot, next: ControllerSnapshot) {
+        val style = resolveStyle(prev, next) ?: return
         trigger(style)
     }
 

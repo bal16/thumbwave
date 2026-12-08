@@ -1,0 +1,270 @@
+package dev.thumbwave.android.haptics
+
+import dev.thumbwave.android.input.ControllerButtons
+import dev.thumbwave.android.input.ControllerSnapshot
+import dev.thumbwave.android.net.RumbleOp
+import dev.thumbwave.android.net.UdpMessage
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class RumbleMixerTest {
+
+    private class FakeGameDriver : GameHapticDriver {
+        val applied = mutableListOf<GameHapticPlan>()
+        var cancelCount = 0
+
+        override fun apply(plan: GameHapticPlan) {
+            applied.add(plan)
+        }
+
+        override fun cancel() {
+            cancelCount++
+        }
+    }
+
+    private class FakeUiDriver : HapticDriver {
+        val played = mutableListOf<UiHapticCommand>()
+        var cancelCount = 0
+
+        override fun play(command: UiHapticCommand) {
+            played.add(command)
+        }
+
+        override fun cancel() {
+            cancelCount++
+        }
+    }
+
+    private fun TestScope.newMixer(
+        hasAmplitudeControl: Boolean = true,
+        gameDriver: FakeGameDriver = FakeGameDriver(),
+        uiDriver: FakeUiDriver = FakeUiDriver(),
+    ): Triple<RumbleMixer, FakeGameDriver, FakeUiDriver> {
+        val caps = HapticCapabilities.fromProbe(
+            hasVibrator = true,
+            hasAmplitudeControl = hasAmplitudeControl,
+            primitivesMask = HapticPrimitives.CLICK or HapticPrimitives.TICK,
+        )
+        val ui = UiHapticsEngine(caps, uiDriver)
+        val mixer = RumbleMixer(
+            scope = backgroundScope,
+            capabilities = caps,
+            gameDriver = gameDriver,
+            uiHaptics = ui,
+            clockMs = { currentTime },
+        )
+        return Triple(mixer, gameDriver, uiDriver)
+    }
+
+    private fun playMsg(
+        seq: Int,
+        effectId: Int = 1,
+        strong: Int = 65535,
+        weak: Int = 0,
+        durationMs: Int = 1000,
+        delayMs: Int = 0,
+    ) = UdpMessage.Rumble(
+        rumbleSeq = seq.toUShort(),
+        effectId = effectId.toUShort(),
+        op = RumbleOp.PLAY,
+        strong = strong.toUShort(),
+        weak = weak.toUShort(),
+        durationMs = durationMs.toUShort(),
+        delayMs = delayMs.toUShort(),
+    )
+
+    @Test
+    fun rejectsOutOfOrderAndPreStopAllPacketsAndHandlesWrapAround() = runTest {
+        val (mixer, gameDriver, _) = newMixer()
+
+        mixer.onRumble(playMsg(seq = 10, effectId = 1, strong = 65535))
+        assertEquals(listOf(GameHapticPlan.Continuous(255)), gameDriver.applied)
+
+        // Older seq=9 and duplicate seq=10 must be ignored.
+        mixer.onRumble(playMsg(seq = 9, effectId = 1, strong = 10000))
+        mixer.onRumble(playMsg(seq = 10, effectId = 1, strong = 10000))
+        advanceTimeBy(100)
+        runCurrent()
+        assertEquals(1, gameDriver.applied.size)
+
+        // TCP StopAll with rumbleSeq=20 stops motor and blocks older seq=15..20.
+        mixer.stopAll(rumbleSeq = 20)
+        assertEquals(1, gameDriver.cancelCount)
+        mixer.onRumble(playMsg(seq = 15, effectId = 2, strong = 65535))
+        mixer.onRumble(playMsg(seq = 20, effectId = 2, strong = 65535))
+        assertEquals(1, gameDriver.applied.size)
+
+        // Advance across u16 wrap-around boundary in < 32768 steps: 20 -> 20000 -> 45000 -> 65535 -> 1.
+        mixer.onRumble(playMsg(seq = 20000, effectId = 2, strong = 16384))
+        assertEquals(GameHapticPlan.Continuous(64), gameDriver.applied.last())
+
+        advanceTimeBy(50)
+        mixer.onRumble(playMsg(seq = 45000, effectId = 2, strong = 24576))
+        assertEquals(GameHapticPlan.Continuous(96), gameDriver.applied.last())
+
+        advanceTimeBy(50)
+        mixer.onRumble(playMsg(seq = 65535, effectId = 2, strong = 32768))
+        assertEquals(GameHapticPlan.Continuous(128), gameDriver.applied.last())
+
+        advanceTimeBy(50)
+        mixer.onRumble(playMsg(seq = 1, effectId = 2, strong = 65535))
+        assertEquals(GameHapticPlan.Continuous(255), gameDriver.applied.last())
+    }
+
+    @Test
+    fun mixesOverlappingEffectsByMaxAndStopsOnZeroMagnitude() = runTest {
+        val (mixer, gameDriver, _) = newMixer()
+
+        // Effect 1: strong only -> Continuous(128)
+        mixer.onRumble(playMsg(seq = 1, effectId = 1, strong = 32768, weak = 0))
+        assertEquals(GameHapticPlan.Continuous(128), gameDriver.applied.last())
+
+        advanceTimeBy(50)
+        // Effect 2: weak only -> mixed strong=32768 + weak=65535 -> PulsedWaveform(40, 10, 255)
+        mixer.onRumble(playMsg(seq = 2, effectId = 2, strong = 0, weak = 65535))
+        assertEquals(GameHapticPlan.PulsedWaveform(40L, 10L, 255), gameDriver.applied.last())
+
+        advanceTimeBy(50)
+        // Zero magnitudes on effect 2 acts as STOP; effect 1 continues at Continuous(128).
+        mixer.onRumble(playMsg(seq = 3, effectId = 2, strong = 0, weak = 0))
+        assertEquals(GameHapticPlan.Continuous(128), gameDriver.applied.last())
+
+        // Zero magnitudes on effect 1 stops motor completely.
+        mixer.onRumble(playMsg(seq = 4, effectId = 1, strong = 0, weak = 0))
+        assertEquals(1, gameDriver.cancelCount)
+    }
+
+    @Test
+    fun delayAndHardFiveSecondCapMeasuredFromEngagement() = runTest {
+        val (mixer, gameDriver, _) = newMixer()
+
+        // duration_ms=0 (indefinite) with delay_ms=1000: engages at t=1000, hard-caps at t=6000.
+        mixer.onRumble(playMsg(seq = 1, effectId = 1, strong = 65535, durationMs = 0, delayMs = 1000))
+        assertTrue("must not engage before delay", gameDriver.applied.isEmpty())
+
+        advanceTimeBy(999)
+        runCurrent()
+        assertTrue(gameDriver.applied.isEmpty())
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(listOf(GameHapticPlan.Continuous(255)), gameDriver.applied)
+
+        // Still active at t=5999 (4999 ms after engagement)
+        advanceTimeBy(4999)
+        runCurrent()
+        assertEquals(0, gameDriver.cancelCount)
+
+        // Hard-capped at t=6000 (5000 ms after engagement)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(1, gameDriver.cancelCount)
+
+        // STOP before delay fires prevents engagement altogether.
+        mixer.onRumble(playMsg(seq = 2, effectId = 2, strong = 65535, durationMs = 1000, delayMs = 500))
+        advanceTimeBy(200)
+        runCurrent()
+        mixer.onRumble(
+            UdpMessage.Rumble(
+                rumbleSeq = 3u,
+                effectId = 2u,
+                op = RumbleOp.STOP,
+                strong = 0u,
+                weak = 0u,
+                durationMs = 0u,
+                delayMs = 0u,
+            ),
+        )
+        advanceTimeBy(500)
+        runCurrent()
+        assertEquals(1, gameDriver.applied.size)
+    }
+
+    @Test
+    fun throttlesRapidUpdatesAt25HzWhileStopAppliesImmediately() = runTest {
+        val (mixer, gameDriver, _) = newMixer()
+
+        mixer.onRumble(playMsg(seq = 1, effectId = 1, strong = 10000))
+        assertEquals(1, gameDriver.applied.size)
+
+        // Rapid updates within 40 ms window coalesce into a single trailing apply.
+        advanceTimeBy(10)
+        mixer.onRumble(playMsg(seq = 2, effectId = 1, strong = 30000))
+        advanceTimeBy(10)
+        mixer.onRumble(playMsg(seq = 3, effectId = 1, strong = 65535))
+        runCurrent()
+        assertEquals("throttled during 40 ms window", 1, gameDriver.applied.size)
+
+        advanceTimeBy(20)
+        runCurrent()
+        assertEquals(2, gameDriver.applied.size)
+        assertEquals(GameHapticPlan.Continuous(255), gameDriver.applied.last())
+
+        // STOP bypasses throttle immediately even 5 ms after apply.
+        advanceTimeBy(5)
+        mixer.onRumble(playMsg(seq = 4, effectId = 1, strong = 0, weak = 0))
+        assertEquals(1, gameDriver.cancelCount)
+    }
+
+    @Test
+    fun arbitratesUiClicksAndCancelsPendingReassertOnPause() = runTest {
+        val (mixer, gameDriver, uiDriver) = newMixer()
+
+        // Strong rumble (255 >= 64) suppresses UI click.
+        mixer.onRumble(playMsg(seq = 1, effectId = 1, strong = 65535, durationMs = 2000))
+        mixer.onControllerSnapshot(
+            ControllerSnapshot.NEUTRAL,
+            ControllerSnapshot(buttons = ControllerButtons.A),
+        )
+        assertTrue("UI click suppressed during strong rumble", uiDriver.played.isEmpty())
+
+        advanceTimeBy(50)
+        // Light rumble (~40/255 < 64) allows UI click and reasserts rumble after 25 ms.
+        mixer.onRumble(playMsg(seq = 2, effectId = 1, strong = 10000, durationMs = 2000))
+        val appliesBeforeUi = gameDriver.applied.size
+        mixer.onControllerSnapshot(
+            ControllerSnapshot.NEUTRAL,
+            ControllerSnapshot(buttons = ControllerButtons.B),
+        )
+        assertEquals(1, uiDriver.played.size)
+        assertEquals(appliesBeforeUi, gameDriver.applied.size)
+
+        advanceTimeBy(25)
+        runCurrent()
+        assertEquals(appliesBeforeUi + 1, gameDriver.applied.size)
+        assertEquals(GameHapticPlan.Continuous(39), gameDriver.applied.last())
+
+        // Trigger another UI click then immediately onPause(): pending reassert must NOT fire.
+        val appliesBeforePause = gameDriver.applied.size
+        mixer.onControllerSnapshot(
+            ControllerSnapshot.NEUTRAL,
+            ControllerSnapshot(buttons = ControllerButtons.X),
+        )
+        mixer.onPause()
+        assertTrue(gameDriver.cancelCount >= 1)
+        assertTrue(uiDriver.cancelCount >= 1)
+
+        advanceTimeBy(100)
+        runCurrent()
+        assertEquals("no reassert after onPause", appliesBeforePause, gameDriver.applied.size)
+    }
+
+    @Test
+    fun noAmplitudeControlFallbackPreservesPulsedWaveform() = runTest {
+        val (mixer, gameDriver, _) = newMixer(hasAmplitudeControl = false)
+
+        mixer.onRumble(playMsg(seq = 1, effectId = 1, strong = 0, weak = 40000))
+        assertEquals(
+            listOf(GameHapticPlan.PulsedWaveform(18L, 14L, UiHapticCommand.DEFAULT_AMPLITUDE)),
+            gameDriver.applied,
+        )
+    }
+}

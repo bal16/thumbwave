@@ -1,0 +1,336 @@
+package dev.thumbwave.android.haptics
+
+import dev.thumbwave.android.input.ControllerSnapshot
+import dev.thumbwave.android.net.RumbleOp
+import dev.thumbwave.android.net.UdpMessage
+import dev.thumbwave.android.session.VibratorSink
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+interface GameHapticDriver {
+    fun apply(plan: GameHapticPlan)
+    fun cancel()
+}
+
+/**
+ * Translates Host [UdpMessage.Rumble] packets into Android vibration effects and arbitrates
+ * single-vibrator contention with local [UiHapticsEngine].
+ *
+ * Implements [VibratorSink] for direct wiring into [dev.thumbwave.android.session.SessionController].
+ */
+class RumbleMixer(
+    private val scope: CoroutineScope,
+    private val capabilities: HapticCapabilities,
+    private val gameDriver: GameHapticDriver,
+    private val uiHaptics: UiHapticsEngine,
+    private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val throttleMs: Long = DEFAULT_THROTTLE_MS,
+    private val maxDurationMs: Long = MAX_SINGLE_DURATION_MS,
+) : VibratorSink {
+
+    init {
+        require(throttleMs > 0L) { "throttleMs must be positive" }
+        require(maxDurationMs > 0L) { "maxDurationMs must be positive" }
+    }
+
+    private class EffectSlot(
+        val strong: Int,
+        val weak: Int,
+        var engaged: Boolean,
+        var job: Job? = null,
+    )
+
+    private val lock = Any()
+    private val effects = HashMap<UShort, EffectSlot>()
+    private val lastEffectSeq = HashMap<UShort, UShort>()
+    private var lastStopAllSeq: UShort? = null
+
+    private var isForeground: Boolean = true
+    private var gameHapticsEnabled: Boolean = true
+    private var gameIntensity: Float = 1.0f
+    private var strategy: RumbleStrategy = RumbleStrategy.SPLIT_BY_CHARACTER
+    private var arbitrationPolicy: HapticArbitrationPolicy =
+        HapticArbitrationPolicy.SUPPRESS_UI_OVER_THRESHOLD
+
+    private var activePlan: GameHapticPlan = GameHapticPlan.Stop
+    private var pendingPlan: GameHapticPlan? = null
+    private var lastApplyMs: Long = NEVER_APPLIED
+    private var throttleJob: Job? = null
+    private var reassertJob: Job? = null
+
+    fun setGameHapticsEnabled(enabled: Boolean) {
+        synchronized(lock) {
+            gameHapticsEnabled = enabled
+            recomputeAndApplyLocked()
+        }
+    }
+
+    fun setGameIntensity(intensity: Float) {
+        synchronized(lock) {
+            gameIntensity = if (intensity.isNaN()) 0f else intensity.coerceIn(0f, 1f)
+            recomputeAndApplyLocked()
+        }
+    }
+
+    fun setStrategy(strategy: RumbleStrategy) {
+        synchronized(lock) {
+            this.strategy = strategy
+            recomputeAndApplyLocked()
+        }
+    }
+
+    fun setArbitrationPolicy(policy: HapticArbitrationPolicy) {
+        synchronized(lock) {
+            this.arbitrationPolicy = policy
+        }
+    }
+
+    fun onResume() {
+        synchronized(lock) {
+            isForeground = true
+        }
+    }
+
+    fun onPause() {
+        synchronized(lock) {
+            isForeground = false
+            stopAllLocked(rumbleSeq = null)
+        }
+    }
+
+    override fun onRumble(rumble: UdpMessage.Rumble) {
+        synchronized(lock) {
+            if (!isForeground) return
+            when (rumble.op) {
+                RumbleOp.STOP_ALL -> {
+                    stopAllLocked(rumble.rumbleSeq.toInt())
+                }
+                RumbleOp.STOP -> {
+                    if (!acceptEffectSeqLocked(rumble.effectId, rumble.rumbleSeq)) return
+                    removeEffectLocked(rumble.effectId)
+                    recomputeAndApplyLocked()
+                }
+                RumbleOp.PLAY -> {
+                    if (!acceptEffectSeqLocked(rumble.effectId, rumble.rumbleSeq)) return
+                    val strong = rumble.strong.toInt()
+                    val weak = rumble.weak.toInt()
+                    if (strong == 0 && weak == 0) {
+                        removeEffectLocked(rumble.effectId)
+                        recomputeAndApplyLocked()
+                        return
+                    }
+                    startOrReplaceEffectLocked(
+                        effectId = rumble.effectId,
+                        strong = strong,
+                        weak = weak,
+                        durationMs = rumble.durationMs.toLong(),
+                        delayMs = rumble.delayMs.toLong(),
+                    )
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    override fun stopAll(rumbleSeq: Int?) {
+        synchronized(lock) {
+            stopAllLocked(rumbleSeq)
+        }
+    }
+
+    fun onControllerSnapshot(prev: ControllerSnapshot, next: ControllerSnapshot) {
+        val style = uiHaptics.resolveStyle(prev, next) ?: return
+        synchronized(lock) {
+            if (!isForeground) return
+            when (val decision = HapticArbiter.decideUiClick(activePlan, arbitrationPolicy)) {
+                UiArbitrationDecision.PlayUiOnly -> {
+                    uiHaptics.trigger(style)
+                }
+                UiArbitrationDecision.SuppressUi -> Unit
+                is UiArbitrationDecision.PlayUiThenReassert -> {
+                    reassertJob?.cancel()
+                    uiHaptics.trigger(style)
+                    val resumePlan = decision.resumePlan
+                    reassertJob = scope.launch {
+                        delay(decision.reassertDelayMs)
+                        synchronized(lock) {
+                            if (isForeground && gameHapticsEnabled && activePlan == resumePlan) {
+                                lastApplyMs = clockMs()
+                                gameDriver.apply(resumePlan)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun acceptEffectSeqLocked(effectId: UShort, seq: UShort): Boolean {
+        val stopSeq = lastStopAllSeq
+        if (stopSeq != null) {
+            val diff = seqDiff(seq, stopSeq)
+            if (diff <= 0) return false
+            // Retire ancient lastStopAllSeq once the stream advances > 1/4 of the u16 space past it
+            // so normal u16 wrap-around during long sessions never blocks future rumble packets.
+            if (diff > SEQ_RETIRE_WINDOW) {
+                lastStopAllSeq = null
+            }
+        }
+        val prevSeq = lastEffectSeq[effectId]
+        if (prevSeq != null && !isNewerSeq(seq, prevSeq)) return false
+        lastEffectSeq[effectId] = seq
+        return true
+    }
+
+    private fun startOrReplaceEffectLocked(
+        effectId: UShort,
+        strong: Int,
+        weak: Int,
+        durationMs: Long,
+        delayMs: Long,
+    ) {
+        removeEffectLocked(effectId)
+        val effectiveDurationMs = if (durationMs == 0L) {
+            maxDurationMs
+        } else {
+            minOf(durationMs, maxDurationMs)
+        }
+        val slot = EffectSlot(
+            strong = strong,
+            weak = weak,
+            engaged = delayMs == 0L,
+        )
+        effects[effectId] = slot
+
+        slot.job = scope.launch {
+            if (delayMs > 0L) {
+                delay(delayMs)
+                synchronized(lock) {
+                    if (effects[effectId] !== slot || !isForeground) return@launch
+                    slot.engaged = true
+                    recomputeAndApplyLocked()
+                }
+            }
+            delay(effectiveDurationMs)
+            synchronized(lock) {
+                if (effects[effectId] !== slot) return@launch
+                effects.remove(effectId)
+                recomputeAndApplyLocked()
+            }
+        }
+
+        if (slot.engaged) {
+            recomputeAndApplyLocked()
+        }
+    }
+
+    private fun removeEffectLocked(effectId: UShort) {
+        val existing = effects.remove(effectId) ?: return
+        existing.job?.cancel()
+        existing.job = null
+    }
+
+    private fun stopAllLocked(rumbleSeq: Int?) {
+        if (rumbleSeq != null) {
+            val seq = rumbleSeq.toUShort()
+            val prevStop = lastStopAllSeq
+            if (prevStop != null && seqDiff(seq, prevStop) < 0) return
+            lastStopAllSeq = seq
+        }
+        for (slot in effects.values) {
+            slot.job?.cancel()
+        }
+        effects.clear()
+        throttleJob?.cancel()
+        throttleJob = null
+        reassertJob?.cancel()
+        reassertJob = null
+        pendingPlan = null
+        activePlan = GameHapticPlan.Stop
+        lastApplyMs = NEVER_APPLIED
+        gameDriver.cancel()
+        uiHaptics.cancel()
+    }
+
+    private fun recomputeAndApplyLocked() {
+        val target = if (!isForeground || !gameHapticsEnabled || !capabilities.hasVibrator) {
+            GameHapticPlan.Stop
+        } else {
+            var maxStrong = 0
+            var maxWeak = 0
+            for (slot in effects.values) {
+                if (!slot.engaged) continue
+                if (slot.strong > maxStrong) maxStrong = slot.strong
+                if (slot.weak > maxWeak) maxWeak = slot.weak
+            }
+            RumbleMapper.map(
+                strong = maxStrong,
+                weak = maxWeak,
+                strategy = strategy,
+                hasAmplitudeControl = capabilities.hasAmplitudeControl,
+                intensity = gameIntensity,
+            )
+        }
+
+        if (target is GameHapticPlan.Stop) {
+            throttleJob?.cancel()
+            throttleJob = null
+            reassertJob?.cancel()
+            reassertJob = null
+            pendingPlan = null
+            if (activePlan !is GameHapticPlan.Stop) {
+                activePlan = GameHapticPlan.Stop
+                lastApplyMs = NEVER_APPLIED
+                gameDriver.cancel()
+            }
+            return
+        }
+
+        if (target == activePlan && throttleJob == null) return
+
+        val now = clockMs()
+        val elapsed = if (lastApplyMs == NEVER_APPLIED) throttleMs else now - lastApplyMs
+        if (elapsed >= throttleMs) {
+            throttleJob?.cancel()
+            throttleJob = null
+            pendingPlan = null
+            activePlan = target
+            lastApplyMs = now
+            gameDriver.apply(target)
+        } else {
+            pendingPlan = target
+            if (throttleJob == null) {
+                val waitMs = (throttleMs - elapsed).coerceAtLeast(1L)
+                throttleJob = scope.launch {
+                    delay(waitMs)
+                    synchronized(lock) {
+                        throttleJob = null
+                        val next = pendingPlan ?: return@launch
+                        pendingPlan = null
+                        if (!isForeground || !gameHapticsEnabled) return@launch
+                        activePlan = next
+                        lastApplyMs = clockMs()
+                        gameDriver.apply(next)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun isNewerSeq(seq: UShort, last: UShort): Boolean = seqDiff(seq, last) > 0
+
+    private fun seqDiff(a: UShort, b: UShort): Int = (a.toInt() - b.toInt()).toShort().toInt()
+
+    companion object {
+        /** 25 Hz motor update ceiling (within the 20-30 Hz LRA throttle window). */
+        const val DEFAULT_THROTTLE_MS: Long = 40L
+
+        /** Hard 5-second cap per effect measured from motor engagement (PROTOCOL.md Section 5). */
+        const val MAX_SINGLE_DURATION_MS: Long = 5_000L
+
+        private const val SEQ_RETIRE_WINDOW: Int = 16_384
+        private const val NEVER_APPLIED: Long = Long.MIN_VALUE
+    }
+}
