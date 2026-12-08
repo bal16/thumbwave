@@ -30,7 +30,7 @@
 ---
 
 > [!NOTE]
-> **Active development:** The Linux host MVP (`thumbwaved`, `thumbwavectl`, udev rules), all Phase 0 Android spikes (`T0.3`–`T0.6`), and Android `T1.10`–`T1.12` (`net` protocol/Noise/AEAD, `session` state machine, mDNS discovery, 500 ms failsafe, landscape `ControllerScreen`, `ControllerInputMapper`, and local UI haptics) are complete. Android `RumbleMixer`, pairing, and settings (`T1.13`–`T1.15`) are next on the [roadmap](docs/ROADMAP.md).
+> **Active development:** The Linux host MVP (`thumbwaved`, `thumbwavectl`, udev rules), all Phase 0 Android spikes (`T0.3`–`T0.6`), and Android `T1.10`–`T1.13` (`net` protocol/Noise/AEAD, `session` state machine, mDNS discovery, 500 ms failsafe, landscape `ControllerScreen`, `ControllerInputMapper`, local UI haptics, and `RumbleMixer`) are complete. Android in-app pairing and live settings (`T1.14`–`T1.15`) are next on the [roadmap](docs/ROADMAP.md).
 
 ## Why Thumbwave
 
