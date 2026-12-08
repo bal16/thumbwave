@@ -4,12 +4,28 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 )
+
+func parseLogLevel(raw string) (slog.Level, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "debug":
+		return slog.LevelDebug, nil
+	case "", "info":
+		return slog.LevelInfo, nil
+	case "warn", "warning":
+		return slog.LevelWarn, nil
+	case "error":
+		return slog.LevelError, nil
+	default:
+		return slog.LevelInfo, fmt.Errorf("invalid -log-level %q (expected debug, info, warn, or error)", raw)
+	}
+}
 
 func main() {
 	if os.Geteuid() == 0 {
@@ -18,31 +34,49 @@ func main() {
 	}
 
 	var cfg DaemonConfig
+	var logLevelStr string
 	flag.StringVar(&cfg.HostName, "name", "", "host display name (defaults to OS hostname)")
 	flag.StringVar(&cfg.TCPAddr, "tcp", defaultTCPAddr, "TCP control listen address")
 	flag.StringVar(&cfg.UDPAddr, "udp", defaultUDPAddr, "UDP data listen address")
 	flag.StringVar(&cfg.SocketPath, "socket", "", "local Unix socket path")
 	flag.StringVar(&cfg.StateDir, "state-dir", "", "directory for host key and trusted devices")
 	flag.BoolVar(&cfg.DisableMDNS, "no-mdns", false, "disable mDNS advertisement")
+	flag.StringVar(&logLevelStr, "log-level", "info", "log level: debug, info, warn, error")
 	flag.Parse()
+
+	level, err := parseLogLevel(logLevelStr)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	cfg.Logger = logger
 
 	d, err := NewDaemon(cfg)
 	if err != nil {
-		log.Fatalf("thumbwaved init: %v", err)
+		logger.Error("daemon init failed", "err", err)
+		os.Exit(1)
 	}
 	if err := d.Start(); err != nil {
-		log.Fatalf("thumbwaved start: %v", err)
+		logger.Error("daemon start failed", "err", err)
+		os.Exit(1)
 	}
-	log.Printf("thumbwaved listening tcp=%s udp=:%d socket=%s", d.TCPAddr(), d.UDPPort(), d.apiSrv.SocketPath())
+	logger.Info("listening",
+		"host", cfg.HostName,
+		"tcp", d.TCPAddr(),
+		"udp", fmt.Sprintf(":%d", d.UDPPort()),
+		"socket", d.apiSrv.SocketPath(),
+	)
 
 	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	<-sigCtx.Done()
 
-	log.Println("thumbwaved shutting down...")
+	logger.Info("shutting down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := d.Shutdown(shutdownCtx); err != nil {
-		log.Fatalf("thumbwaved shutdown: %v", err)
+		logger.Error("shutdown failed", "err", err)
+		os.Exit(1)
 	}
 }

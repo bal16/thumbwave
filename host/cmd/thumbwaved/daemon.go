@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -41,6 +41,7 @@ type DaemonConfig struct {
 	StateDir       string
 	DisableMDNS    bool
 	BackendFactory func() backend.Backend
+	Logger         *slog.Logger
 }
 
 type mdnsServer interface {
@@ -49,6 +50,7 @@ type mdnsServer interface {
 
 type Daemon struct {
 	cfg     DaemonConfig
+	logger  *slog.Logger
 	hostKey noise.DHKey
 	store   *session.DeviceStore
 	pairMgr *session.PairManager
@@ -118,9 +120,14 @@ func NewDaemon(cfg DaemonConfig) (*Daemon, error) {
 	}
 	pairMgr := session.NewPairManager(store, session.PairConfig{})
 
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Daemon{
 		cfg:        cfg,
+		logger:     logger,
 		hostKey:    hostKey,
 		store:      store,
 		pairMgr:    pairMgr,
@@ -313,6 +320,9 @@ func (d *Daemon) RevokeDevice(id string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("revoke device: %w", err)
 	}
+	if ok {
+		d.logger.Info("device revoked", "device_id", id)
+	}
 	return ok, nil
 }
 
@@ -334,7 +344,7 @@ func (d *Daemon) mdnsWatchLoop() {
 func (d *Daemon) refreshMDNS() {
 	ifaces, err := d.listIfaces()
 	if err != nil {
-		log.Printf("thumbwaved: mDNS interface lookup failed: %v", err)
+		d.logger.Warn("mDNS interface lookup failed", "err", err)
 		return
 	}
 	filtered := control.FilterLANInterfaces(ifaces)
@@ -351,16 +361,22 @@ func (d *Daemon) refreshMDNS() {
 		d.mdnsKey = ""
 	}
 	if len(filtered) == 0 {
+		d.logger.Info("mDNS advertisement stopped (no LAN interfaces)")
 		return
 	}
 	txt := control.MDNSTXTRecords(d.cfg.HostName, d.hostKey.Public)
 	srv, err := d.registerMDNS(d.cfg.HostName, mdnsService, mdnsDomain, d.TCPPort(), txt, filtered)
 	if err != nil {
-		log.Printf("thumbwaved: mDNS registration failed: %v", err)
+		d.logger.Warn("mDNS registration failed", "err", err)
 		return
 	}
 	d.mdnsSrv = srv
 	d.mdnsKey = key
+	names := make([]string, len(filtered))
+	for i, f := range filtered {
+		names[i] = f.Name
+	}
+	d.logger.Info("mDNS advertising", "ifaces", strings.Join(names, ","), "port", d.TCPPort())
 }
 
 func ifaceFingerprint(ifaces []net.Interface, addrsOf func(net.Interface) ([]net.Addr, error)) string {
@@ -412,17 +428,22 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 		}
 	}()
 
+	remote := conn.RemoteAddr().String()
 	nc, err := transport.AcceptNoise(conn, d.hostKey, transport.UnpairedIdleTimeout, nil)
 	if err != nil {
+		d.logger.Warn("noise handshake failed", "remote", remote, "err", err)
 		return
 	}
 
 	peerKey := nc.PeerStatic()
 	alreadyTrusted := d.store.IsTrusted(peerKey)
 	if !alreadyTrusted {
-		if _, err := d.pairMgr.HandleUnpaired(nc, conn.RemoteAddr().String()); err != nil {
+		dev, err := d.pairMgr.HandleUnpaired(nc, remote)
+		if err != nil {
+			d.logger.Warn("pairing rejected", "remote", remote, "err", err)
 			return
 		}
+		d.logger.Info("client paired", "device_id", dev.ID, "remote", remote)
 	} else {
 		nc.SetPaired(true)
 	}
@@ -431,17 +452,22 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 	_ = conn.SetReadDeadline(time.Now().Add(transport.UnpairedIdleTimeout))
 	_, msg, err := nc.ReadControl()
 	if err != nil {
+		d.logger.Warn("control read failed before session", "remote", remote, "err", err)
 		_ = nc.Close()
 		return
 	}
 	if alreadyTrusted {
 		if req, isPairReq := msg.(transport.PairRequest); isPairReq {
-			if _, err := d.pairMgr.HandlePairRequest(nc, req, conn.RemoteAddr().String()); err != nil {
+			dev, err := d.pairMgr.HandlePairRequest(nc, req, remote)
+			if err != nil {
+				d.logger.Warn("re-pairing rejected", "remote", remote, "err", err)
 				return
 			}
+			d.logger.Info("client re-paired", "device_id", dev.ID, "remote", remote)
 			_ = conn.SetReadDeadline(time.Now().Add(transport.UnpairedIdleTimeout))
 			_, msg, err = nc.ReadControl()
 			if err != nil {
+				d.logger.Warn("control read failed after re-pair", "remote", remote, "err", err)
 				_ = nc.Close()
 				return
 			}
@@ -450,10 +476,12 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 	_ = conn.SetReadDeadline(time.Time{})
 	hello, ok := msg.(transport.ClientHello)
 	if !ok {
+		d.logger.Warn("unexpected control message before ClientHello", "remote", remote)
 		_ = nc.Close()
 		return
 	}
 	if hello.ProtocolVersion != transport.ProtocolVersion {
+		d.logger.Warn("unsupported protocol version", "remote", remote, "version", hello.ProtocolVersion)
 		_ = nc.WriteControl(transport.ControlError{
 			Code:    transport.ErrCodeUnsupportedVersion,
 			Name:    "unsupported_version",
@@ -464,6 +492,7 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 	}
 	trusted, _ := d.store.UpdateName(peerKey, hello.DeviceName)
 	if !trusted {
+		d.logger.Warn("client not paired", "remote", remote)
 		_ = conn.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
 		_ = nc.WriteControl(transport.ControlError{
 			Code:    transport.ErrCodeNotPaired,
@@ -480,6 +509,7 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 		SupportedModes:  []string{"generic"},
 		UDPPort:         uint16(d.UDPPort()),
 	}); err != nil {
+		d.logger.Warn("write ServerHello failed", "remote", remote, "err", err)
 		_ = nc.Close()
 		return
 	}
@@ -496,14 +526,33 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 	stopCancel = nil
 	sess, err := d.sessions.Attach(nc, peerKey, caps)
 	if err != nil {
+		d.logger.Warn("session attach failed", "remote", remote, "device", hello.DeviceName, "err", err)
 		_ = nc.Close()
 		return
 	}
 	// Close any TOCTOU window if the client was revoked concurrently with Attach.
 	if !d.store.IsTrusted(peerKey) {
+		d.logger.Info("closing session for concurrently revoked client", "remote", remote, "device", hello.DeviceName)
 		_ = sess.Close()
 		return
 	}
+	d.logger.Info("session attached",
+		"slot", sess.Slot(),
+		"session_id", sess.ID(),
+		"device", hello.DeviceName,
+		"remote", remote,
+	)
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		<-sess.Done()
+		d.logger.Info("session ended",
+			"slot", sess.Slot(),
+			"session_id", sess.ID(),
+			"device", hello.DeviceName,
+			"remote", remote,
+		)
+	}()
 }
 
 type persistedHostKey struct {
