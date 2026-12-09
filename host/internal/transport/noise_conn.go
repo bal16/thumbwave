@@ -20,7 +20,7 @@ const (
 
 var (
 	ErrNonEmptyHandshakePayload = errors.New("non-empty Noise handshake payload")
-	ErrNoiseFrameTooLarge       = errors.New("Noise frame exceeds 65535 bytes")
+	ErrNoiseFrameTooLarge       = errors.New("noise frame exceeds 65535 bytes")
 	ErrUnexpectedUnpairedMsg    = errors.New("unexpected control message on unpaired connection")
 
 	noiseSuite = noise.NewCipherSuite(noise.DH25519, noise.CipherChaChaPoly, noise.HashSHA256)

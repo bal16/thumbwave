@@ -81,7 +81,7 @@ func (s *Session) finishSuperseded() {
 	if s.demuxer != nil {
 		s.demuxer.Unregister(s.id)
 	}
-	bestEffortWriteControl(s.nc, transport.StopAll{RumbleSeq: s.nextRumbleSeq()}, stopAllWriteTimeout)
+	bestEffortWriteControl(s.nc, transport.StopAll{RumbleSeq: s.nextRumbleSeq()})
 	close(s.stopCh)
 	_ = s.nc.Close()
 	s.wg.Wait()
@@ -116,8 +116,8 @@ func (s *Session) Close() error {
 			}
 		}
 	}
-	bestEffortWriteControl(s.nc, transport.StopAll{RumbleSeq: seq}, stopAllWriteTimeout)
-	bestEffortWriteControl(s.nc, transport.Disconnect{Code: "session_closed", Message: "session closed"}, stopAllWriteTimeout)
+	bestEffortWriteControl(s.nc, transport.StopAll{RumbleSeq: seq})
+	bestEffortWriteControl(s.nc, transport.Disconnect{Code: "session_closed", Message: "session closed"})
 
 	close(s.stopCh)
 	_ = s.nc.Close()
@@ -403,7 +403,7 @@ func clampDurationMs(d time.Duration) uint16 {
 	return uint16(ms)
 }
 
-func bestEffortWriteControl(nc *transport.NoiseConn, msg transport.ControlMessage, timeout time.Duration) {
+func bestEffortWriteControl(nc *transport.NoiseConn, msg transport.ControlMessage) {
 	done := make(chan struct{})
 	go func() {
 		_ = nc.WriteControl(msg)
@@ -411,7 +411,7 @@ func bestEffortWriteControl(nc *transport.NoiseConn, msg transport.ControlMessag
 	}()
 	select {
 	case <-done:
-	case <-time.After(timeout):
+	case <-time.After(stopAllWriteTimeout):
 		_ = nc.Close()
 		<-done
 	}

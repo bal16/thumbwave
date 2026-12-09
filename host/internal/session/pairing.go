@@ -141,7 +141,7 @@ func (pm *PairManager) HandlePairRequest(nc *transport.NoiseConn, req transport.
 			Code:    transport.ErrCodeUnsupportedVersion,
 			Name:    "unsupported_version",
 			Message: "incompatible protocol version",
-		}, stopAllWriteTimeout)
+		})
 		_ = nc.Close()
 		return TrustedDevice{}, fmt.Errorf("handle unpaired: %w: %d", ErrUnsupportedVersion, req.ProtocolVersion)
 	}
@@ -151,7 +151,7 @@ func (pm *PairManager) HandlePairRequest(nc *transport.NoiseConn, req transport.
 			Code:    transport.ErrCodeTokenInvalid,
 			Name:    "token_invalid",
 			Message: "pairing token invalid or expired",
-		}, stopAllWriteTimeout)
+		})
 		_ = nc.Close()
 		return TrustedDevice{}, err
 	}
@@ -162,7 +162,7 @@ func (pm *PairManager) HandlePairRequest(nc *transport.NoiseConn, req transport.
 			Code:    transport.ErrCodeInternal,
 			Name:    "internal",
 			Message: "failed to persist trusted client",
-		}, stopAllWriteTimeout)
+		})
 		_ = nc.Close()
 		return TrustedDevice{}, fmt.Errorf("persist paired client: %w", err)
 	}

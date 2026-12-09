@@ -8,10 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flynn/noise"
+
 	"github.com/bal16/thumbwave/host/internal/backend"
 	"github.com/bal16/thumbwave/host/internal/model"
 	"github.com/bal16/thumbwave/host/internal/transport"
-	"github.com/flynn/noise"
 )
 
 type testClient struct {
@@ -170,9 +171,9 @@ func (c *testClient) readUDP(t *testing.T, timeout time.Duration) (transport.Dat
 	return hdr, pt
 }
 
-func waitUntil(t *testing.T, timeout time.Duration, cond func() bool, desc string) {
+func waitUntil(t *testing.T, cond func() bool, desc string) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return
@@ -340,7 +341,7 @@ func TestSessionNonBlockingStaleInputDropAndSeqOrdering(t *testing.T) {
 
 	close(bb.release)
 
-	waitUntil(t, 2*time.Second, func() bool {
+	waitUntil(t, func() bool {
 		inputs := bb.Inputs()
 		return len(inputs) >= 2 && inputs[len(inputs)-1].Seq == 4
 	}, "latest InputState seq=4 applied")
@@ -425,7 +426,7 @@ func TestSessionFeedbackToUDPRumbleAndMotion(t *testing.T) {
 		t.Fatalf("send motion: %v", err)
 	}
 
-	waitUntil(t, 2*time.Second, func() bool {
+	waitUntil(t, func() bool {
 		return len(fakeBe.Motions()) == 1
 	}, "backend received motion")
 	if got := fakeBe.Motions()[0]; got.TimestampUs != 42000 || got.Rotation != 1 {
@@ -468,7 +469,7 @@ func TestSessionSupersedingPreservesSlotAndBackend(t *testing.T) {
 	pt1 := transport.EncodeInputState(transport.InputStatePacket{Seq: 1, Buttons: 0x05})
 	pkt1, _ := cli1.cipher.Seal(transport.MsgInputState, pt1[:])
 	_, _ = cli1.udpConn.WriteToUDP(pkt1, srvUDP)
-	waitUntil(t, 2*time.Second, func() bool { return len(backends[0].Inputs()) == 1 }, "sess1 input applied")
+	waitUntil(t, func() bool { return len(backends[0].Inputs()) == 1 }, "sess1 input applied")
 
 	// Same client reconnects -> supersedes session 1 without closing or resetting backend.
 	sess2, cli2 := attachTestClient(t, mgr, srvUDP, hostKey, clientKey)
@@ -554,7 +555,7 @@ func TestSessionDisconnectResetsBackendAndFreesSlot(t *testing.T) {
 	pt := transport.EncodeInputState(transport.InputStatePacket{Seq: 5, Buttons: 0x0F, LX: 12000})
 	pkt, _ := cli.cipher.Seal(transport.MsgInputState, pt[:])
 	_, _ = cli.udpConn.WriteToUDP(pkt, srvUDP)
-	waitUntil(t, 2*time.Second, func() bool { return len(fakeBe.Inputs()) == 1 }, "non-neutral input applied")
+	waitUntil(t, func() bool { return len(fakeBe.Inputs()) == 1 }, "non-neutral input applied")
 
 	// Start reading TCP StopAll on client side before sending Disconnect.
 	stopAllTCP := make(chan bool, 1)
@@ -636,7 +637,7 @@ func TestSessionWatchdogTimeoutResetsAndFreesSlot(t *testing.T) {
 	pt := transport.EncodeInputState(transport.InputStatePacket{Seq: 1, Buttons: 0x01})
 	pkt, _ := cli.cipher.Seal(transport.MsgInputState, pt[:])
 	_, _ = cli.udpConn.WriteToUDP(pkt, srvUDP)
-	waitUntil(t, 2*time.Second, func() bool { return len(fakeBe.Inputs()) == 1 }, "input applied")
+	waitUntil(t, func() bool { return len(fakeBe.Inputs()) == 1 }, "input applied")
 
 	// Drain client TCP reads so host's best-effort StopAll write over net.Pipe does not block.
 	tcpStopAll := make(chan bool, 1)

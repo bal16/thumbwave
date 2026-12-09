@@ -69,14 +69,15 @@ func main() {
 	)
 
 	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 	<-sigCtx.Done()
+	stop()
 
 	logger.Info("shutting down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := d.Shutdown(shutdownCtx); err != nil {
-		logger.Error("shutdown failed", "err", err)
+	shutdownErr := d.Shutdown(shutdownCtx)
+	cancel()
+	if shutdownErr != nil {
+		logger.Error("shutdown failed", "err", shutdownErr)
 		os.Exit(1)
 	}
 }

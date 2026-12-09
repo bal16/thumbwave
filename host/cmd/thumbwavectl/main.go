@@ -9,9 +9,10 @@ import (
 	"os"
 	"time"
 
+	qrcode "github.com/skip2/go-qrcode"
+
 	"github.com/bal16/thumbwave/host/internal/control"
 	"github.com/bal16/thumbwave/host/internal/doctor"
-	qrcode "github.com/skip2/go-qrcode"
 )
 
 func main() {

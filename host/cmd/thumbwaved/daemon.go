@@ -15,14 +15,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/flynn/noise"
+	"github.com/grandcat/zeroconf"
+
 	"github.com/bal16/thumbwave/host/internal/backend"
 	"github.com/bal16/thumbwave/host/internal/backend/generic"
 	"github.com/bal16/thumbwave/host/internal/control"
 	"github.com/bal16/thumbwave/host/internal/model"
 	"github.com/bal16/thumbwave/host/internal/session"
 	"github.com/bal16/thumbwave/host/internal/transport"
-	"github.com/flynn/noise"
-	"github.com/grandcat/zeroconf"
 )
 
 const (

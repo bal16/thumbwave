@@ -101,7 +101,7 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 	keyStr := string(clientKey)
 
 	var (
-		slot       int = -1
+		slot       = -1
 		be         backend.Backend
 		sessionID  uint32
 		superseded *Session
@@ -148,7 +148,7 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 				Code:    transport.ErrCodeSlotUnavailable,
 				Name:    "slot_unavailable",
 				Message: "no free player slot",
-			}, stopAllWriteTimeout)
+			})
 			return nil, fmt.Errorf("attach session: %w", ErrSlotUnavailable)
 		}
 
@@ -159,7 +159,7 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 				Code:    transport.ErrCodeBackendUnavailable,
 				Name:    "backend_unavailable",
 				Message: err.Error(),
-			}, stopAllWriteTimeout)
+			})
 			return nil, fmt.Errorf("attach session: create backend: %w", err)
 		}
 		break

@@ -10,11 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flynn/noise"
+
 	"github.com/bal16/thumbwave/host/internal/backend"
 	"github.com/bal16/thumbwave/host/internal/model"
 	"github.com/bal16/thumbwave/host/internal/session"
 	"github.com/bal16/thumbwave/host/internal/transport"
-	"github.com/flynn/noise"
 )
 
 func dialUnpairedPair(t *testing.T, hostStatic, clientStatic noise.DHKey) (*transport.NoiseConn, *transport.NoiseConn) {
