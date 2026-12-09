@@ -21,49 +21,56 @@ Read before working: `GLOSSARY.md`, `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs
 
 ## Workflow
 
-1. Work on **one task ID** from `docs/ROADMAP.md` per session (e.g., `T1.3`). Do not expand scope into other tasks.
-2. Read the relevant document sections and existing code before writing new code. Before starting any `T1.*` task, verify prerequisite tasks and `Blocking Open Questions` in `docs/ROADMAP.md` are resolved.
+1. Work on **one task ID** from `docs/ROADMAP.md` per session (e.g., `T1.15`). Do not expand scope into other tasks.
+2. Read the relevant document sections and existing code before writing new code. Before starting a task, verify prerequisite tasks and `Blocking Open Questions` in `docs/ROADMAP.md` are resolved.
 3. Write tests first for pure logic (protocol codec, rumble mapping, state machine, anti-replay).
-4. Run builds and tests, fixing issues until green.
-5. Check off the completed task in `docs/ROADMAP.md` and record key decisions in the **Decision Log**.
+4. Run the full gate with `just check`. "Green" means the whole gate passes locally; a task is not done until CI is green on the pushed commit. Passing a single new test is necessary but not sufficient.
+5. Check off the completed task in `docs/ROADMAP.md`. Record per-task decisions in the **Decision Log** table there; record cross-cutting or architectural decisions as a new row in the ADR table in `docs/ARCHITECTURE.md` Section 2.
 6. Summarize your changes: what was done, what was not verified, and any assumptions made.
 
-## Phase 0 Spike Rules (`T0.1`–`T0.8`)
+## Spike Code (`spikes/`)
+
+Phase 0 (`T0.1`–`T0.8`) is complete; its code remains as throwaway evidence only.
 
 - Isolate all throwaway spike code under `spikes/` (never imported by `host/` or `android/`).
-- Hard Rule 4 (mandatory encryption) may be relaxed **only** for `T0.3` and `T0.4` throwaway LAN latency/haptics spikes inside `spikes/`.
+- The Phase 0 encryption exemption applied **only** to the throwaway `T0.3`/`T0.4` LAN spikes. It is closed: do not use it to justify plaintext outside `spikes/`.
 - Candidate library trials in `spikes/` are allowed for evaluation, but adopting any library into `host/` or `android/` still requires documenting rationale/alternatives in `docs/ARCHITECTURE.md` and human approval.
 
-## Commands (Proposed — Update Once Repo Exists)
+## Commands
+
+`just` (see `justfile`) is the single source of truth; CI (`.github/workflows/ci.yml`) mirrors it.
 
 ```bash
-# Host
-cd host && test -z "$(gofmt -l .)" && go build ./... && go test -race ./... && go vet ./...
-golangci-lint run          # if installed
-
-# Android
-cd android && ./gradlew ktlintCheck testDebugUnitTest assembleDebug lintDebug
-./gradlew ktlintFormat     # auto-fix Kotlin style
+just check             # host: gofmt + golangci-lint + CGO_ENABLED=0 build + vet + test -race
+                       # android: ktlintCheck + testDebugUnitTest + assembleDebug + lintDebug
+just fmt               # auto-fix Go (gofmt) + Kotlin (ktlint)
+just host-lint         # golangci-lint v2 using host/.golangci.yml
+just doctor            # /dev/uinput, udev, and group diagnostics
+just android-install   # build + install debug APK onto the connected device
+just android-logs      # stream logcat for dev.thumbwave.android
 
 # Protocol changes: run shared vector tests on BOTH host and Android
 ```
+
+Toolchain: Go `1.26.0` (`host/go.mod`), JDK 17, `minSdk` 30, `compileSdk`/`targetSdk` 35. `just host-lint` requires `golangci-lint` v2 on `PATH`.
 
 ## Hard Rules
 
 1. **Never fabricate library APIs.** Read the documentation or source code. If uncertain, mark it with a `// ASSUMPTION:` comment and call it out in your summary.
 2. **Never add new dependencies** to `host/` or `android/` without documenting the rationale and alternatives in `docs/ARCHITECTURE.md` and asking the human first.
-3. **Never change `docs/PROTOCOL.md`** without updating the shared test vectors in `protocol/testdata/` and both implementations (Go and Kotlin). Ask first.
-4. **Security:** All non-handshake packets must be encrypted and authenticated (see Phase 0 Spike Rules for `spikes/` exception). Never add a pairing bypass in release builds. Never log keys or tokens.
+3. **Never change `docs/PROTOCOL.md`** without updating the shared test vectors in `protocol/testdata/{udp,replay,control,noise_aead}_vectors.json` and both implementations (Go and Kotlin). Ask first.
+4. **Security:** All non-handshake packets must be encrypted and authenticated (see Spike Code for the closed `spikes/` exception). Never add a pairing bypass in release builds. Never log keys or tokens.
 5. **Never remove or weaken the vibration failsafe.** The phone must stop vibrating when the connection drops or the app is backgrounded.
 6. **UI haptics are always local.** Never make button feedback wait on the network.
 7. **One active virtual gamepad per player slot.**
 8. **The daemon must never run as root** or require root at runtime. Grant `/dev/uinput` and `/dev/uhid` access via documented udev rules.
 9. **Never claim something works** unless you have actually run and verified it. Explicitly state what was tested and what was not.
+10. **Never commit real secrets.** No signing keystores (`*.jks`, `*.keystore`), `local.properties`, live Noise/X25519 private keys, DataStore keypair dumps, or pairing tokens copied from logs. Fixed test vectors in `protocol/testdata/` are exempt because they are throwaway and documented.
 
 ## Code Conventions
 
 **Go**
-- Keep `gofmt`, `go vet`, and `go test -race` clean. Prefer pure Go (`CGO_ENABLED=0`) for static binaries.
+- Keep `gofmt`, `golangci-lint`, `go vet`, and `go test -race` clean. Prefer pure Go (`CGO_ENABLED=0`) for static binaries.
 - Use small packages with clear responsibilities (see `docs/ARCHITECTURE.md`).
 - Wrap errors with context (`fmt.Errorf("...: %w", err)`). Never `panic` on the data path.
 - Fast data path: non-blocking, drop stale data, use small buffered channels.
@@ -73,6 +80,12 @@ cd android && ./gradlew ktlintCheck testDebugUnitTest assembleDebug lintDebug
 - Single source of truth for session state in `session`. UI only observes state and dispatches events.
 - No networking calls inside composables.
 - All haptic access goes through the `haptics` module (`RumbleMixer`) with capability detection and fallback.
+
+**Versioning** (ADR-011)
+- SemVer per deliverable (host and Android), independent of the protocol version integer in `docs/PROTOCOL.md`.
+- Android `versionCode = major*10000 + minor*100 + patch` (`0.1.0` = `100`); never reuse a code.
+- Stay in `0.y.z` until the protocol is frozen. Never tie `versionName` to `ProtocolVersion`.
+- No git tags, changelogs, `--version` flags, or release CI before MVP (`T4.7`).
 
 ## Git Commit Conventions
 
@@ -92,8 +105,8 @@ cd android && ./gradlew ktlintCheck testDebugUnitTest assembleDebug lintDebug
 ## Example Prompt for Starting a New Session
 
 ```text
-Work on T1.3 from docs/ROADMAP.md.
-Read docs/PROTOCOL.md Sections 2 and 3.1, and docs/ARCHITECTURE.md Section 10.
+Work on <task-id> from docs/ROADMAP.md.
+Read the relevant sections of docs/PROTOCOL.md and docs/ARCHITECTURE.md first.
 Write tests first. Do not change the protocol. Summarize any assumptions at the end.
 ```
 
@@ -105,4 +118,4 @@ Issues and specs are tracked in GitHub Issues (`bal16/thumbwave`) using the `gh`
 
 ### Domain docs
 
-Single-context layout (`GLOSSARY.md` at repo root and `docs/adr/` for ADRs). See `docs/agents/domain.md`.
+Single-context layout: `GLOSSARY.md` at repo root, and ADRs as the table in `docs/ARCHITECTURE.md` Section 2 (`ADR-0NN`). A new ADR is a new row there, not a new file. See `docs/agents/domain.md`.
