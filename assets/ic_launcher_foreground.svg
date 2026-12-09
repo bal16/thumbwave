@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <defs>
+    <linearGradient id="iceBlue" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7DD3FC" />
+      <stop offset="50%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#0284C7" />
+    </linearGradient>
+    <linearGradient id="pearlWhite" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="60%" stop-color="#F8FAFC" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+    <radialGradient id="stickCap" cx="45%" cy="40%" r="60%">
+      <stop offset="0%" stop-color="#334155" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </radialGradient>
+  </defs>
+
+  
+  <path d="M 52 40 C 43 40, 38 34, 30 36 C 22 38, 21 47, 21 54 C 21 61, 22 70, 30 72 C 38 74, 43 68, 52 68" fill="none" stroke="url(#iceBlue)" stroke-width="4.2" stroke-linecap="round" />
+  
+  <path d="M 32 42.5 A 19 19 0 0 0 32 65.5" fill="none" stroke="#38BDF8" stroke-width="3.2" stroke-linecap="round" opacity="0.9" />
+  <path d="M 38.5 46 A 13 13 0 0 0 38.5 62" fill="none" stroke="#7DD3FC" stroke-width="2.8" stroke-linecap="round" opacity="0.75" />
+
+  
+  <path d="M 56 40 C 65 40, 70 34, 78 36 C 86 38, 87 47, 87 54 C 87 61, 86 70, 78 72 C 70 74, 65 68, 56 68" fill="none" stroke="url(#pearlWhite)" stroke-width="4.2" stroke-linecap="round" />
+  
+  <path d="M 76 42.5 A 19 19 0 0 1 76 65.5" fill="none" stroke="#F8FAFC" stroke-width="3.2" stroke-linecap="round" opacity="0.9" />
+  <path d="M 69.5 46 A 13 13 0 0 1 69.5 62" fill="none" stroke="#E2E8F0" stroke-width="2.8" stroke-linecap="round" opacity="0.75" />
+
+  
+  <circle cx="54" cy="54" r="11.5" fill="#0F172A" stroke="#38BDF8" stroke-width="1.4" opacity="0.9" />
+  <circle cx="54" cy="54" r="8.5" fill="url(#stickCap)" stroke="#475569" stroke-width="1" />
+  <circle cx="54" cy="54" r="5" fill="none" stroke="#1E293B" stroke-width="1.2" />
+</svg>
