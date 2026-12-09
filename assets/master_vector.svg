@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1A2436" />
+      <stop offset="100%" stop-color="#131B2B" />
+    </linearGradient>
+
+    <linearGradient id="iceBlue" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7DD3FC" />
+      <stop offset="50%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#0284C7" />
+    </linearGradient>
+
+    <linearGradient id="pearlWhite" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="60%" stop-color="#F1F5F9" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+
+    <radialGradient id="stickOuter" cx="50%" cy="40%" r="60%">
+      <stop offset="0%" stop-color="#334155" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </radialGradient>
+
+    <radialGradient id="stickInner" cx="45%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#475569" />
+      <stop offset="70%" stop-color="#283548" />
+      <stop offset="100%" stop-color="#1E293B" />
+    </radialGradient>
+  </defs>
+
+  
+  <rect width="512" height="512" fill="url(#bgGrad)" />
+
+  
+  <g id="left-wave">
+    
+    <path d="M 252 164
+             C 220 164, 198 140, 162 142
+             C 114 145, 92 200, 92 256
+             C 92 312, 114 367, 162 370
+             C 198 372, 224 342, 266 336
+             C 226 332, 196 356, 164 354
+             C 126 352, 108 304, 108 256
+             C 108 208, 126 160, 164 158
+             C 196 156, 218 174, 252 164 Z" fill="url(#iceBlue)" />
+
+    
+    <path d="M 156 190 A 110 110 0 0 0 156 322" fill="none" stroke="url(#iceBlue)" stroke-width="18" stroke-linecap="butt" />
+    
+    <polygon points="168,172 134,186 164,208" fill="#38BDF8" />
+    
+    <polygon points="168,340 164,304 134,326" fill="#38BDF8" />
+
+    
+    <path d="M 181 206 A 84 84 0 0 0 181 306" fill="none" stroke="#38BDF8" stroke-width="16" stroke-linecap="round" />
+
+    
+    
+    <path d="M 114 138 C 148 110, 186 112, 214 130 C 230 140, 244 144, 256 144" fill="none" stroke="#38BDF8" stroke-width="5.5" stroke-linecap="round" opacity="0.85" />
+    
+    <path d="M 94 358 C 54 298, 54 214, 94 158" fill="none" stroke="#38BDF8" stroke-width="5.5" stroke-linecap="round" opacity="0.85" />
+    <polygon points="100,150 82,162 98,172" fill="#38BDF8" />
+    
+    <path d="M 114 378 C 152 406, 192 400, 224 378" fill="none" stroke="#38BDF8" stroke-width="5.5" stroke-linecap="round" opacity="0.85" />
+    <polygon points="232,372 212,373 223,389" fill="#38BDF8" />
+  </g>
+
+  
+  
+  <g id="right-wave" transform="rotate(180 256 256)">
+    
+    <path d="M 252 164
+             C 220 164, 198 140, 162 142
+             C 114 145, 92 200, 92 256
+             C 92 312, 114 367, 162 370
+             C 198 372, 224 342, 266 336
+             C 226 332, 196 356, 164 354
+             C 126 352, 108 304, 108 256
+             C 108 208, 126 160, 164 158
+             C 196 156, 218 174, 252 164 Z" fill="url(#pearlWhite)" />
+
+    
+    <path d="M 156 190 A 110 110 0 0 0 156 322" fill="none" stroke="url(#pearlWhite)" stroke-width="18" stroke-linecap="butt" />
+    
+    <polygon points="168,172 134,186 164,208" fill="#F8FAFC" />
+    
+    <polygon points="168,340 164,304 134,326" fill="#F8FAFC" />
+
+    
+    <path d="M 181 206 A 84 84 0 0 0 181 306" fill="none" stroke="#F8FAFC" stroke-width="16" stroke-linecap="round" />
+
+    
+    <path d="M 114 138 C 148 110, 186 112, 214 130 C 230 140, 244 144, 256 144" fill="none" stroke="#F8FAFC" stroke-width="5.5" stroke-linecap="round" opacity="0.85" />
+    <path d="M 94 358 C 54 298, 54 214, 94 158" fill="none" stroke="#F8FAFC" stroke-width="5.5" stroke-linecap="round" opacity="0.85" />
+    <polygon points="100,150 82,162 98,172" fill="#F8FAFC" />
+    <path d="M 114 378 C 152 406, 192 400, 224 378" fill="none" stroke="#F8FAFC" stroke-width="5.5" stroke-linecap="round" opacity="0.85" />
+    <polygon points="232,372 212,373 223,389" fill="#F8FAFC" />
+  </g>
+
+  
+  <g id="thumbstick">
+    
+    <circle cx="256" cy="256" r="57" fill="#0F172A" stroke="#38BDF8" stroke-width="4.5" />
+    
+    <circle cx="256" cy="256" r="48" fill="url(#stickOuter)" />
+    
+    <circle cx="256" cy="256" r="37" fill="url(#stickInner)" stroke="#64748B" stroke-width="1.5" stroke-opacity="0.5" />
+    
+    <line x1="256" y1="227" x2="256" y2="237" stroke="#0F172A" stroke-width="4.5" stroke-linecap="round" />
+    <line x1="256" y1="275" x2="256" y2="285" stroke="#0F172A" stroke-width="4.5" stroke-linecap="round" />
+    <line x1="227" y1="256" x2="237" y2="256" stroke="#0F172A" stroke-width="4.5" stroke-linecap="round" />
+    <line x1="275" y1="256" x2="285" y2="256" stroke="#0F172A" stroke-width="4.5" stroke-linecap="round" />
+  </g>
+</svg>
