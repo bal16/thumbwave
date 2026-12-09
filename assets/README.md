@@ -7,7 +7,7 @@ through the commands below.
 |---|---|
 | `master.png` | 2048x2048 master render of the launcher icon (source of truth for the coloured icon). |
 | `ic_stat_thumbwave.svg` | Notification small icon master (flat white silhouette). |
-| `ic_launcher_monochrome.svg` | Themed-icon (Android 13+) silhouette master. Currently unused. |
+| `ic_launcher_monochrome.svg` | Themed-icon (Android 13+) silhouette master (traced from `master.png`). Shipped as `drawable/ic_launcher_monochrome.xml` in `mipmap-anydpi-v33`. |
 | `banner.jpeg`, `master_with_bg*.jpeg` | Store / README artwork. Not shipped in the APK. |
 
 ## Regenerating the launcher icon
@@ -36,3 +36,13 @@ done
 
 `#2A3546` must match `ic_launcher_background` in
 `android/app/src/main/res/values/colors.xml`.
+
+## Regenerating the monochrome / notification silhouette
+
+Both `ic_launcher_monochrome.xml` and `ic_stat_thumbwave.xml` are potrace traces
+of the bright glyph in `master.png` (same 74/108 dp envelope). Rebuild by
+extracting a luminance mask from the tile crop, potracing it to SVG paths, then
+wrapping the paths in a `<vector>` with the 1024-unit potrace coordinates mapped
+via `translate(17,91) scale(0.0072265625,-0.0072265625)` (108dp) or the 24dp
+equivalent (`translate(3.778,20.222) scale(0.016059,-0.016059)`). See the
+generation recipe used in commit `feat(android): add monochrome launcher icon from master art`.
