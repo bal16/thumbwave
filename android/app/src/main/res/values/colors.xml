@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Midpoint of the master_vector.svg background gradient
-         (#1A2436 to #131B2B); VectorDrawable layers need a solid colour. -->
-    <color name="ic_launcher_background">#182335</color>
+    <!-- Matches the background rect of assets/logo_solid.svg. -->
+    <color name="ic_launcher_background">#141E2C</color>
 </resources>

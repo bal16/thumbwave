@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+    <clipPath id="controllerClip">
+      <path d="M 512 350
+               L 448 350
+               C 424 350, 412 326, 382 326
+               C 322 326, 286 374, 268 446
+               L 240 572
+               C 228 634, 250 694, 304 694
+               C 340 694, 366 662, 392 630
+               C 408 610, 424 606, 454 606
+               L 570 606
+               C 600 606, 616 610, 632 630
+               C 658 662, 684 694, 720 694
+               C 774 694, 796 634, 784 572
+               L 756 446
+               C 738 374, 702 326, 642 326
+               C 612 326, 600 350, 576 350
+               Z" />
+    </clipPath>
+
+    <radialGradient id="solidStickDisc" cx="50%" cy="42%" r="58%">
+      <stop offset="0%" stop-color="#2E4159" />
+      <stop offset="75%" stop-color="#22344A" />
+      <stop offset="100%" stop-color="#182535" />
+    </radialGradient>
+  </defs>
+
+  
+  <rect width="1024" height="1024" fill="#141E2C" />
+
+  
+  <g clip-path="url(#controllerClip)">
+    <rect x="0" y="0" width="512" height="1024" fill="#35A5DC" />
+    <rect x="512" y="0" width="512" height="1024" fill="#EAF2F8" />
+  </g>
+
+  
+  <path d="M 332 504 A 110 110 0 0 0 368 594" fill="none" stroke="#141E2C" stroke-width="16" stroke-linecap="round" />
+  <path d="M 372 508 A 82 82 0 0 0 398 572" fill="none" stroke="#141E2C" stroke-width="16" stroke-linecap="round" />
+
+  
+  <path d="M 692 504 A 110 110 0 0 1 656 594" fill="none" stroke="#141E2C" stroke-width="16" stroke-linecap="round" />
+  <path d="M 652 508 A 82 82 0 0 1 626 572" fill="none" stroke="#141E2C" stroke-width="16" stroke-linecap="round" />
+
+  
+  <g id="thumbstick">
+    
+
+    <path d="M 512 406 A 82 82 0 0 0 512 570" fill="none" stroke="#35A5DC" stroke-width="16" />
+    <path d="M 512 406 A 82 82 0 0 1 512 570" fill="none" stroke="#EAF2F8" stroke-width="16" />
+
+    
+    <circle cx="512" cy="488" r="74" fill="#0D1520" />
+    <circle cx="512" cy="488" r="64" fill="url(#solidStickDisc)" stroke="#2A3A50" stroke-width="2" />
+
+    
+    <line x1="512" y1="432" x2="512" y2="450" stroke="#0A0F1A" stroke-width="9" stroke-linecap="round" />
+    <line x1="512" y1="526" x2="512" y2="544" stroke="#0A0F1A" stroke-width="9" stroke-linecap="round" />
+    <line x1="456" y1="488" x2="474" y2="488" stroke="#0A0F1A" stroke-width="9" stroke-linecap="round" />
+    <line x1="550" y1="488" x2="568" y2="488" stroke="#0A0F1A" stroke-width="9" stroke-linecap="round" />
+  </g>
+</svg>

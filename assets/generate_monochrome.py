@@ -1,123 +1,144 @@
 #!/usr/bin/env python3
-"""Generate the monochrome/notification silhouettes from master_vector.svg.
+"""Generate monochrome/notification silhouettes from logo_solid.svg.
 
-The coloured icon is rendered from `master_vector.svg` as PNG layers (see
-README.md). Its gradients cannot be used in an Android VectorDrawable, so the
-themed-icon layer and the notification small icon are simplified derivatives
-of the same geometry, in solid white:
+The coloured icon is rendered from `assets/logo_solid.svg` as PNG layers
+(see README.md). The themed-icon layer and the notification small icon are
+solid-white derivatives of the same geometry:
 
-* main ribbon, inner double-headed arc, one ripple arc per lobe;
-* the thin outer orbit arcs are thickened for the 108dp themed icon and
-  dropped entirely at 24dp, where they would vanish;
-* the knob becomes an annulus with four tick marks (108dp) or a solid disc
-  (24dp).
+* controller body in white, split seam disappears (single colour);
+* grip ripples become transparent negative-space bands (evenOdd holes);
+* the thumbstick disc becomes a transparent hole, with its four tick
+  marks kept as white shapes inside the hole at 108dp (dropped at 24dp,
+  where they would vanish, and the ripple bands are thickened).
+
+One evenOdd path does all of this: body (filled) + ripple bands and disc
+(holes) + ticks (filled again inside the disc hole).
 
 Output: the two SVG masters in assets/ and the two VectorDrawables in
 android/app/src/main/res/drawable/.
 """
+import math
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES = os.path.join(ROOT, "android/app/src/main/res/drawable")
 
-RIBBON = ("M252 164C220 164 198 140 162 142C114 145 92 200 92 256"
-          "C92 312 114 367 162 370C198 372 224 342 266 336"
-          "C226 332 196 356 164 354C126 352 108 304 108 256"
-          "C108 208 126 160 164 158C196 156 218 174 252 164Z")
-INNER_ARC = "M156 190A110 110 0 0 0 156 322"
-HEAD_TOP = "M168 172L134 186L164 208Z"
-HEAD_BOTTOM = "M168 340L164 304L134 326Z"
-RIPPLE = "M181 206A84 84 0 0 0 181 306"
-ORBIT_TOP = "M114 138C148 110 186 112 214 130C230 140 244 144 256 144"
-ORBIT_LEFT = "M94 358C54 298 54 214 94 158"
-ORBIT_LEFT_HEAD = "M100 150L82 162L98 172Z"
-ORBIT_BOTTOM = "M114 378C152 406 192 400 224 378"
-ORBIT_BOTTOM_HEAD = "M232 372L212 373L223 389Z"
+# Controller body outline from logo_solid.svg (1024-space), centre ~(512, 510).
+BODY = ("M512 350L448 350C424 350 412 326 382 326C322 326 286 374 268 446"
+        "L240 572C228 634 250 694 304 694C340 694 366 662 392 630"
+        "C408 610 424 606 454 606L570 606C600 606 616 610 632 630"
+        "C658 662 684 694 720 694C774 694 796 634 784 572L756 446"
+        "C738 374 702 326 642 326C612 326 600 350 576 350Z")
+
+STICK_CX, STICK_CY, STICK_R = 512, 488, 74
+
+# Ripple centreline beziers (start, control, end) from logo_solid.svg arcs.
+RIPPLES = [
+    ((332, 504), (298, 570), (368, 594)),   # left outer
+    ((372, 508), (335, 550), (398, 572)),   # left inner
+    ((692, 504), (726, 570), (656, 594)),   # right outer (mirror)
+    ((652, 508), (689, 550), (626, 572)),   # right inner (mirror)
+]
+
+# Thumbstick ticks: identical 18x9 rects at radius 38..56 from stick centre.
+TICKS = [
+    (507.5, 432, 9, 18),    # top
+    (507.5, 526, 9, 18),    # bottom
+    (456, 483.5, 18, 9),    # left
+    (550, 483.5, 18, 9),    # right
+]
 
 
-def circle(cx, cy, r):
+def bezier_points(p0, p1, p2, n=14):
+    pts = []
+    for i in range(n + 1):
+        t = i / n
+        mt = 1 - t
+        x = mt * mt * p0[0] + 2 * mt * t * p1[0] + t * t * p2[0]
+        y = mt * mt * p0[1] + 2 * mt * t * p1[1] + t * t * p2[1]
+        pts.append((x, y))
+    return pts
+
+
+def band_path(p0, p1, p2, width):
+    """Filled band with round caps around a quadratic bezier centreline."""
+    pts = bezier_points(p0, p1, p2)
+    hw = width / 2.0
+    left, right, tangents = [], [], []
+    for i, (x, y) in enumerate(pts):
+        if i == 0:
+            dx, dy = pts[1][0] - x, pts[1][1] - y
+        elif i == len(pts) - 1:
+            dx, dy = x - pts[-2][0], y - pts[-2][1]
+        else:
+            dx, dy = pts[i + 1][0] - pts[i - 1][0], pts[i + 1][1] - pts[i - 1][1]
+        norm = math.hypot(dx, dy) or 1.0
+        nx, ny = -dy / norm, dx / norm
+        left.append((x + nx * hw, y + ny * hw))
+        right.append((x - nx * hw, y - ny * hw))
+        tangents.append((dx / norm, dy / norm))
+    # Round caps: semicircle from one side of the band around the endpoint
+    # (through the tangent direction) to the other side.
+    def cap(centre, normal, tangent, flip):
+        out = []
+        for k in range(1, 4):
+            th = math.pi * k / 4.0
+            s = -1.0 if flip else 1.0
+            out.append((
+                centre[0] + hw * (s * math.cos(th) * normal[0] + math.sin(th) * tangent[0]),
+                centre[1] + hw * (s * math.cos(th) * normal[1] + math.sin(th) * tangent[1]),
+            ))
+        return out
+
+    outline = list(left)
+    end_normal = (-tangents[-1][1], tangents[-1][0])
+    outline += cap(pts[-1], end_normal, tangents[-1], flip=False)
+    outline += list(reversed(right))
+    # Start cap: from the right side around behind the start point, where
+    # the outward direction is opposite the start tangent.
+    neg_tan = (-tangents[0][0], -tangents[0][1])
+    start_normal = (-tangents[0][1], tangents[0][0])
+    outline += cap(pts[0], start_normal, neg_tan, flip=True)
+    d = "M" + "L".join("%.1f %.1f" % p for p in outline) + "Z"
+    return d
+
+
+def circle_path(cx, cy, r):
     return ("M%d %dA%d %d 0 1 0 %d %dA%d %d 0 1 0 %d %dZ"
             % (cx - r, cy, r, r, cx + r, cy, r, r, cx - r, cy))
 
 
-def rect(x, y, w, h):
-    return "M%d %dH%dV%dH%dZ" % (x, y, x + w, y + h, x)
+def rect_path(x, y, w, h):
+    return "M%g %gH%gV%gH%gZ" % (x, y, x + w, y + h, x)
 
 
-def lobe_elements(orbit_width, inner_width, ripple_width):
-    """(pathData, kind, width) for one lobe; kind is fill/stroke/evenodd."""
-    els = [(RIBBON, "fill", None),
-           (INNER_ARC, "stroke", inner_width),
-           (HEAD_TOP, "fill", None),
-           (HEAD_BOTTOM, "fill", None),
-           (RIPPLE, "stroke", ripple_width)]
-    if orbit_width:
-        els += [(ORBIT_TOP, "stroke", orbit_width),
-                (ORBIT_LEFT, "stroke", orbit_width),
-                (ORBIT_LEFT_HEAD, "fill", None),
-                (ORBIT_BOTTOM, "stroke", orbit_width),
-                (ORBIT_BOTTOM_HEAD, "fill", None)]
-    return els
+def silhouette_path(ripple_width, with_ticks):
+    parts = [BODY]
+    for p0, p1, p2 in RIPPLES:
+        parts.append(band_path(p0, p1, p2, ripple_width))
+    parts.append(circle_path(STICK_CX, STICK_CY, STICK_R))  # disc hole
+    if with_ticks:
+        for x, y, w, h in TICKS:
+            parts.append(rect_path(x, y, w, h))
+    return "".join(parts)
 
 
-def knob_elements(detailed):
-    if detailed:
-        annulus = circle(256, 256, 57) + circle(256, 256, 45)
-        ticks = [rect(252, 217, 8, 13), rect(252, 282, 8, 13),
-                 rect(217, 252, 13, 8), rect(282, 252, 13, 8)]
-        return [(annulus, "evenodd", None), (ticks[0] + ticks[1] + ticks[2] + ticks[3],
-                                            "fill", None)]
-    return [(circle(256, 256, 52), "fill", None)]
-
-
-def render_svg(viewport, elements, knob, scale, translate):
-    def el(d, kind, w):
-        if kind == "fill":
-            return '<path d="%s" fill="#FFFFFF"/>' % d
-        if kind == "evenodd":
-            return '<path d="%s" fill="#FFFFFF" fill-rule="evenodd"/>' % d
-        return ('<path d="%s" fill="none" stroke="#FFFFFF" '
-                'stroke-width="%s" stroke-linecap="round"/>' % (d, w))
-
-    lobe = "".join(el(*e) for e in elements)
+def render_svg(viewport, path_data, scale, tx, ty):
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" '
             'width="%d" height="%d">\n'
-            '<g transform="translate(%s,%s) scale(%s)">%s</g>\n'
-            '<g transform="rotate(180 %s %s)">'
-            '<g transform="translate(%s,%s) scale(%s)">%s</g></g>\n%s\n</svg>\n'
-            % (viewport, viewport, viewport, viewport,
-               translate, translate, scale, lobe,
-               viewport // 2, viewport // 2, translate, translate, scale, lobe,
-               '<g transform="translate(%s,%s) scale(%s)">%s</g>'
-               % (translate, translate, scale, "".join(el(*e) for e in knob))))
+            '<g transform="translate(%g,%g) scale(%g)">'
+            '<path d="%s" fill="#FFFFFF" fill-rule="evenodd"/></g>\n</svg>\n'
+            % (viewport, viewport, viewport, viewport, tx, ty, scale, path_data))
 
 
-def render_xml(viewport, elements, knob, scale, translate, detailed):
-    def el(d, kind, w):
-        common = ""
-        if kind == "fill":
-            attrs = 'android:fillColor="#FFFFFFFF"'
-        elif kind == "evenodd":
-            attrs = ('android:fillColor="#FFFFFFFF"\n'
-                     '            android:fillType="evenOdd"')
-        else:
-            attrs = ('android:fillColor="#00000000"\n'
-                     '            android:strokeColor="#FFFFFFFF"\n'
-                     '            android:strokeWidth="%s"\n'
-                     '            android:strokeLineCap="round"' % w)
-        indent = "        "
-        return ("%s<path\n%s            %s\n%s            android:pathData=\"%s\" />"
-                % (indent, indent, attrs, indent, d))
-
-    mid = viewport // 2
-    lobe = "\n".join(el(*e) for e in elements)
-    knob_xml = "\n".join(el(*e) for e in knob)
-    comment = ("<!-- Themed-icon (Android 13+) monochrome layer: simplified silhouette\n"
-               "     derived from assets/master_vector.svg. Same 80% envelope as the\n"
-               "     coloured foreground so both layers register. -->"
-               if detailed else
-               "<!-- Notification small icon (24dp): simplified silhouette derived\n"
-               "       from assets/master_vector.svg; tinted by the system. -->")
+def render_xml(viewport, path_data, scale, tx, ty, themed):
+    comment = ("<!-- Themed-icon (Android 13+) monochrome layer: solid-white silhouette\n"
+               "     derived from assets/logo_solid.svg (body + negative-space ripples\n"
+               "     and thumbstick disc, tick marks kept inside the disc hole).\n"
+               "     Same envelope as the coloured foreground so both layers register. -->"
+               if themed else
+               "<!-- Notification small icon (24dp): solid-white silhouette derived\n"
+               "       from assets/logo_solid.svg; tinted by the system. -->")
     return ('<?xml version="1.0" encoding="utf-8"?>\n%s\n'
             '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
             '    android:width="%ddp"\n'
@@ -125,50 +146,40 @@ def render_xml(viewport, elements, knob, scale, translate, detailed):
             '    android:viewportWidth="%d"\n'
             '    android:viewportHeight="%d">\n'
             '    <group\n'
-            '        android:rotation="180"\n'
-            '        android:pivotX="%d"\n'
-            '        android:pivotY="%d">\n'
-            '        <group\n'
-            '            android:scaleX="%s"\n'
-            '            android:scaleY="%s"\n'
-            '            android:translateX="%s"\n'
-            '            android:translateY="%s">\n'
-            '%s\n'
-            '        </group>\n'
-            '    </group>\n'
-            '    <group\n'
-            '        android:scaleX="%s"\n'
-            '        android:scaleY="%s"\n'
-            '        android:translateX="%s"\n'
-            '        android:translateY="%s">\n'
-            '%s\n'
+            '        android:scaleX="%g"\n'
+            '        android:scaleY="%g"\n'
+            '        android:translateX="%g"\n'
+            '        android:translateY="%g">\n'
+            '        <path\n'
+            '            android:fillColor="#FFFFFFFF"\n'
+            '            android:fillType="evenOdd"\n'
+            '            android:pathData="%s" />\n'
             '    </group>\n'
             '</vector>\n'
-            % (comment, viewport, viewport, viewport, viewport, mid, mid,
-               scale, scale, translate, translate, lobe,
-               scale, scale, translate, translate, knob_xml))
+            % (comment, viewport, viewport, viewport, viewport,
+               scale, scale, tx, ty, path_data))
 
 
 def main():
-    # Themed icon: orbit arcs thickened from 5.5 to 10 (512-space units).
-    mono_scale, mono_translate = 0.16875, 10.8
-    mono_elements = lobe_elements(orbit_width=10, inner_width=18, ripple_width=16)
-    mono_knob = knob_elements(detailed=True)
+    # Themed icon: same 1.05x envelope as the coloured foreground (see README).
+    scale = 108 / 1024 * 1.05
+    tx, ty = 54 - 512 * scale, 54 - 510 * scale
+    mono_path = silhouette_path(ripple_width=16, with_ticks=True)
 
-    # Notification: no orbit arcs; inner strokes thickened for 24dp.
-    stat_scale, stat_translate = 0.0421875, 1.2
-    stat_elements = lobe_elements(orbit_width=0, inner_width=22, ripple_width=20)
-    stat_knob = knob_elements(detailed=False)
+    # Notification: glyph scaled to ~20dp wide; ripples thickened, ticks dropped.
+    stat_scale = 24 / 1024 * 1.5
+    stat_tx, stat_ty = 12 - 512 * stat_scale, 12 - 510 * stat_scale
+    stat_path = silhouette_path(ripple_width=30, with_ticks=False)
 
     outputs = {
         os.path.join(ROOT, "assets/ic_launcher_monochrome.svg"):
-            render_svg(108, mono_elements, mono_knob, mono_scale, mono_translate),
+            render_svg(108, mono_path, scale, tx, ty),
         os.path.join(ROOT, "assets/ic_stat_thumbwave.svg"):
-            render_svg(24, stat_elements, stat_knob, stat_scale, stat_translate),
+            render_svg(24, stat_path, stat_scale, stat_tx, stat_ty),
         os.path.join(RES, "ic_launcher_monochrome.xml"):
-            render_xml(108, mono_elements, mono_knob, mono_scale, mono_translate, True),
+            render_xml(108, mono_path, scale, tx, ty, True),
         os.path.join(RES, "ic_stat_thumbwave.xml"):
-            render_xml(24, stat_elements, stat_knob, stat_scale, stat_translate, False),
+            render_xml(24, stat_path, stat_scale, stat_tx, stat_ty, False),
     }
     for path, content in outputs.items():
         with open(path, "w") as fh:
