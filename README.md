@@ -154,6 +154,7 @@ cd host && go run ./cmd/thumbwavectl doctor
 ```bash
 cd host
 test -z "$(gofmt -l .)"
+golangci-lint run ./...   # config: host/.golangci.yml
 CGO_ENABLED=0 go build ./...
 go vet ./...
 go test -race ./...
@@ -171,6 +172,7 @@ cd android
 ```bash
 just                  # list all recipes
 just check            # run full host + Android checks (mirrors CI)
+just host-lint        # run golangci-lint (host/.golangci.yml)
 just host-build       # build static CGO_ENABLED=0 binaries into host/bin/
 just fmt              # auto-format Go (gofmt) + Kotlin (ktlint)
 just host-run         # run thumbwaved (e.g. just host-run -log-level debug)

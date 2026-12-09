@@ -29,12 +29,17 @@ host-build:
 host-vet:
     cd host && go vet ./...
 
+# Run golangci-lint on host packages (requires golangci-lint v2 on PATH)
+host-lint:
+    @command -v golangci-lint >/dev/null 2>&1 || { echo "golangci-lint v2 not found on PATH" >&2; exit 1; }
+    cd host && golangci-lint run ./...
+
 # Run Go unit tests with race detector
 host-test:
     cd host && go test -race ./...
 
-# Run full Go host verification (fmt, build, vet, race tests)
-host-check: host-fmt host-build host-vet host-test
+# Run full Go host verification (fmt, lint, build, vet, race tests)
+host-check: host-fmt host-lint host-build host-vet host-test
 
 # Run thumbwaved daemon directly from source
 host-run *args:
