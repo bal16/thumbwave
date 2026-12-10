@@ -46,7 +46,7 @@ import kotlinx.coroutines.withContext
 
 private class ProcessStores(val clientStore: DataStoreClientStore, val settingsStore: DataStoreSettingsStore)
 
-private object ProcessClientStoreHolder {
+private object ProcessStoreHolder {
     private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
 
-        val stores = ProcessClientStoreHolder.get(applicationContext)
+        val stores = ProcessStoreHolder.get(applicationContext)
         clientStore = stores.clientStore
         settingsStore = stores.settingsStore
         mdnsDiscovery = NsdMdnsDiscovery(applicationContext)
