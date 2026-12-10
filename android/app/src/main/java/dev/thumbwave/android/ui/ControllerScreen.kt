@@ -17,8 +17,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -53,6 +55,7 @@ import dev.thumbwave.android.session.ControllerHudMapper
 import dev.thumbwave.android.session.HudSeverity
 import dev.thumbwave.android.session.SessionState
 import dev.thumbwave.android.ui.theme.Dimens
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Full-screen landscape controller surface.
@@ -64,7 +67,7 @@ import dev.thumbwave.android.ui.theme.Dimens
 fun ControllerScreen(
     mapper: ControllerInputMapper,
     snapshotState: State<ControllerSnapshot>,
-    sessionState: SessionState,
+    sessionStateFlow: StateFlow<SessionState>,
     onSnapshotChanged: (ControllerSnapshot) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -120,26 +123,30 @@ fun ControllerScreen(
             val snap = snapshotState.value
             drawController(layout, snap, palette, drawCache)
         }
-        ControllerHudOverlay(
-            sessionState = sessionState,
+        Box(
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .safeDrawingPadding()
-                .padding(top = 6.dp),
-        )
+                .fillMaxSize()
+                .safeDrawingPadding(),
+        ) {
+            ControllerHudOverlay(
+                sessionStateFlow = sessionStateFlow,
+                modifier = Modifier.align(BiasAlignment(horizontalBias = 0f, verticalBias = -0.45f)),
+            )
+        }
     }
 }
 
 @Composable
-private fun ControllerHudOverlay(sessionState: SessionState, modifier: Modifier = Modifier) {
+private fun ControllerHudOverlay(sessionStateFlow: StateFlow<SessionState>, modifier: Modifier = Modifier) {
+    val sessionState by sessionStateFlow.collectAsState()
     val hud = remember(sessionState) { ControllerHudMapper.from(sessionState) }
-    val containerColor = when (hud.severity) {
-        HudSeverity.WARNING -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
-        HudSeverity.NORMAL, HudSeverity.NEUTRAL -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
-    }
-    val contentColor = when (hud.severity) {
-        HudSeverity.WARNING -> MaterialTheme.colorScheme.onErrorContainer
-        HudSeverity.NORMAL, HudSeverity.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+    val (containerColor, contentColor) = when (hud.severity) {
+        HudSeverity.WARNING ->
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f) to
+                MaterialTheme.colorScheme.onErrorContainer
+        HudSeverity.NORMAL, HudSeverity.NEUTRAL ->
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f) to
+                MaterialTheme.colorScheme.onSurfaceVariant
     }
     val summary = remember(hud) {
         listOfNotNull(hud.statusLabel, hud.modeLabel, hud.rttLabel).joinToString(" · ")

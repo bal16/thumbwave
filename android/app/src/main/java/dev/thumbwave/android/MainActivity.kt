@@ -41,6 +41,8 @@ import dev.thumbwave.android.ui.theme.ThumbwaveTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -136,22 +138,22 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            val sessionState by sessionViewModel.state.collectAsState()
-            val hapticSettings by sessionViewModel.settings.collectAsState()
-            val pairedHosts by clientStore.pairedHosts.collectAsState()
-            val discoveredHosts by mdnsDiscovery.hosts.collectAsState()
+            LaunchedEffect(currentScreen) {
+                configureSystemBars(immersive = currentScreen == AppScreen.CONTROLLER)
+            }
 
             // Auto-open ControllerScreen once per new Active session (not on Back-triggered rotation).
-            LaunchedEffect(sessionState) {
-                val active = sessionState as? SessionState.Active
-                if (active != null && sessionViewModel.lastAutoOpenedSessionId != active.sessionId) {
-                    sessionViewModel.lastAutoOpenedSessionId = active.sessionId
-                    pairingError = null
-                    currentScreen = AppScreen.CONTROLLER
-                    configureSystemBars(immersive = true)
-                } else {
-                    configureSystemBars(immersive = currentScreen == AppScreen.CONTROLLER)
-                }
+            LaunchedEffect(sessionViewModel) {
+                sessionViewModel.state
+                    .map { (it as? SessionState.Active)?.sessionId }
+                    .distinctUntilChanged()
+                    .collect { sid ->
+                        if (sid != null && sessionViewModel.lastAutoOpenedSessionId != sid) {
+                            sessionViewModel.lastAutoOpenedSessionId = sid
+                            pairingError = null
+                            currentScreen = AppScreen.CONTROLLER
+                        }
+                    }
             }
 
             ThumbwaveTheme {
@@ -164,7 +166,7 @@ class MainActivity : ComponentActivity() {
                         ControllerScreen(
                             mapper = mapper,
                             snapshotState = snapshotState,
-                            sessionState = sessionState,
+                            sessionStateFlow = sessionViewModel.state,
                             onSnapshotChanged = { next ->
                                 val prev = snapshotState.value
                                 snapshotState.value = next
@@ -174,6 +176,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     AppScreen.SETTINGS -> {
+                        val hapticSettings by sessionViewModel.settings.collectAsState()
                         BackHandler {
                             currentScreen = AppScreen.CONNECT
                         }
@@ -184,6 +187,9 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     AppScreen.CONNECT -> {
+                        val sessionState by sessionViewModel.state.collectAsState()
+                        val pairedHosts by clientStore.pairedHosts.collectAsState()
+                        val discoveredHosts by mdnsDiscovery.hosts.collectAsState()
                         ConnectScreen(
                             sessionState = sessionState,
                             pairedHosts = pairedHosts,
