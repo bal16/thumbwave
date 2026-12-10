@@ -29,3 +29,6 @@ Thumbs.db
 *.swp
 *~
 .envrc
+
+# Dist / Test Bundles
+dist/

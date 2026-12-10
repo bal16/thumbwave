@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+command -v zip >/dev/null 2>&1 || {
+    echo "error: 'zip' command not found" >&2
+    exit 1
+}
+
+THUMBWAVED_BIN="$ROOT_DIR/host/bin/thumbwaved"
+THUMBWAVECTL_BIN="$ROOT_DIR/host/bin/thumbwavectl"
+UDEV_RULES="$ROOT_DIR/host/packaging/udev/99-thumbwave.rules"
+DEBUG_APK="$ROOT_DIR/android/app/build/outputs/apk/debug/app-debug.apk"
+
+for f in "$THUMBWAVED_BIN" "$THUMBWAVECTL_BIN" "$UDEV_RULES" "$DEBUG_APK"; do
+    if [ ! -f "$f" ]; then
+        echo "error: required artifact not found: $f" >&2
+        exit 1
+    fi
+done
+
+ARCH="$(cd "$ROOT_DIR/host" && go env GOARCH)"
+
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+STAGE="$TMP_DIR/thumbwave"
+mkdir -p "$STAGE"
+
+install -m 0755 "$THUMBWAVED_BIN" "$STAGE/thumbwaved"
+install -m 0755 "$THUMBWAVECTL_BIN" "$STAGE/thumbwavectl"
+install -m 0644 "$UDEV_RULES" "$STAGE/99-thumbwave.rules"
+install -m 0644 "$DEBUG_APK" "$STAGE/thumbwave-debug.apk"
+
+cat <<'EOF' > "$STAGE/install.sh"
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+RULES_SRC="$SCRIPT_DIR/99-thumbwave.rules"
+
+if [ ! -f "$RULES_SRC" ]; then
+    echo "error: missing $RULES_SRC" >&2
+    exit 1
+fi
+
+SUDO=""
+if [ "${EUID:-$(id -u)}" -ne 0 ]; then
+    SUDO="sudo"
+fi
+
+$SUDO install -m 0644 "$RULES_SRC" /etc/udev/rules.d/99-thumbwave.rules
+if [ ! -e /dev/uinput ]; then
+    $SUDO modprobe uinput || true
+fi
+$SUDO udevadm control --reload-rules
+if [ -e /dev/uinput ]; then
+    $SUDO udevadm trigger /dev/uinput
+fi
+if [ -e /dev/uhid ]; then
+    $SUDO udevadm trigger /dev/uhid
+fi
+
+echo "Installed /etc/udev/rules.d/99-thumbwave.rules."
+echo "Next steps:"
+echo "  1. Verify permissions: ./thumbwavectl doctor"
+echo "  2. For headless/SSH sessions, add your user to 'input' and re-login:"
+echo "     sudo usermod -aG input \"\$USER\""
+EOF
+chmod 0755 "$STAGE/install.sh"
+bash -n "$STAGE/install.sh"
+
+cat <<'EOF' > "$STAGE/README.md"
+# Thumbwave Test Bundle
+
+Self-contained test bundle for Thumbwave (Linux host + Android client).
+
+## Contents
+
+- `thumbwaved` — Thumbwave Linux host daemon (static `CGO_ENABLED=0` binary)
+- `thumbwavectl` — Thumbwave host CLI (`pair`, `status`, `devices`, `revoke`, `doctor`)
+- `99-thumbwave.rules` — udev rules granting non-root access to `/dev/uinput` and `/dev/uhid`
+- `install.sh` — helper script to install `99-thumbwave.rules` and reload udev
+- `thumbwave-debug.apk` — Android debug client APK
+- `README.md` — this guide
+
+## Requirements
+
+- Linux `x86_64` host with `uinput` kernel support
+- Android 11+ (`minSdk 30`) device
+- Same Wi-Fi LAN (5 GHz recommended) or USB tethering
+
+## 1. Host Permissions (One-Time)
+
+Install udev rules (uses `sudo` if not already root) and verify:
+
+```bash
+./install.sh
+./thumbwavectl doctor
+```
+
+## 2. Install Android APK
+
+Sideload `thumbwave-debug.apk` directly on your phone, or install via ADB:
+
+```bash
+adb install -r thumbwave-debug.apk
+```
+
+## 3. Start Host Daemon
+
+Run `thumbwaved` as your regular user (never as root):
+
+```bash
+./thumbwaved
+```
+
+Useful flags:
+- `-log-level debug|info|warn|error` (default: `info`)
+- `-name <label>` — custom host display name
+- `-tcp <addr>` — TCP control listen address (default: `:47800`)
+- `-udp <addr>` — UDP data listen address (default: `:47801`)
+- `-no-mdns` — disable mDNS advertisement
+
+## 4. Pair Android Client
+
+In a second terminal while `thumbwaved` is running:
+
+```bash
+./thumbwavectl pair
+```
+
+Scan the terminal QR code in the Thumbwave Android app, or copy-paste the printed `thumbwave://pair?...` URI.
+
+## 5. Manage & Play
+
+- Check daemon status: `./thumbwavectl status`
+- List paired devices: `./thumbwavectl devices`
+- Revoke a device: `./thumbwavectl revoke <id>`
+- In-app Settings: toggle UI Haptics / Game Haptics, adjust Rumble Intensity, and switch `RumbleStrategy` live without reconnecting.
+
+## Troubleshooting
+
+- **Cannot connect / no mDNS discovery:** Allow TCP `47800`, UDP `47801`, and mDNS UDP `5353` in your host firewall.
+- **Headless / SSH `/dev/uinput` permission denied:** Run `sudo usermod -aG input "$USER"`, then log out and back in.
+- **High Wi-Fi latency / jitter:** Prefer 5 GHz Wi-Fi (or wired host) or use USB tethering for lowest latency.
+EOF
+chmod 0644 "$STAGE/README.md"
+
+mkdir -p "$ROOT_DIR/dist"
+OUT_ZIP="$ROOT_DIR/dist/thumbwave-test-linux-${ARCH}.zip"
+rm -f "$OUT_ZIP"
+(cd "$TMP_DIR" && zip -q -r "$OUT_ZIP" thumbwave)
+
+echo "Created $OUT_ZIP"
+ls -lh "$OUT_ZIP"

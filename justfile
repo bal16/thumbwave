@@ -91,7 +91,11 @@ android-install:
 android-logs:
     @pid="$(adb shell pidof -s dev.thumbwave.android)" || { echo "dev.thumbwave.android is not running" >&2; exit 1; }; adb logcat --pid="$pid"
 
-# Remove host binaries and Android build outputs
+# Remove host binaries, test bundles, and Android build outputs
 clean:
-    rm -rf host/bin
+    rm -rf host/bin dist
     cd android && ./gradlew clean
+
+# Package host binaries, udev rules, install.sh, README, and debug APK into dist/
+package-test: host-build android-build
+    ./scripts/package-test.sh
