@@ -10,6 +10,7 @@ import dev.thumbwave.android.haptics.HapticCapabilities
 import dev.thumbwave.android.haptics.RumbleMixer
 import dev.thumbwave.android.haptics.UiHapticsEngine
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 class SessionViewModel(
     transport: SessionTransport,
@@ -43,12 +44,15 @@ class AppSessionViewModel(
     transport: SessionTransport,
     wifiLock: WifiLockController,
     trustStore: TrustStore,
+    private val settingsStore: DataStoreSettingsStore,
 ) : ViewModel() {
 
     val hapticCapabilities: HapticCapabilities
     val uiHaptics: UiHapticsEngine
     val rumbleMixer: RumbleMixer
     val controller: SessionController
+
+    val settings: StateFlow<HapticSettings> get() = settingsStore.settings
 
     init {
         val (vibrator, probedCaps) = AndroidHapticPlatform.probe(appContext.applicationContext)
@@ -70,6 +74,21 @@ class AppSessionViewModel(
             wifiLock = wifiLock,
             trustStore = trustStore,
         )
+        applyHapticSettings(settingsStore.settings.value)
+        viewModelScope.launch {
+            settingsStore.settings.collect { applyHapticSettings(it) }
+        }
+    }
+
+    fun updateSettings(transform: (HapticSettings) -> HapticSettings) {
+        settingsStore.update(transform)
+    }
+
+    private fun applyHapticSettings(s: HapticSettings) {
+        uiHaptics.setEnabled(s.uiHapticsEnabled)
+        rumbleMixer.setGameHapticsEnabled(s.gameHapticsEnabled)
+        rumbleMixer.setGameIntensity(s.rumbleIntensity)
+        rumbleMixer.setStrategy(s.rumbleStrategy)
     }
 
     val state: StateFlow<SessionState> get() = controller.state

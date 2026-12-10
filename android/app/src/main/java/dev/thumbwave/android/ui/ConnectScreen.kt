@@ -54,6 +54,7 @@ fun ConnectScreen(
     onForgetHost: (String) -> Unit,
     onDisconnect: () -> Unit,
     onOpenController: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var manualUri by rememberSaveable { mutableStateOf("") }
@@ -91,11 +92,22 @@ fun ConnectScreen(
                         text = "Thumbwave",
                         style = MaterialTheme.typography.headlineSmall,
                     )
-                    OutlinedButton(
-                        onClick = onOpenController,
-                        modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.BadgeSpacing),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(if (isActive) "Open Controller" else "Test Controller")
+                        TextButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
+                        ) {
+                            Text("Settings")
+                        }
+                        OutlinedButton(
+                            onClick = onOpenController,
+                            modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
+                        ) {
+                            Text(if (isActive) "Open Controller" else "Test Controller")
+                        }
                     }
                 }
             }

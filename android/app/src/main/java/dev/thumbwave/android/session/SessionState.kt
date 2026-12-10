@@ -70,6 +70,7 @@ sealed interface SessionState {
         val activeMode: String,
         val sessionId: UInt,
         val failsafeTripped: Boolean = false,
+        val rttMs: Int? = null,
     ) : SessionState
 
     data class Reconnecting(val host: HostEndpoint, val attempt: Int) : SessionState

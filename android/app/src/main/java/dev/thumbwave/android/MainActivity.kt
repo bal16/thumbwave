@@ -29,12 +29,14 @@ import dev.thumbwave.android.net.NsdMdnsDiscovery
 import dev.thumbwave.android.session.AppSessionViewModel
 import dev.thumbwave.android.session.ClientIdentity
 import dev.thumbwave.android.session.DataStoreClientStore
+import dev.thumbwave.android.session.DataStoreSettingsStore
 import dev.thumbwave.android.session.HostEndpoint
 import dev.thumbwave.android.session.PairingUriParser
 import dev.thumbwave.android.session.SessionState
 import dev.thumbwave.android.ui.ConnectScreen
 import dev.thumbwave.android.ui.ControllerScreen
 import dev.thumbwave.android.ui.QrPairingScanner
+import dev.thumbwave.android.ui.SettingsScreen
 import dev.thumbwave.android.ui.theme.ThumbwaveTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,17 +44,29 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private class ProcessStores(val clientStore: DataStoreClientStore, val settingsStore: DataStoreSettingsStore)
+
 private object ProcessClientStoreHolder {
     private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
-    private var instance: DataStoreClientStore? = null
+    private var instance: ProcessStores? = null
 
-    fun get(context: android.content.Context): DataStoreClientStore = instance ?: synchronized(this) {
-        instance ?: DataStoreClientStore.create(context.applicationContext, storeScope).also {
-            instance = it
+    fun get(context: android.content.Context): ProcessStores = instance ?: synchronized(this) {
+        instance ?: run {
+            val ds = DataStoreClientStore.createDataStore(context.applicationContext, storeScope)
+            ProcessStores(
+                clientStore = DataStoreClientStore(ds, storeScope),
+                settingsStore = DataStoreSettingsStore(ds, storeScope),
+            ).also { instance = it }
         }
     }
+}
+
+private enum class AppScreen {
+    CONNECT,
+    SETTINGS,
+    CONTROLLER,
 }
 
 class MainActivity : ComponentActivity() {
@@ -61,22 +75,27 @@ class MainActivity : ComponentActivity() {
     private val snapshotState = mutableStateOf(ControllerSnapshot.NEUTRAL)
 
     private lateinit var clientStore: DataStoreClientStore
+    private lateinit var settingsStore: DataStoreSettingsStore
     private lateinit var mdnsDiscovery: NsdMdnsDiscovery
     private lateinit var sessionViewModel: AppSessionViewModel
     private lateinit var transmitter: InputTransmitter
 
-    private var showController by mutableStateOf(false)
+    private var currentScreen by mutableStateOf(AppScreen.CONNECT)
     private var pairingError by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        showController = savedInstanceState?.getBoolean(KEY_SHOW_CONTROLLER, false) ?: false
+        currentScreen = savedInstanceState?.getString(KEY_CURRENT_SCREEN)
+            ?.let { name -> AppScreen.entries.firstOrNull { it.name == name } }
+            ?: AppScreen.CONNECT
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
 
-        clientStore = ProcessClientStoreHolder.get(applicationContext)
+        val stores = ProcessClientStoreHolder.get(applicationContext)
+        clientStore = stores.clientStore
+        settingsStore = stores.settingsStore
         mdnsDiscovery = NsdMdnsDiscovery(applicationContext)
 
         sessionViewModel = ViewModelProvider(
@@ -88,6 +107,7 @@ class MainActivity : ComponentActivity() {
                     transport = NetSessionTransport(),
                     wifiLock = AndroidWifiLockController(applicationContext),
                     trustStore = clientStore,
+                    settingsStore = settingsStore,
                 ) as T
             },
         )[AppSessionViewModel::class.java]
@@ -95,6 +115,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching {
                 clientStore.initialize()
+                settingsStore.initialize()
                 clientStore.loadOrCreatePrivateKey()
             }
         }
@@ -116,6 +137,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val sessionState by sessionViewModel.state.collectAsState()
+            val hapticSettings by sessionViewModel.settings.collectAsState()
             val pairedHosts by clientStore.pairedHosts.collectAsState()
             val discoveredHosts by mdnsDiscovery.hosts.collectAsState()
 
@@ -125,52 +147,69 @@ class MainActivity : ComponentActivity() {
                 if (active != null && sessionViewModel.lastAutoOpenedSessionId != active.sessionId) {
                     sessionViewModel.lastAutoOpenedSessionId = active.sessionId
                     pairingError = null
-                    showController = true
+                    currentScreen = AppScreen.CONTROLLER
                     configureSystemBars(immersive = true)
                 } else {
-                    configureSystemBars(immersive = showController)
+                    configureSystemBars(immersive = currentScreen == AppScreen.CONTROLLER)
                 }
             }
 
             ThumbwaveTheme {
-                if (showController) {
-                    BackHandler {
-                        showController = false
-                        configureSystemBars(immersive = false)
+                when (currentScreen) {
+                    AppScreen.CONTROLLER -> {
+                        BackHandler {
+                            currentScreen = AppScreen.CONNECT
+                            configureSystemBars(immersive = false)
+                        }
+                        ControllerScreen(
+                            mapper = mapper,
+                            snapshotState = snapshotState,
+                            sessionState = sessionState,
+                            onSnapshotChanged = { next ->
+                                val prev = snapshotState.value
+                                snapshotState.value = next
+                                sessionViewModel.rumbleMixer.onControllerSnapshot(prev, next)
+                                transmitter.update(next)
+                            },
+                        )
                     }
-                    ControllerScreen(
-                        mapper = mapper,
-                        snapshotState = snapshotState,
-                        onSnapshotChanged = { next ->
-                            val prev = snapshotState.value
-                            snapshotState.value = next
-                            sessionViewModel.rumbleMixer.onControllerSnapshot(prev, next)
-                            transmitter.update(next)
-                        },
-                    )
-                } else {
-                    ConnectScreen(
-                        sessionState = sessionState,
-                        pairedHosts = pairedHosts,
-                        discoveredHosts = discoveredHosts,
-                        pairingError = pairingError,
-                        onScanQr = {
-                            pairingError = null
-                            QrPairingScanner.scan(
-                                context = this@MainActivity,
-                                onResult = { raw -> pairWithUri(raw) },
-                                onError = { msg -> pairingError = msg },
-                            )
-                        },
-                        onPairUri = { raw -> pairWithUri(raw) },
-                        onConnectHost = { endpoint -> connectToHost(endpoint) },
-                        onForgetHost = { hostId -> forgetHost(hostId) },
-                        onDisconnect = { sessionViewModel.controller.disconnect() },
-                        onOpenController = {
-                            showController = true
-                            configureSystemBars(immersive = true)
-                        },
-                    )
+                    AppScreen.SETTINGS -> {
+                        BackHandler {
+                            currentScreen = AppScreen.CONNECT
+                        }
+                        SettingsScreen(
+                            settings = hapticSettings,
+                            onUpdateSettings = sessionViewModel::updateSettings,
+                            onBack = { currentScreen = AppScreen.CONNECT },
+                        )
+                    }
+                    AppScreen.CONNECT -> {
+                        ConnectScreen(
+                            sessionState = sessionState,
+                            pairedHosts = pairedHosts,
+                            discoveredHosts = discoveredHosts,
+                            pairingError = pairingError,
+                            onScanQr = {
+                                pairingError = null
+                                QrPairingScanner.scan(
+                                    context = this@MainActivity,
+                                    onResult = { raw -> pairWithUri(raw) },
+                                    onError = { msg -> pairingError = msg },
+                                )
+                            },
+                            onPairUri = { raw -> pairWithUri(raw) },
+                            onConnectHost = { endpoint -> connectToHost(endpoint) },
+                            onForgetHost = { hostId -> forgetHost(hostId) },
+                            onDisconnect = { sessionViewModel.controller.disconnect() },
+                            onOpenController = {
+                                currentScreen = AppScreen.CONTROLLER
+                                configureSystemBars(immersive = true)
+                            },
+                            onOpenSettings = {
+                                currentScreen = AppScreen.SETTINGS
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -238,7 +277,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean(KEY_SHOW_CONTROLLER, showController)
+        outState.putString(KEY_CURRENT_SCREEN, currentScreen.name)
     }
 
     override fun onStart() {
@@ -274,7 +313,7 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            configureSystemBars(immersive = showController)
+            configureSystemBars(immersive = currentScreen == AppScreen.CONTROLLER)
         }
     }
 
@@ -295,6 +334,6 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val KEY_SHOW_CONTROLLER = "show_controller"
+        private const val KEY_CURRENT_SCREEN = "current_screen"
     }
 }

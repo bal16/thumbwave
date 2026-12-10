@@ -359,6 +359,68 @@ class SessionControllerTest {
         assertEquals(SessionController.ERROR_NAME_UNSUPPORTED_VERSION, errMsg.name)
     }
 
+    @Test
+    fun matchingPongPopulatesRttMsAndPeriodicPingUpdatesIt() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val env = TestEnv(this, dispatcher)
+        val conn = env.connectToActive()
+
+        val firstPing = conn.sentUdp.filterIsInstance<UdpMessage.Ping>().last()
+        advanceTimeBy(14)
+        conn.pushUdp(UdpMessage.Pong(token = firstPing.token, tsUs = firstPing.tsUs, peerTsUs = 999UL))
+        runCurrent()
+
+        val active1 = env.controller.state.value as SessionState.Active
+        assertEquals(14, active1.rttMs)
+
+        // Mismatched token PONG is ignored
+        conn.pushUdp(UdpMessage.Pong(token = firstPing.token + 99u, tsUs = 0UL, peerTsUs = 0UL))
+        runCurrent()
+        assertEquals(14, (env.controller.state.value as SessionState.Active).rttMs)
+
+        // Advance to t=100ms so pingJob sends its next PING and switches to 1 Hz RTT pings
+        advanceTimeBy(SessionController.UDP_BIND_PING_INTERVAL_MS - 14)
+        runCurrent()
+        val pingsAfterBind = conn.sentUdp.filterIsInstance<UdpMessage.Ping>()
+        val secondPing = pingsAfterBind.last()
+        advanceTimeBy(23)
+        conn.pushUdp(UdpMessage.Pong(token = secondPing.token, tsUs = secondPing.tsUs, peerTsUs = 2000UL))
+        runCurrent()
+        assertEquals(23, (env.controller.state.value as SessionState.Active).rttMs)
+
+        // Periodic 1 Hz ping sends after RTT_PING_INTERVAL_MS while host UDP keeps link alive
+        val countBeforeRttInterval = conn.sentUdp.count { it is UdpMessage.Ping }
+        repeat(2) {
+            advanceTimeBy(400)
+            conn.pushUdp(UdpMessage.Ping(token = (50 + it).toUInt(), tsUs = 1000UL))
+            runCurrent()
+        }
+        advanceTimeBy(SessionController.RTT_PING_INTERVAL_MS - 800)
+        runCurrent()
+        val thirdPing = conn.sentUdp.filterIsInstance<UdpMessage.Ping>().last()
+        assertTrue(conn.sentUdp.count { it is UdpMessage.Ping } > countBeforeRttInterval)
+        // Future tsUs PONG is ignored
+        conn.pushUdp(
+            UdpMessage.Pong(
+                token = thirdPing.token,
+                tsUs = (thirdPing.tsUs + 500_000UL),
+                peerTsUs = 3000UL,
+            ),
+        )
+        runCurrent()
+        assertEquals(23, (env.controller.state.value as SessionState.Active).rttMs)
+
+        // Failsafe clears RTT to null
+        advanceTimeBy(SessionController.FAILSAFE_TIMEOUT_MS)
+        runCurrent()
+        val tripped = env.controller.state.value as SessionState.Active
+        assertTrue(tripped.failsafeTripped)
+        assertEquals(null, tripped.rttMs)
+
+        env.controller.disconnect()
+        runCurrent()
+    }
+
     private fun TestEnv.connectToActive(sessionId: Long = 0x11223344L): FakeSessionConnection {
         val conn = transport.enqueueConnection()
         controller.connect(TEST_HOST, TEST_IDENTITY)

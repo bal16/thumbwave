@@ -1,0 +1,126 @@
+package dev.thumbwave.android.session
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
+import dev.thumbwave.android.haptics.RumbleStrategy
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class DataStoreSettingsStoreTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private fun openStore(file: File): Pair<DataStoreSettingsStore, CoroutineScope> {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val ds = PreferenceDataStoreFactory.create(scope = scope) { file }
+        return DataStoreSettingsStore(ds, scope) to scope
+    }
+
+    @Test
+    fun defaultsToEnabledSplitByCharacterAndFullIntensity() = runTest {
+        val file = File(tempFolder.newFolder(), "settings.preferences_pb")
+        val (store, scope) = openStore(file)
+        store.initialize()
+
+        assertEquals(
+            HapticSettings(
+                uiHapticsEnabled = true,
+                gameHapticsEnabled = true,
+                rumbleIntensity = 1.0f,
+                rumbleStrategy = RumbleStrategy.SPLIT_BY_CHARACTER,
+            ),
+            store.settings.value,
+        )
+        scope.coroutineContext[Job]!!.cancelAndJoin()
+    }
+
+    @Test
+    fun persistsUpdatedSettingsAcrossSimulatedRestart() = runTest {
+        val file = File(tempFolder.newFolder(), "settings.preferences_pb")
+        val (store1, scope1) = openStore(file)
+        store1.initialize()
+
+        store1.update {
+            it.copy(
+                uiHapticsEnabled = false,
+                gameHapticsEnabled = false,
+                rumbleIntensity = 0.45f,
+                rumbleStrategy = RumbleStrategy.COMBINED,
+            )
+        }
+        store1.awaitPendingWrites()
+        scope1.coroutineContext[Job]!!.cancelAndJoin()
+
+        val (store2, scope2) = openStore(file)
+        store2.initialize()
+        assertEquals(
+            HapticSettings(
+                uiHapticsEnabled = false,
+                gameHapticsEnabled = false,
+                rumbleIntensity = 0.45f,
+                rumbleStrategy = RumbleStrategy.COMBINED,
+            ),
+            store2.settings.value,
+        )
+        scope2.coroutineContext[Job]!!.cancelAndJoin()
+    }
+
+    @Test
+    fun sanitizesInvalidIntensityAndUnknownStrategyString() = runTest {
+        val file = File(tempFolder.newFolder(), "settings.preferences_pb")
+        val scope1 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val ds1 = PreferenceDataStoreFactory.create(scope = scope1) { file }
+        ds1.edit { prefs ->
+            prefs[DataStoreSettingsStore.KEY_RUMBLE_INTENSITY] = 2.5f
+            prefs[DataStoreSettingsStore.KEY_RUMBLE_STRATEGY] = "UNKNOWN_STRATEGY"
+        }
+        scope1.coroutineContext[Job]!!.cancelAndJoin()
+
+        val (store, scope2) = openStore(file)
+        store.initialize()
+        assertEquals(1.0f, store.settings.value.rumbleIntensity, 0.0001f)
+        assertEquals(RumbleStrategy.SPLIT_BY_CHARACTER, store.settings.value.rumbleStrategy)
+
+        store.update { it.copy(rumbleIntensity = Float.NaN) }
+        assertEquals(0.0f, store.settings.value.rumbleIntensity, 0.0001f)
+
+        store.update { it.copy(rumbleIntensity = -0.3f) }
+        assertEquals(0.0f, store.settings.value.rumbleIntensity, 0.0001f)
+        store.awaitPendingWrites()
+        scope2.coroutineContext[Job]!!.cancelAndJoin()
+    }
+
+    @Test
+    fun rapidSequentialUpdatesPersistFinalState() = runTest {
+        val file = File(tempFolder.newFolder(), "settings.preferences_pb")
+        val (store1, scope1) = openStore(file)
+        store1.initialize()
+
+        for (i in 1..20) {
+            store1.update {
+                it.copy(
+                    rumbleIntensity = i / 20f,
+                    rumbleStrategy = if (i % 2 == 0) RumbleStrategy.DOMINANT else RumbleStrategy.COMBINED,
+                )
+            }
+        }
+        store1.awaitPendingWrites()
+        scope1.coroutineContext[Job]!!.cancelAndJoin()
+
+        val (store2, scope2) = openStore(file)
+        store2.initialize()
+        assertEquals(1.0f, store2.settings.value.rumbleIntensity, 0.0001f)
+        assertEquals(RumbleStrategy.DOMINANT, store2.settings.value.rumbleStrategy)
+        scope2.coroutineContext[Job]!!.cancelAndJoin()
+    }
+}

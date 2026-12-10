@@ -3,15 +3,22 @@ package dev.thumbwave.android.ui
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -28,6 +35,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import dev.thumbwave.android.input.ButtonShape
 import dev.thumbwave.android.input.ControllerButtons
 import dev.thumbwave.android.input.ControllerInputMapper
@@ -41,6 +49,10 @@ import dev.thumbwave.android.input.leftStickActive
 import dev.thumbwave.android.input.ltPressed
 import dev.thumbwave.android.input.rightStickActive
 import dev.thumbwave.android.input.rtPressed
+import dev.thumbwave.android.session.ControllerHudMapper
+import dev.thumbwave.android.session.HudSeverity
+import dev.thumbwave.android.session.SessionState
+import dev.thumbwave.android.ui.theme.Dimens
 
 /**
  * Full-screen landscape controller surface.
@@ -52,6 +64,7 @@ import dev.thumbwave.android.input.rtPressed
 fun ControllerScreen(
     mapper: ControllerInputMapper,
     snapshotState: State<ControllerSnapshot>,
+    sessionState: SessionState,
     onSnapshotChanged: (ControllerSnapshot) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -89,22 +102,59 @@ fun ControllerScreen(
     val strokeWidthPx = density.density * ControllerMetrics.StrokeDp
     val drawCache = remember(strokeWidthPx) { ControllerDrawCache(strokeWidthPx) }
 
-    Canvas(
-        modifier = modifier
-            .fillMaxSize()
-            .background(palette.surface)
-            .systemGestureExclusion()
-            .semantics { contentDescription = "Gamepad controller surface" }
-            .controllerPointerInput(
-                insets = safeInsets,
-                snapshot = snapshotState,
-                onSnapshotChanged = onSnapshotChanged,
-                mapper = mapper,
-            ),
+    Box(modifier = modifier.fillMaxSize()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.surface)
+                .systemGestureExclusion()
+                .semantics { contentDescription = "Gamepad controller surface" }
+                .controllerPointerInput(
+                    insets = safeInsets,
+                    snapshot = snapshotState,
+                    onSnapshotChanged = onSnapshotChanged,
+                    mapper = mapper,
+                ),
+        ) {
+            val layout = drawCache.layoutFor(size.width, size.height, safeInsets)
+            val snap = snapshotState.value
+            drawController(layout, snap, palette, drawCache)
+        }
+        ControllerHudOverlay(
+            sessionState = sessionState,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .safeDrawingPadding()
+                .padding(top = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun ControllerHudOverlay(sessionState: SessionState, modifier: Modifier = Modifier) {
+    val hud = remember(sessionState) { ControllerHudMapper.from(sessionState) }
+    val containerColor = when (hud.severity) {
+        HudSeverity.WARNING -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+        HudSeverity.NORMAL, HudSeverity.NEUTRAL -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+    }
+    val contentColor = when (hud.severity) {
+        HudSeverity.WARNING -> MaterialTheme.colorScheme.onErrorContainer
+        HudSeverity.NORMAL, HudSeverity.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val summary = remember(hud) {
+        listOfNotNull(hud.statusLabel, hud.modeLabel, hud.rttLabel).joinToString(" · ")
+    }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(999.dp),
+        color = containerColor,
+        contentColor = contentColor,
     ) {
-        val layout = drawCache.layoutFor(size.width, size.height, safeInsets)
-        val snap = snapshotState.value
-        drawController(layout, snap, palette, drawCache)
+        Text(
+            text = summary,
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            modifier = Modifier.padding(horizontal = Dimens.RowSpacing, vertical = Dimens.BadgePaddingV),
+        )
     }
 }
 

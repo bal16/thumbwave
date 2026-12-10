@@ -202,14 +202,15 @@ class DataStoreClientStore(private val dataStore: DataStore<Preferences>, privat
         private val KEY_PAIRED_HOSTS = stringPreferencesKey("paired_hosts_json")
         private val json = Json { ignoreUnknownKeys = true }
 
-        fun create(context: Context, scope: CoroutineScope): DataStoreClientStore {
-            val ds = PreferenceDataStoreFactory.create(
+        fun createDataStore(context: Context, scope: CoroutineScope): DataStore<Preferences> =
+            PreferenceDataStoreFactory.create(
                 corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
                 scope = scope,
             ) {
                 File(context.applicationContext.filesDir, "datastore/$STORE_FILE_NAME")
             }
-            return DataStoreClientStore(ds, scope)
-        }
+
+        fun create(context: Context, scope: CoroutineScope): DataStoreClientStore =
+            DataStoreClientStore(createDataStore(context, scope), scope)
     }
 }

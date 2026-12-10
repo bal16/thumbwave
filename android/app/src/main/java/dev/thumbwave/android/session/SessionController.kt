@@ -356,17 +356,19 @@ class SessionController(
     private suspend fun runActiveLoops(gen: Long, host: HostEndpoint, conn: SessionConnection): SessionOutcome =
         coroutineScope {
             val pongReceived = AtomicBoolean(false)
+            val pendingPingToken = AtomicReference<UInt?>(null)
             val lastHostUdpMs = AtomicLong(clockMs())
             val failsafeTripped = AtomicBoolean(false)
             val outcome = AtomicReference(SessionOutcome.RETRY)
 
-            val bindPingJob = launch {
-                while (isActive && !pongReceived.get()) {
+            val pingJob = launch {
+                while (isActive) {
                     val tok = pingToken.getAndIncrement().toUInt()
+                    pendingPingToken.set(tok)
                     runCatching {
                         conn.sendUdp(UdpMessage.Ping(token = tok, tsUs = clockMs().toULong() * 1000UL))
                     }
-                    delay(UDP_BIND_PING_INTERVAL_MS)
+                    delay(if (pongReceived.get()) RTT_PING_INTERVAL_MS else UDP_BIND_PING_INTERVAL_MS)
                 }
             }
 
@@ -377,7 +379,11 @@ class SessionController(
                         if (failsafeTripped.compareAndSet(false, true)) {
                             vibrator.stopAll()
                             _state.update { current ->
-                                if (current is SessionState.Active) current.copy(failsafeTripped = true) else current
+                                if (current is SessionState.Active) {
+                                    current.copy(failsafeTripped = true, rttMs = null)
+                                } else {
+                                    current
+                                }
                             }
                         }
                         delay(FAILSAFE_POLL_MS)
@@ -410,6 +416,16 @@ class SessionController(
                         }
                         is UdpMessage.Pong -> {
                             pongReceived.set(true)
+                            if (pendingPingToken.get() == msg.token) {
+                                val nowMs = clockMs()
+                                val sentMs = (msg.tsUs / 1000UL).toLong()
+                                if (sentMs in 0L..nowMs) {
+                                    val rtt = (nowMs - sentMs).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                                    _state.update { current ->
+                                        if (current is SessionState.Active) current.copy(rttMs = rtt) else current
+                                    }
+                                }
+                            }
                         }
                         is UdpMessage.Rumble -> {
                             if (!isPaused) {
@@ -445,7 +461,7 @@ class SessionController(
             }
 
             controlJob.join()
-            bindPingJob.cancel()
+            pingJob.cancel()
             failsafeJob.cancel()
             udpJob.cancel()
             outcome.get()
@@ -454,6 +470,7 @@ class SessionController(
     companion object {
         const val PROTOCOL_VERSION = 0
         const val UDP_BIND_PING_INTERVAL_MS = 100L
+        const val RTT_PING_INTERVAL_MS = 1_000L
         const val FAILSAFE_TIMEOUT_MS = 500L
         private const val FAILSAFE_POLL_MS = 50L
         const val RECONNECT_INITIAL_DELAY_MS = 500L
