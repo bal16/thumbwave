@@ -9,7 +9,10 @@ import dev.thumbwave.android.haptics.AndroidUiHapticDriver
 import dev.thumbwave.android.haptics.HapticCapabilities
 import dev.thumbwave.android.haptics.RumbleMixer
 import dev.thumbwave.android.haptics.UiHapticsEngine
+import dev.thumbwave.android.motion.AndroidMotionCapturer
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 class SessionViewModel(
@@ -51,6 +54,9 @@ class AppSessionViewModel(
     val uiHaptics: UiHapticsEngine
     val rumbleMixer: RumbleMixer
     val controller: SessionController
+    val motionCapturer: AndroidMotionCapturer
+
+    private val isLifecycleActive = MutableStateFlow(false)
 
     val settings: StateFlow<HapticSettings> get() = settingsStore.settings
 
@@ -74,9 +80,31 @@ class AppSessionViewModel(
             wifiLock = wifiLock,
             trustStore = trustStore,
         )
+        motionCapturer = AndroidMotionCapturer(
+            context = appContext.applicationContext,
+            onMotion = controller::sendMotion,
+        )
         applyHapticSettings(settingsStore.settings.value)
         viewModelScope.launch {
             settingsStore.settings.collect { applyHapticSettings(it) }
+        }
+        viewModelScope.launch {
+            combine(controller.motionConfig, isLifecycleActive) { cfg, active ->
+                cfg to active
+            }.collect { (cfg, active) ->
+                if (active && cfg.enabled) {
+                    motionCapturer.start(cfg.clampedTargetHz())
+                } else {
+                    motionCapturer.stop()
+                }
+            }
+        }
+    }
+
+    fun setMotionLifecycleActive(active: Boolean) {
+        isLifecycleActive.value = active
+        if (!active) {
+            motionCapturer.stop()
         }
     }
 
@@ -98,6 +126,7 @@ class AppSessionViewModel(
     var lastAutoOpenedSessionId: UInt? = null
 
     override fun onCleared() {
+        motionCapturer.stop()
         rumbleMixer.onPause()
         controller.disconnect()
         super.onCleared()

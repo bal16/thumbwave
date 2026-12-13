@@ -4,6 +4,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
+import android.view.Surface
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -171,6 +172,10 @@ class MainActivity : ComponentActivity() {
                                 val prev = snapshotState.value
                                 snapshotState.value = next
                                 sessionViewModel.rumbleMixer.onControllerSnapshot(prev, next)
+                                sessionViewModel.motionCapturer.updateLtPressed(next.lt >= 64u)
+                                sessionViewModel.motionCapturer.updateRotation(
+                                    display?.rotation ?: Surface.ROTATION_0,
+                                )
                                 transmitter.update(next)
                             },
                         )
@@ -277,7 +282,11 @@ class MainActivity : ComponentActivity() {
         ClientIdentity(
             staticPriv = priv,
             deviceName = deviceName,
-            caps = sessionViewModel.hapticCapabilities.toClientCapsPayload(androidSdk = Build.VERSION.SDK_INT),
+            caps = sessionViewModel.hapticCapabilities.toClientCapsPayload(
+                sensors = sessionViewModel.motionCapturer.sensorsBitmask,
+                maxSensorHz = sessionViewModel.motionCapturer.maxSensorHz,
+                androidSdk = Build.VERSION.SDK_INT,
+            ),
         )
     }
 
@@ -295,12 +304,15 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         sessionViewModel.rumbleMixer.onResume()
         sessionViewModel.controller.onResume()
+        sessionViewModel.motionCapturer.updateRotation(display?.rotation ?: Surface.ROTATION_0)
+        sessionViewModel.setMotionLifecycleActive(true)
         transmitter.start()
     }
 
     override fun onPause() {
         val neutral = mapper.onCancel()
         snapshotState.value = neutral
+        sessionViewModel.setMotionLifecycleActive(false)
         sessionViewModel.rumbleMixer.onPause()
         transmitter.resetToNeutral()
         transmitter.stop()
@@ -309,6 +321,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        sessionViewModel.setMotionLifecycleActive(false)
         mdnsDiscovery.stop()
         if (!isChangingConfigurations) {
             sessionViewModel.controller.onStop()

@@ -1,5 +1,6 @@
 package dev.thumbwave.android.session
 
+import dev.thumbwave.android.motion.MotionConfig
 import dev.thumbwave.android.net.ControlMessage
 import dev.thumbwave.android.net.UdpMessage
 import java.util.Base64
@@ -33,6 +34,9 @@ class SessionController(
 ) {
     private val _state = MutableStateFlow<SessionState>(SessionState.Disconnected())
     val state: StateFlow<SessionState> = _state.asStateFlow()
+
+    private val _motionConfig = MutableStateFlow(MotionConfig())
+    val motionConfig: StateFlow<MotionConfig> = _motionConfig.asStateFlow()
 
     private var sessionJob: Job? = null
     private val sessionGen = AtomicLong(0L)
@@ -69,6 +73,7 @@ class SessionController(
         isPaused = false
         lastTarget = null
         resumeTarget = null
+        _motionConfig.value = MotionConfig()
         closeGracefully(code = "user_disconnect")
         wifiLock.release()
         _state.value = SessionState.Disconnected(DisconnectReason.USER_DISCONNECT)
@@ -89,6 +94,15 @@ class SessionController(
             lt = lt,
             rt = rt,
         )
+        scope.launch(ioDispatcher) {
+            runCatching { conn.sendUdp(msg) }
+        }
+    }
+
+    fun sendMotion(msg: UdpMessage.Motion) {
+        if (isPaused || !_motionConfig.value.enabled) return
+        val conn = activeConnection.get() ?: return
+        if (_state.value !is SessionState.Active) return
         scope.launch(ioDispatcher) {
             runCatching { conn.sendUdp(msg) }
         }
@@ -119,6 +133,7 @@ class SessionController(
     fun onStop() {
         isPaused = true
         vibrator.stopAll()
+        _motionConfig.value = MotionConfig()
         val shouldAutoReconnect = when (_state.value) {
             is SessionState.Handshaking,
             is SessionState.Connected,
@@ -317,6 +332,7 @@ class SessionController(
             return SessionOutcome.RETRY
         } finally {
             vibrator.stopAll()
+            _motionConfig.value = MotionConfig()
             activeConnection.compareAndSet(conn, null)
             if (gracefulCloseConn.get() !== conn) {
                 conn.close()
@@ -442,6 +458,12 @@ class SessionController(
                     val msg = conn.receiveControl() ?: break
                     when (msg) {
                         is ControlMessage.StopAll -> vibrator.stopAll(msg.rumbleSeq)
+                        is ControlMessage.SetMotionConfig -> {
+                            _motionConfig.value = MotionConfig(
+                                enabled = msg.enabled,
+                                targetHz = msg.targetHz.coerceIn(MotionConfig.MIN_HZ, MotionConfig.MAX_HZ),
+                            )
+                        }
                         is ControlMessage.ControlError -> {
                             handleControlError(gen, host, msg, duringPairing = false)
                             outcome.set(SessionOutcome.TERMINAL)

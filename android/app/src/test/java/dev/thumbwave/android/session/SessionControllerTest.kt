@@ -1,5 +1,6 @@
 package dev.thumbwave.android.session
 
+import dev.thumbwave.android.motion.MotionConfig
 import dev.thumbwave.android.net.ClientCapsPayload
 import dev.thumbwave.android.net.ControlMessage
 import dev.thumbwave.android.net.RumbleOp
@@ -443,6 +444,108 @@ class SessionControllerTest {
         )
         testScope.runCurrent()
         return conn
+    }
+
+    @Test
+    fun setMotionConfigUpdatesStateSendMotionAndResetsOnLifecycle() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val env = TestEnv(this, dispatcher)
+
+        assertEquals(MotionConfig(enabled = false, targetHz = 100), env.controller.motionConfig.value)
+
+        val sampleMotion = UdpMessage.Motion(
+            tsUs = 1234UL,
+            accelX = 0f,
+            accelY = 0f,
+            accelZ = 9.8f,
+            gyroX = 0.1f,
+            gyroY = 0.2f,
+            gyroZ = 0.3f,
+            rotation = 0u,
+        )
+
+        // Dropped when disconnected
+        env.controller.sendMotion(sampleMotion)
+        runCurrent()
+
+        val conn = env.connectToActive()
+        assertEquals(MotionConfig(enabled = false, targetHz = 100), env.controller.motionConfig.value)
+
+        // Dropped when motionConfig is disabled
+        env.controller.sendMotion(sampleMotion)
+        runCurrent()
+        assertTrue(conn.sentUdp.filterIsInstance<UdpMessage.Motion>().isEmpty())
+
+        // Host enables motion with out-of-range targetHz -> clamped to 200
+        conn.pushControl(ControlMessage.SetMotionConfig(enabled = true, targetHz = 500))
+        runCurrent()
+        assertEquals(MotionConfig(enabled = true, targetHz = 200), env.controller.motionConfig.value)
+
+        // Active + enabled + not paused -> sent over UDP
+        env.controller.sendMotion(sampleMotion)
+        runCurrent()
+        assertEquals(listOf(sampleMotion), conn.sentUdp.filterIsInstance<UdpMessage.Motion>())
+
+        // Paused -> dropped silently
+        env.controller.onPause()
+        env.controller.sendMotion(sampleMotion)
+        runCurrent()
+        assertEquals(1, conn.sentUdp.filterIsInstance<UdpMessage.Motion>().size)
+
+        // Resumed -> sent again
+        env.controller.onResume()
+        env.controller.sendMotion(sampleMotion)
+        runCurrent()
+        assertEquals(2, conn.sentUdp.filterIsInstance<UdpMessage.Motion>().size)
+
+        // Disconnect resets motionConfig
+        env.controller.disconnect()
+        runCurrent()
+        assertEquals(MotionConfig(enabled = false, targetHz = 100), env.controller.motionConfig.value)
+    }
+
+    @Test
+    fun motionConfigResetsOnStopAndAttemptEnd() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val env = TestEnv(this, dispatcher)
+
+        val conn1 = env.connectToActive()
+        conn1.pushControl(ControlMessage.SetMotionConfig(enabled = true, targetHz = 150))
+        runCurrent()
+        assertEquals(MotionConfig(enabled = true, targetHz = 150), env.controller.motionConfig.value)
+
+        env.controller.onStop()
+        runCurrent()
+        assertEquals(MotionConfig(enabled = false, targetHz = 100), env.controller.motionConfig.value)
+
+        // Reconnect, enable motion, then host closes control channel (attempt ends)
+        val conn2 = env.transport.enqueueConnection()
+        env.controller.onResume()
+        runCurrent()
+        conn2.pushControl(
+            ControlMessage.ServerHello(
+                protocolVersion = 0,
+                hostName = "linux-pc",
+                supportedModes = listOf("generic"),
+                udpPort = 47801,
+            ),
+        )
+        conn2.pushControl(
+            ControlMessage.SlotAssigned(
+                slotIndex = 0,
+                activeMode = "generic",
+                sessionId = 0x11223344L,
+                udpMasterSecret = TEST_SECRET_B64,
+            ),
+        )
+        runCurrent()
+        conn2.pushControl(ControlMessage.SetMotionConfig(enabled = true, targetHz = 120))
+        runCurrent()
+        assertEquals(MotionConfig(enabled = true, targetHz = 120), env.controller.motionConfig.value)
+
+        conn2.pushControl(ControlMessage.Disconnect(code = "host_shutdown"))
+        runCurrent()
+        assertEquals(MotionConfig(enabled = false, targetHz = 100), env.controller.motionConfig.value)
     }
 
     private class TestEnv(
