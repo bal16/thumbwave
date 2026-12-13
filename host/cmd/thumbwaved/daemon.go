@@ -102,6 +102,7 @@ func NewDaemon(cfg DaemonConfig) (*Daemon, error) {
 		}
 		cfg.HostName = h
 	}
+	explicitStateDir := cfg.StateDir != ""
 	if cfg.TCPAddr == "" {
 		cfg.TCPAddr = defaultTCPAddr
 	}
@@ -130,7 +131,7 @@ func NewDaemon(cfg DaemonConfig) (*Daemon, error) {
 
 	profilePath := cfg.ProfilePath
 	if profilePath == "" {
-		if cfg.StateDir != "" {
+		if explicitStateDir {
 			profilePath = filepath.Join(cfg.StateDir, "profiles.json")
 		} else {
 			profilePath = profile.DefaultPath()

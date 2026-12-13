@@ -3,6 +3,7 @@ package session
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net"
 	"sync"
@@ -98,15 +99,15 @@ func (s *Session) ApplyProfile(mode string, motionEnabled bool, targetHz uint16,
 	s.SetMode(effectiveMode)
 
 	enabled := motionEnabled && effectiveMode == dsuSessionMode
-	if err := s.nc.WriteControl(transport.SetMotionConfig{
+	if err := writeControlBounded(s.nc, transport.SetMotionConfig{
 		Enabled:  enabled,
 		TargetHz: targetHz,
-	}); err != nil {
-		return err
+	}, 2*time.Second); err != nil {
+		return fmt.Errorf("write SetMotionConfig: %w", err)
 	}
 	if len(syncPayload) > 0 {
-		if err := s.nc.WriteControl(transport.ProfileSync{Profile: syncPayload}); err != nil {
-			return err
+		if err := writeControlBounded(s.nc, transport.ProfileSync{Profile: syncPayload}, 2*time.Second); err != nil {
+			return fmt.Errorf("write ProfileSync: %w", err)
 		}
 	}
 	return nil
@@ -486,6 +487,21 @@ func clampDurationMs(d time.Duration) uint16 {
 		return math.MaxUint16
 	}
 	return uint16(ms)
+}
+
+func writeControlBounded(nc *transport.NoiseConn, msg transport.ControlMessage, timeout time.Duration) error {
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- nc.WriteControl(msg)
+	}()
+	select {
+	case err := <-errCh:
+		return err
+	case <-time.After(timeout):
+		_ = nc.Close()
+		<-errCh
+		return errors.New("control write timeout")
+	}
 }
 
 func bestEffortWriteControl(nc *transport.NoiseConn, msg transport.ControlMessage) {

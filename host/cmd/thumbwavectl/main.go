@@ -177,8 +177,8 @@ func runProfile(ctx context.Context, args []string, client *control.Client, stdo
 		if err := pfs.Parse(args[1:]); err != nil {
 			return 2
 		}
-		if *hz < 0 || *hz > profile.MaxMotionHz {
-			_, _ = fmt.Fprintf(stderr, "error: hz must be 0..%d\n", profile.MaxMotionHz)
+		if *hz < 1 || *hz > profile.MaxMotionHz {
+			_, _ = fmt.Fprintf(stderr, "error: hz must be 1..%d\n", profile.MaxMotionHz)
 			return 2
 		}
 		created, err := client.CreateProfile(ctx, profile.Profile{

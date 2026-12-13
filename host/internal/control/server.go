@@ -142,6 +142,7 @@ func NewServer(sockPath string, api API) (*Server, error) {
 		writeJSON(w, http.StatusOK, ProfilesResponse{ActiveID: activeID, Profiles: profiles})
 	})
 	mux.HandleFunc("POST /v1/profiles", func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 64*1024)
 		var req profile.Profile
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSONError(w, http.StatusBadRequest, "invalid JSON body")
@@ -155,6 +156,7 @@ func NewServer(sockPath string, api API) (*Server, error) {
 		writeJSON(w, http.StatusCreated, created)
 	})
 	mux.HandleFunc("PUT /v1/profiles/active", func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 64*1024)
 		var req struct {
 			ID string `json:"id"`
 		}
