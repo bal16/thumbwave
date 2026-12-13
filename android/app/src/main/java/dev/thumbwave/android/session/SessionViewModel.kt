@@ -10,6 +10,7 @@ import dev.thumbwave.android.haptics.HapticCapabilities
 import dev.thumbwave.android.haptics.RumbleMixer
 import dev.thumbwave.android.haptics.UiHapticsEngine
 import dev.thumbwave.android.motion.AndroidMotionCapturer
+import dev.thumbwave.android.motion.MotionActivationMode
 import dev.thumbwave.android.motion.MotionConfig
 import dev.thumbwave.android.motion.MotionProcessor
 import dev.thumbwave.android.motion.MotionSettings
@@ -73,6 +74,10 @@ class AppSessionViewModel(
     private val _calibrationState = MutableStateFlow(CalibrationStatus.IDLE)
     val calibrationState: StateFlow<CalibrationStatus> = _calibrationState.asStateFlow()
 
+    @Volatile
+    private var syncedDeadzoneRadPerSec: Float = MotionSettings().deadzoneRadPerSec
+    private var lastSyncedProfileId: String? = null
+
     val settings: StateFlow<HapticSettings> get() = settingsStore.settings
     val profileState: StateFlow<ProfileSyncState?> get() = controller.profileState
 
@@ -110,6 +115,34 @@ class AppSessionViewModel(
         applyHapticSettings(settingsStore.settings.value)
         viewModelScope.launch {
             settingsStore.settings.collect { applyHapticSettings(it) }
+        }
+        viewModelScope.launch {
+            controller.profileState.collect { sync ->
+                if (sync == null) {
+                    lastSyncedProfileId = null
+                    return@collect
+                }
+                if (sync.active.id == lastSyncedProfileId) return@collect
+                lastSyncedProfileId = sync.active.id
+                val motion = sync.active.motion
+                syncedDeadzoneRadPerSec = motion.deadzone.takeIf { it.isFinite() && it >= 0f }
+                    ?: MotionSettings().deadzoneRadPerSec
+                if (motion.enabled) {
+                    val mode = when (motion.activation.lowercase()) {
+                        "hold_lt" -> MotionActivationMode.HOLD_LT
+                        "off" -> MotionActivationMode.OFF
+                        else -> MotionActivationMode.ALWAYS_ON
+                    }
+                    settingsStore.update {
+                        it.copy(
+                            motionActivationMode = mode,
+                            motionSensitivity = motion.sensitivity,
+                        )
+                    }
+                } else {
+                    applyHapticSettings(settingsStore.settings.value)
+                }
+            }
         }
         viewModelScope.launch {
             combine(controller.motionConfig, isLifecycleActive, calibratingFlow) { cfg, active, cal ->
@@ -164,6 +197,7 @@ class AppSessionViewModel(
             MotionSettings(
                 activationMode = s.motionActivationMode,
                 sensitivity = s.motionSensitivity,
+                deadzoneRadPerSec = syncedDeadzoneRadPerSec,
             ),
         )
         motionCapturer.setGyroBias(s.gyroBiasX, s.gyroBiasY, s.gyroBiasZ)

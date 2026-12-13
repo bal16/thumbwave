@@ -34,6 +34,7 @@ import dev.thumbwave.android.motion.MotionActivationMode
 import dev.thumbwave.android.session.CalibrationStatus
 import dev.thumbwave.android.session.HapticSettings
 import dev.thumbwave.android.session.ProfileSyncState
+import dev.thumbwave.android.ui.components.ProfileSelectorCard
 import dev.thumbwave.android.ui.theme.Dimens
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -195,48 +196,11 @@ fun SettingsScreen(
             }
 
             if (profileState != null) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = Dimens.CardShape,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(Dimens.CardPadding)
-                            .selectableGroup(),
-                        verticalArrangement = Arrangement.spacedBy(Dimens.SectionSpacing),
-                    ) {
-                        Text(
-                            text = "Host Profile",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        for (profile in profileState.profiles) {
-                            val selected = profile.id == profileState.active.id
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = Dimens.MinTouchTarget)
-                                    .selectable(
-                                        selected = selected,
-                                        onClick = { onSelectProfile(profile.id) },
-                                        role = Role.RadioButton,
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
-                            ) {
-                                RadioButton(selected = selected, onClick = null)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = profile.name, style = MaterialTheme.typography.bodyLarge)
-                                    Text(
-                                        text = profile.mode,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                ProfileSelectorCard(
+                    title = "Host Profile",
+                    profileState = profileState,
+                    onSelectProfile = onSelectProfile,
+                )
             }
 
             Card(
