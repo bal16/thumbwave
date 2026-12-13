@@ -15,6 +15,8 @@ import dev.thumbwave.android.motion.MotionConfig
 import dev.thumbwave.android.motion.MotionProcessor
 import dev.thumbwave.android.motion.MotionSettings
 import dev.thumbwave.android.session.ProfileSyncState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -106,6 +108,8 @@ class AppSessionViewModel(
             onMotion = controller::sendMotion,
             processor = MotionProcessor(
                 onCalibrationComplete = { bx, by, bz ->
+                    calibrationTimeoutJob?.cancel()
+                    calibrationTimeoutJob = null
                     calibratingFlow.value = false
                     _calibrationState.value = CalibrationStatus.COMPLETED
                     settingsStore.update { it.copy(gyroBiasX = bx, gyroBiasY = by, gyroBiasZ = bz) }
@@ -122,12 +126,13 @@ class AppSessionViewModel(
                     lastSyncedProfileId = null
                     return@collect
                 }
-                if (sync.active.id == lastSyncedProfileId) return@collect
+                val prevId = lastSyncedProfileId
+                if (sync.active.id == prevId) return@collect
                 lastSyncedProfileId = sync.active.id
                 val motion = sync.active.motion
                 syncedDeadzoneRadPerSec = motion.deadzone.takeIf { it.isFinite() && it >= 0f }
                     ?: MotionSettings().deadzoneRadPerSec
-                if (motion.enabled) {
+                if (prevId != null && motion.enabled) {
                     val mode = when (motion.activation.lowercase()) {
                         "hold_lt" -> MotionActivationMode.HOLD_LT
                         "off" -> MotionActivationMode.OFF
@@ -158,9 +163,13 @@ class AppSessionViewModel(
         }
     }
 
+    private var calibrationTimeoutJob: Job? = null
+
     fun setMotionLifecycleActive(active: Boolean) {
         isLifecycleActive.value = active
         if (!active) {
+            calibrationTimeoutJob?.cancel()
+            calibrationTimeoutJob = null
             calibratingFlow.value = false
             motionCapturer.cancelCalibration()
             if (_calibrationState.value == CalibrationStatus.CALIBRATING) {
@@ -182,6 +191,15 @@ class AppSessionViewModel(
         _calibrationState.value = CalibrationStatus.CALIBRATING
         calibratingFlow.value = true
         motionCapturer.startCalibration()
+        calibrationTimeoutJob?.cancel()
+        calibrationTimeoutJob = viewModelScope.launch {
+            delay(CALIBRATION_TIMEOUT_MS)
+            if (_calibrationState.value == CalibrationStatus.CALIBRATING) {
+                calibratingFlow.value = false
+                motionCapturer.cancelCalibration()
+                _calibrationState.value = CalibrationStatus.IDLE
+            }
+        }
     }
 
     fun updateSettings(transform: (HapticSettings) -> HapticSettings) {
@@ -210,9 +228,14 @@ class AppSessionViewModel(
     var lastAutoOpenedSessionId: UInt? = null
 
     override fun onCleared() {
+        calibrationTimeoutJob?.cancel()
         motionCapturer.stop()
         rumbleMixer.onPause()
         controller.disconnect()
         super.onCleared()
+    }
+
+    private companion object {
+        const val CALIBRATION_TIMEOUT_MS = 2_500L
     }
 }
