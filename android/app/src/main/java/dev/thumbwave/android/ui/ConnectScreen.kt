@@ -92,22 +92,11 @@ fun ConnectScreen(
                         text = "Thumbwave",
                         style = MaterialTheme.typography.headlineSmall,
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.BadgeSpacing),
-                        verticalAlignment = Alignment.CenterVertically,
+                    TextButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
                     ) {
-                        TextButton(
-                            onClick = onOpenSettings,
-                            modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
-                        ) {
-                            Text("Settings")
-                        }
-                        OutlinedButton(
-                            onClick = onOpenController,
-                            modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
-                        ) {
-                            Text(if (isActive) "Open Controller" else "Test Controller")
-                        }
+                        Text("Settings")
                     }
                 }
             }
@@ -118,6 +107,7 @@ fun ConnectScreen(
                     isActive = isActive,
                     showDisconnect = canDisconnect,
                     onDisconnect = onDisconnect,
+                    onOpenController = onOpenController,
                 )
             }
 
