@@ -13,7 +13,12 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -546,6 +551,49 @@ class SessionControllerTest {
         conn2.pushControl(ControlMessage.Disconnect(code = "host_shutdown"))
         runCurrent()
         assertEquals(MotionConfig(enabled = false, targetHz = 100), env.controller.motionConfig.value)
+    }
+
+    @Test
+    fun profileSyncUpdatesStateAndSelectProfileSendsWithoutReconnecting() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val env = TestEnv(this, dispatcher)
+
+        val conn = env.connectToActive()
+        val syncJson = """
+            {
+              "active": {
+                "id": "eden-motion",
+                "name": "Eden Motion",
+                "mode": "generic_dsu",
+                "built_in": true,
+                "motion": {"enabled": true, "target_hz": 100, "activation": "always_on", "sensitivity": 1.0, "deadzone": 0.02}
+              },
+              "profiles": [
+                {"id": "default-generic", "name": "Default Generic", "mode": "generic", "built_in": true},
+                {"id": "eden-motion", "name": "Eden Motion", "mode": "generic_dsu", "built_in": true}
+              ]
+            }
+        """.trimIndent()
+        conn.pushControl(ControlMessage.ProfileSync(Json.parseToJsonElement(syncJson)))
+        runCurrent()
+
+        val pState = env.controller.profileState.value
+        assertNotNull(pState)
+        assertEquals("eden-motion", pState!!.active.id)
+        assertEquals(2, pState.profiles.size)
+        val activeState = env.controller.state.value as SessionState.Active
+        assertEquals("generic_dsu", activeState.activeMode)
+
+        env.controller.selectProfile("default-generic")
+        runCurrent()
+        val sent = conn.sentControl.filterIsInstance<ControlMessage.ProfileSync>()
+        assertEquals(1, sent.size)
+        assertEquals("default-generic", sent[0].profile.jsonObject["select_id"]?.jsonPrimitive?.content)
+        assertTrue(env.controller.state.value is SessionState.Active)
+
+        env.controller.disconnect()
+        runCurrent()
+        assertNull(env.controller.profileState.value)
     }
 
     private class TestEnv(

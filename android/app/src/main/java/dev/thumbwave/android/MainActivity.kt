@@ -182,6 +182,8 @@ class MainActivity : ComponentActivity() {
                     }
                     AppScreen.SETTINGS -> {
                         val hapticSettings by sessionViewModel.settings.collectAsState()
+                        val profileState by sessionViewModel.profileState.collectAsState()
+                        val calibrationState by sessionViewModel.calibrationState.collectAsState()
                         BackHandler {
                             currentScreen = AppScreen.CONNECT
                         }
@@ -189,10 +191,16 @@ class MainActivity : ComponentActivity() {
                             settings = hapticSettings,
                             onUpdateSettings = sessionViewModel::updateSettings,
                             onBack = { currentScreen = AppScreen.CONNECT },
+                            profileState = profileState,
+                            onSelectProfile = sessionViewModel::selectProfile,
+                            calibrationState = calibrationState,
+                            hasGyro = sessionViewModel.motionCapturer.hasGyro,
+                            onCalibrateGyro = sessionViewModel::startGyroCalibration,
                         )
                     }
                     AppScreen.CONNECT -> {
                         val sessionState by sessionViewModel.state.collectAsState()
+                        val profileState by sessionViewModel.profileState.collectAsState()
                         val pairedHosts by clientStore.pairedHosts.collectAsState()
                         val discoveredHosts by mdnsDiscovery.hosts.collectAsState()
                         ConnectScreen(
@@ -219,6 +227,8 @@ class MainActivity : ComponentActivity() {
                             onOpenSettings = {
                                 currentScreen = AppScreen.SETTINGS
                             },
+                            profileState = profileState,
+                            onSelectProfile = sessionViewModel::selectProfile,
                         )
                     }
                 }

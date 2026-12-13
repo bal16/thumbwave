@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -29,8 +30,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import dev.thumbwave.android.haptics.RumbleStrategy
+import dev.thumbwave.android.motion.MotionActivationMode
+import dev.thumbwave.android.session.CalibrationStatus
 import dev.thumbwave.android.session.HapticSettings
+import dev.thumbwave.android.session.ProfileSyncState
 import dev.thumbwave.android.ui.theme.Dimens
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -40,6 +45,11 @@ fun SettingsScreen(
     onUpdateSettings: ((HapticSettings) -> HapticSettings) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    profileState: ProfileSyncState? = null,
+    onSelectProfile: (String) -> Unit = {},
+    calibrationState: CalibrationStatus = CalibrationStatus.IDLE,
+    hasGyro: Boolean = true,
+    onCalibrateGyro: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -183,6 +193,158 @@ fun SettingsScreen(
                     }
                 }
             }
+
+            if (profileState != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = Dimens.CardShape,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(Dimens.CardPadding)
+                            .selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.SectionSpacing),
+                    ) {
+                        Text(
+                            text = "Host Profile",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        for (profile in profileState.profiles) {
+                            val selected = profile.id == profileState.active.id
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = Dimens.MinTouchTarget)
+                                    .selectable(
+                                        selected = selected,
+                                        onClick = { onSelectProfile(profile.id) },
+                                        role = Role.RadioButton,
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
+                            ) {
+                                RadioButton(selected = selected, onClick = null)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(text = profile.name, style = MaterialTheme.typography.bodyLarge)
+                                    Text(
+                                        text = profile.mode,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = Dimens.CardShape,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(Dimens.CardPadding),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.SectionSpacing),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.SectionSpacing),
+                    ) {
+                        Text(
+                            text = "Motion Activation",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        for (option in MOTION_ACTIVATION_OPTIONS) {
+                            val selected = settings.motionActivationMode == option.mode
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = Dimens.MinTouchTarget)
+                                    .selectable(
+                                        selected = selected,
+                                        onClick = {
+                                            onUpdateSettings { it.copy(motionActivationMode = option.mode) }
+                                        },
+                                        role = Role.RadioButton,
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
+                            ) {
+                                RadioButton(selected = selected, onClick = null)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(text = option.title, style = MaterialTheme.typography.bodyLarge)
+                                    Text(
+                                        text = option.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Motion Sensitivity",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = String.format(Locale.US, "%.2fx", settings.motionSensitivity),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Slider(
+                        value = settings.motionSensitivity,
+                        onValueChange = { value ->
+                            onUpdateSettings { it.copy(motionSensitivity = value) }
+                        },
+                        valueRange = 0.2f..2.5f,
+                        enabled = settings.motionActivationMode != MotionActivationMode.OFF,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Gyro Calibration",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = calibrationFeedbackText(calibrationState, hasGyro, settings),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onCalibrateGyro,
+                            enabled = hasGyro && calibrationState != CalibrationStatus.CALIBRATING,
+                            modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
+                        ) {
+                            Text(
+                                if (calibrationState == CalibrationStatus.CALIBRATING) {
+                                    "Calibrating..."
+                                } else {
+                                    "Calibrate Gyro"
+                                },
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -230,3 +392,34 @@ private val STRATEGY_OPTIONS = listOf(
         subtitle = "Plays whichever motor is stronger",
     ),
 )
+
+private data class MotionActivationOption(val mode: MotionActivationMode, val title: String, val subtitle: String)
+
+private val MOTION_ACTIVATION_OPTIONS = listOf(
+    MotionActivationOption(
+        mode = MotionActivationMode.ALWAYS_ON,
+        title = "Always-On (Default)",
+        subtitle = "Stream gyro/accel continuously when active",
+    ),
+    MotionActivationOption(
+        mode = MotionActivationMode.HOLD_LT,
+        title = "Hold LT",
+        subtitle = "Stream motion only while holding LT",
+    ),
+    MotionActivationOption(
+        mode = MotionActivationMode.OFF,
+        title = "Off",
+        subtitle = "Pause client motion output",
+    ),
+)
+
+private fun calibrationFeedbackText(status: CalibrationStatus, hasGyro: Boolean, settings: HapticSettings): String =
+    when {
+        !hasGyro -> "No gyroscope detected on this device"
+        status == CalibrationStatus.CALIBRATING -> "Keep phone still for 1 second..."
+        status == CalibrationStatus.COMPLETED -> "Calibrated (bias saved)"
+        status == CalibrationStatus.NO_GYRO -> "No gyroscope detected on this device"
+        settings.gyroBiasX != 0f || settings.gyroBiasY != 0f || settings.gyroBiasZ != 0f ->
+            "Saved bias offset active"
+        else -> "Place phone flat and tap Calibrate Gyro (1s)"
+    }

@@ -259,4 +259,28 @@ class MotionProcessorTest {
         assertNotNull(fallback)
         assertEquals(0.25f, fallback!!.gyroX, 1e-5f)
     }
+
+    @Test
+    fun setGyroBiasAndCalibrationCallbackPersistAndSubtractBias() {
+        var callbackBias: Triple<Float, Float, Float>? = null
+        val processor = MotionProcessor(
+            initialSettings = MotionSettings(deadzoneRadPerSec = 0f),
+            onCalibrationComplete = { x, y, z -> callbackBias = Triple(x, y, z) },
+        )
+
+        processor.setGyroBias(0.10f, -0.05f, 0.02f)
+        val restored = processor.processSample(1000L, 0f, 0f, 9.8f, 0.25f, -0.05f, 0.02f, 0, false, 100L)
+        assertNotNull(restored)
+        assertEquals(0.15f, restored!!.gyroX, 1e-5f)
+        assertEquals(0.0f, restored.gyroY, 1e-5f)
+        assertEquals(0.0f, restored.gyroZ, 1e-5f)
+
+        processor.startCalibration(nowMs = 1000L)
+        assertNull(processor.processSample(2000L, 0f, 0f, 9.8f, 0.30f, 0.10f, -0.20f, 0, false, 1200L))
+        assertNull(processor.processSample(3000L, 0f, 0f, 9.8f, 0.50f, 0.30f, -0.40f, 0, false, 2000L))
+        assertNotNull(callbackBias)
+        assertEquals(0.40f, callbackBias!!.first, 1e-5f)
+        assertEquals(0.20f, callbackBias!!.second, 1e-5f)
+        assertEquals(-0.30f, callbackBias!!.third, 1e-5f)
+    }
 }

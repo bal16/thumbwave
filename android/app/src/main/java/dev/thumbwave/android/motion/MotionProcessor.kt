@@ -3,7 +3,10 @@ package dev.thumbwave.android.motion
 import dev.thumbwave.android.net.UdpMessage
 import kotlin.math.abs
 
-class MotionProcessor(initialSettings: MotionSettings = MotionSettings()) {
+class MotionProcessor(
+    initialSettings: MotionSettings = MotionSettings(),
+    private val onCalibrationComplete: ((Float, Float, Float) -> Unit)? = null,
+) {
     @Volatile
     private var settings: MotionSettings = initialSettings
 
@@ -24,6 +27,14 @@ class MotionProcessor(initialSettings: MotionSettings = MotionSettings()) {
     @Synchronized
     fun updateSettings(newSettings: MotionSettings) {
         settings = newSettings
+    }
+
+    @Synchronized
+    fun setGyroBias(x: Float, y: Float, z: Float) {
+        if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return
+        biasX = x
+        biasY = y
+        biasZ = z
     }
 
     @Synchronized
@@ -72,6 +83,7 @@ class MotionProcessor(initialSettings: MotionSettings = MotionSettings()) {
                 biasY = (sumY / sampleCount).toFloat()
                 biasZ = (sumZ / sampleCount).toFloat()
                 calibrating = false
+                onCalibrationComplete?.invoke(biasX, biasY, biasZ)
             }
             return null
         }

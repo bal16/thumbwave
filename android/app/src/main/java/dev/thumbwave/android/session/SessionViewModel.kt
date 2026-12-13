@@ -10,10 +10,22 @@ import dev.thumbwave.android.haptics.HapticCapabilities
 import dev.thumbwave.android.haptics.RumbleMixer
 import dev.thumbwave.android.haptics.UiHapticsEngine
 import dev.thumbwave.android.motion.AndroidMotionCapturer
+import dev.thumbwave.android.motion.MotionConfig
+import dev.thumbwave.android.motion.MotionProcessor
+import dev.thumbwave.android.motion.MotionSettings
+import dev.thumbwave.android.session.ProfileSyncState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+
+enum class CalibrationStatus {
+    IDLE,
+    CALIBRATING,
+    COMPLETED,
+    NO_GYRO,
+}
 
 class SessionViewModel(
     transport: SessionTransport,
@@ -57,8 +69,12 @@ class AppSessionViewModel(
     val motionCapturer: AndroidMotionCapturer
 
     private val isLifecycleActive = MutableStateFlow(false)
+    private val calibratingFlow = MutableStateFlow(false)
+    private val _calibrationState = MutableStateFlow(CalibrationStatus.IDLE)
+    val calibrationState: StateFlow<CalibrationStatus> = _calibrationState.asStateFlow()
 
     val settings: StateFlow<HapticSettings> get() = settingsStore.settings
+    val profileState: StateFlow<ProfileSyncState?> get() = controller.profileState
 
     init {
         val (vibrator, probedCaps) = AndroidHapticPlatform.probe(appContext.applicationContext)
@@ -83,17 +99,25 @@ class AppSessionViewModel(
         motionCapturer = AndroidMotionCapturer(
             context = appContext.applicationContext,
             onMotion = controller::sendMotion,
+            processor = MotionProcessor(
+                onCalibrationComplete = { bx, by, bz ->
+                    calibratingFlow.value = false
+                    _calibrationState.value = CalibrationStatus.COMPLETED
+                    settingsStore.update { it.copy(gyroBiasX = bx, gyroBiasY = by, gyroBiasZ = bz) }
+                },
+            ),
         )
         applyHapticSettings(settingsStore.settings.value)
         viewModelScope.launch {
             settingsStore.settings.collect { applyHapticSettings(it) }
         }
         viewModelScope.launch {
-            combine(controller.motionConfig, isLifecycleActive) { cfg, active ->
-                cfg to active
-            }.collect { (cfg, active) ->
-                if (active && cfg.enabled) {
-                    motionCapturer.start(cfg.clampedTargetHz())
+            combine(controller.motionConfig, isLifecycleActive, calibratingFlow) { cfg, active, cal ->
+                Triple(cfg, active, cal)
+            }.collect { (cfg, active, cal) ->
+                if (active && (cfg.enabled || cal)) {
+                    val hz = if (cfg.enabled) cfg.clampedTargetHz() else MotionConfig.DEFAULT_HZ
+                    motionCapturer.start(hz)
                 } else {
                     motionCapturer.stop()
                 }
@@ -104,8 +128,27 @@ class AppSessionViewModel(
     fun setMotionLifecycleActive(active: Boolean) {
         isLifecycleActive.value = active
         if (!active) {
+            calibratingFlow.value = false
+            motionCapturer.cancelCalibration()
+            if (_calibrationState.value == CalibrationStatus.CALIBRATING) {
+                _calibrationState.value = CalibrationStatus.IDLE
+            }
             motionCapturer.stop()
         }
+    }
+
+    fun selectProfile(profileId: String) {
+        controller.selectProfile(profileId)
+    }
+
+    fun startGyroCalibration() {
+        if (!motionCapturer.hasGyro) {
+            _calibrationState.value = CalibrationStatus.NO_GYRO
+            return
+        }
+        _calibrationState.value = CalibrationStatus.CALIBRATING
+        calibratingFlow.value = true
+        motionCapturer.startCalibration()
     }
 
     fun updateSettings(transform: (HapticSettings) -> HapticSettings) {
@@ -117,6 +160,13 @@ class AppSessionViewModel(
         rumbleMixer.setGameHapticsEnabled(s.gameHapticsEnabled)
         rumbleMixer.setGameIntensity(s.rumbleIntensity)
         rumbleMixer.setStrategy(s.rumbleStrategy)
+        motionCapturer.updateSettings(
+            MotionSettings(
+                activationMode = s.motionActivationMode,
+                sensitivity = s.motionSensitivity,
+            ),
+        )
+        motionCapturer.setGyroBias(s.gyroBiasX, s.gyroBiasY, s.gyroBiasZ)
     }
 
     val state: StateFlow<SessionState> get() = controller.state

@@ -3,6 +3,7 @@ package dev.thumbwave.android.session
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import dev.thumbwave.android.haptics.RumbleStrategy
+import dev.thumbwave.android.motion.MotionActivationMode
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -121,6 +122,44 @@ class DataStoreSettingsStoreTest {
         store2.initialize()
         assertEquals(1.0f, store2.settings.value.rumbleIntensity, 0.0001f)
         assertEquals(RumbleStrategy.DOMINANT, store2.settings.value.rumbleStrategy)
+        scope2.coroutineContext[Job]!!.cancelAndJoin()
+    }
+
+    @Test
+    fun persistsMotionSettingsAndGyroBiasAcrossRestartAndSanitizesBounds() = runTest {
+        val file = File(tempFolder.newFolder(), "motion_settings.preferences_pb")
+        val (store1, scope1) = openStore(file)
+        store1.initialize()
+
+        store1.update {
+            it.copy(
+                motionActivationMode = MotionActivationMode.HOLD_LT,
+                motionSensitivity = 1.75f,
+                gyroBiasX = 0.012f,
+                gyroBiasY = -0.008f,
+                gyroBiasZ = 0.003f,
+            )
+        }
+        store1.awaitPendingWrites()
+        scope1.coroutineContext[Job]!!.cancelAndJoin()
+
+        val (store2, scope2) = openStore(file)
+        store2.initialize()
+        assertEquals(MotionActivationMode.HOLD_LT, store2.settings.value.motionActivationMode)
+        assertEquals(1.75f, store2.settings.value.motionSensitivity, 1e-5f)
+        assertEquals(0.012f, store2.settings.value.gyroBiasX, 1e-5f)
+        assertEquals(-0.008f, store2.settings.value.gyroBiasY, 1e-5f)
+        assertEquals(0.003f, store2.settings.value.gyroBiasZ, 1e-5f)
+
+        store2.update {
+            it.copy(
+                motionSensitivity = Float.NaN,
+                gyroBiasX = Float.POSITIVE_INFINITY,
+            )
+        }
+        assertEquals(1.0f, store2.settings.value.motionSensitivity, 1e-5f)
+        assertEquals(0.0f, store2.settings.value.gyroBiasX, 1e-5f)
+        store2.awaitPendingWrites()
         scope2.coroutineContext[Job]!!.cancelAndJoin()
     }
 }

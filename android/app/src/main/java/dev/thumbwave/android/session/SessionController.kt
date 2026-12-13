@@ -39,6 +39,9 @@ class SessionController(
     private val _motionConfig = MutableStateFlow(MotionConfig())
     val motionConfig: StateFlow<MotionConfig> = _motionConfig.asStateFlow()
 
+    private val _profileState = MutableStateFlow<ProfileSyncState?>(null)
+    val profileState: StateFlow<ProfileSyncState?> = _profileState.asStateFlow()
+
     private var sessionJob: Job? = null
     private val sessionGen = AtomicLong(0L)
     private val activeConnection = AtomicReference<SessionConnection?>(null)
@@ -76,6 +79,7 @@ class SessionController(
         lastTarget = null
         resumeTarget = null
         _motionConfig.value = MotionConfig()
+        _profileState.value = null
         closeGracefully(code = "user_disconnect")
         wifiLock.release()
         _state.value = SessionState.Disconnected(DisconnectReason.USER_DISCONNECT)
@@ -108,6 +112,17 @@ class SessionController(
         motionOutChannel.trySend(msg)
     }
 
+    fun selectProfile(profileId: String) {
+        if (profileId.isBlank()) return
+        val conn = activeConnection.get() ?: return
+        if (_state.value !is SessionState.Active) return
+        scope.launch(ioDispatcher) {
+            runCatching {
+                conn.sendControl(ControlMessage.ProfileSync(ProfileSyncCodec.encodeSelect(profileId)))
+            }
+        }
+    }
+
     fun onPause() {
         isPaused = true
         vibrator.stopAll()
@@ -134,6 +149,7 @@ class SessionController(
         isPaused = true
         vibrator.stopAll()
         _motionConfig.value = MotionConfig()
+        _profileState.value = null
         val shouldAutoReconnect = when (_state.value) {
             is SessionState.Handshaking,
             is SessionState.Connected,
@@ -333,6 +349,7 @@ class SessionController(
         } finally {
             vibrator.stopAll()
             _motionConfig.value = MotionConfig()
+            _profileState.value = null
             activeConnection.compareAndSet(conn, null)
             if (gracefulCloseConn.get() !== conn) {
                 conn.close()
@@ -463,6 +480,27 @@ class SessionController(
                                 enabled = msg.enabled,
                                 targetHz = msg.targetHz.coerceIn(MotionConfig.MIN_HZ, MotionConfig.MAX_HZ),
                             )
+                        }
+                        is ControlMessage.ProfileSync -> {
+                            ProfileSyncCodec.parse(msg.profile)?.let { parsed ->
+                                _profileState.value = parsed
+                                _state.update { current ->
+                                    if (current is SessionState.Active) {
+                                        current.copy(activeMode = parsed.active.mode)
+                                    } else {
+                                        current
+                                    }
+                                }
+                            }
+                        }
+                        is ControlMessage.ModeChanged -> {
+                            _state.update { current ->
+                                if (current is SessionState.Active) {
+                                    current.copy(activeMode = msg.activeMode)
+                                } else {
+                                    current
+                                }
+                            }
                         }
                         is ControlMessage.ControlError -> {
                             handleControlError(gen, host, msg, duringPairing = false)

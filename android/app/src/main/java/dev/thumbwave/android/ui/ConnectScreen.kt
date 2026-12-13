@@ -1,6 +1,7 @@
 package dev.thumbwave.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -10,12 +11,17 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,10 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import dev.thumbwave.android.net.DiscoveredHost
 import dev.thumbwave.android.session.ConnectUiMapper
 import dev.thumbwave.android.session.HostEndpoint
 import dev.thumbwave.android.session.PairedHostItem
+import dev.thumbwave.android.session.ProfileSyncState
 import dev.thumbwave.android.session.SessionState
 import dev.thumbwave.android.ui.components.EmptyStateText
 import dev.thumbwave.android.ui.components.HostCard
@@ -56,6 +64,8 @@ fun ConnectScreen(
     onOpenController: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    profileState: ProfileSyncState? = null,
+    onSelectProfile: (String) -> Unit = {},
 ) {
     var manualUri by rememberSaveable { mutableStateOf("") }
     val banner = remember(sessionState) { ConnectUiMapper.statusBanner(sessionState) }
@@ -109,6 +119,15 @@ fun ConnectScreen(
                     onDisconnect = onDisconnect,
                     onOpenController = onOpenController,
                 )
+            }
+
+            if (isActive && profileState != null) {
+                item(key = "profile_selector", contentType = "profile_selector") {
+                    ProfileSelectorCard(
+                        profileState = profileState,
+                        onSelectProfile = onSelectProfile,
+                    )
+                }
             }
 
             item(key = "pair", contentType = "pair") {
@@ -212,4 +231,50 @@ private fun DiscoveredHostRow(host: DiscoveredHost, onScanQr: () -> Unit) {
             }
         },
     )
+}
+
+@Composable
+private fun ProfileSelectorCard(profileState: ProfileSyncState, onSelectProfile: (String) -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = Dimens.CardShape,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Dimens.CardPadding)
+                .selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(Dimens.SectionSpacing),
+        ) {
+            Text(
+                text = "Active Profile",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            for (profile in profileState.profiles) {
+                val selected = profile.id == profileState.active.id
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = Dimens.MinTouchTarget)
+                        .selectable(
+                            selected = selected,
+                            onClick = { onSelectProfile(profile.id) },
+                            role = Role.RadioButton,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
+                ) {
+                    RadioButton(selected = selected, onClick = null)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = profile.name, style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            text = profile.mode,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

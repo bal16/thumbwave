@@ -59,8 +59,16 @@ class AndroidMotionCapturer(
         processor.updateSettings(settings)
     }
 
+    fun setGyroBias(x: Float, y: Float, z: Float) {
+        processor.setGyroBias(x, y, z)
+    }
+
     fun startCalibration() {
         processor.startCalibration(clockMs())
+    }
+
+    fun cancelCalibration() {
+        processor.cancelCalibration()
     }
 
     @Synchronized
