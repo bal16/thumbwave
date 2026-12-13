@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/bal16/thumbwave/host/internal/control"
+	"github.com/bal16/thumbwave/host/internal/profile"
 	"github.com/bal16/thumbwave/host/internal/session"
 )
 
@@ -105,5 +106,68 @@ func TestClientRevokeNotFoundAndUnreachableSocket(t *testing.T) {
 	deadClient := control.NewClient(filepath.Join(t.TempDir(), "nope.sock"))
 	if _, err := deadClient.Status(context.Background()); err == nil {
 		t.Fatalf("expected error on unreachable socket")
+	}
+}
+
+func TestClientProfileCRUDAndErrors(t *testing.T) {
+	store, err := profile.OpenStore(filepath.Join(t.TempDir(), "profiles.json"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	sockPath := filepath.Join(t.TempDir(), "thumbwaved.sock")
+	api := &stubAPI{profiles: store}
+
+	srv, err := control.NewServer(sockPath, api)
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	go func() { _ = srv.Serve() }()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = srv.Close(ctx)
+	})
+
+	ctx := context.Background()
+	client := control.NewClient(sockPath)
+
+	listResp, err := client.ListProfiles(ctx)
+	if err != nil {
+		t.Fatalf("ListProfiles: %v", err)
+	}
+	if listResp.ActiveID != "default-generic" || len(listResp.Profiles) != 4 {
+		t.Fatalf("ListProfiles = %+v", listResp)
+	}
+
+	created, err := client.CreateProfile(ctx, profile.Profile{
+		ID:   "metroid",
+		Name: "Metroid Prime",
+		Mode: profile.ModeGenericDSU,
+		Motion: profile.MotionProfile{
+			Enabled:     true,
+			TargetHz:    120,
+			Activation:  profile.ActivationHoldLT,
+			Sensitivity: 1.2,
+			Deadzone:    0.02,
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateProfile: %v", err)
+	}
+	if created.ID != "metroid" {
+		t.Fatalf("created = %+v", created)
+	}
+
+	if _, err := client.UseProfile(ctx, "metroid"); err != nil {
+		t.Fatalf("UseProfile: %v", err)
+	}
+	if err := client.DeleteProfile(ctx, "eden-motion"); !errors.Is(err, control.ErrBuiltInProfile) {
+		t.Fatalf("DeleteProfile(built-in) = %v, want ErrBuiltInProfile", err)
+	}
+	if err := client.DeleteProfile(ctx, "metroid"); err != nil {
+		t.Fatalf("DeleteProfile(metroid): %v", err)
+	}
+	if err := client.DeleteProfile(ctx, "missing"); !errors.Is(err, control.ErrProfileNotFound) {
+		t.Fatalf("DeleteProfile(missing) = %v, want ErrProfileNotFound", err)
 	}
 }

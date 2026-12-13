@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bal16/thumbwave/host/internal/control"
+	"github.com/bal16/thumbwave/host/internal/profile"
 	"github.com/bal16/thumbwave/host/internal/session"
 )
 
@@ -24,6 +25,7 @@ type stubAPI struct {
 	devices    []session.TrustedDevice
 	revokedID  string
 	revokeOK   bool
+	profiles   *profile.Store
 }
 
 func (s *stubAPI) CreatePair() (control.PairResponse, error) { return s.pairResp, nil }
@@ -32,6 +34,21 @@ func (s *stubAPI) ListDevices() []session.TrustedDevice      { return s.devices 
 func (s *stubAPI) RevokeDevice(id string) (bool, error) {
 	s.revokedID = id
 	return s.revokeOK, nil
+}
+func (s *stubAPI) ListProfiles() (string, []profile.Profile) {
+	if s.profiles == nil {
+		return "", nil
+	}
+	return s.profiles.Active().ID, s.profiles.List()
+}
+func (s *stubAPI) UseProfile(id string) (profile.Profile, error) {
+	return s.profiles.Use(id)
+}
+func (s *stubAPI) CreateProfile(p profile.Profile) (profile.Profile, error) {
+	return s.profiles.Create(p)
+}
+func (s *stubAPI) DeleteProfile(id string) error {
+	return s.profiles.Delete(id)
 }
 
 func unixHTTPClient(sockPath string) *http.Client {

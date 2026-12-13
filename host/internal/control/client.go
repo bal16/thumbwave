@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,10 +12,16 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/bal16/thumbwave/host/internal/profile"
 	"github.com/bal16/thumbwave/host/internal/session"
 )
 
-var ErrDeviceNotFound = errors.New("device not found")
+var (
+	ErrDeviceNotFound  = errors.New("device not found")
+	ErrProfileNotFound = errors.New("profile not found")
+	ErrProfileExists   = errors.New("profile already exists")
+	ErrBuiltInProfile  = errors.New("built-in profile is immutable")
+)
 
 // Client talks to thumbwaved over the local HTTP/JSON Unix domain socket.
 type Client struct {
@@ -43,7 +50,7 @@ func NewClient(sockPath string) *Client {
 
 func (c *Client) Pair(ctx context.Context) (PairResponse, error) {
 	var resp PairResponse
-	if err := c.doJSON(ctx, http.MethodPost, "/v1/pair", &resp); err != nil {
+	if err := c.doJSON(ctx, http.MethodPost, "/v1/pair", nil, &resp); err != nil {
 		return PairResponse{}, err
 	}
 	return resp, nil
@@ -51,7 +58,7 @@ func (c *Client) Pair(ctx context.Context) (PairResponse, error) {
 
 func (c *Client) Status(ctx context.Context) (StatusResponse, error) {
 	var resp StatusResponse
-	if err := c.doJSON(ctx, http.MethodGet, "/v1/status", &resp); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, "/v1/status", nil, &resp); err != nil {
 		return StatusResponse{}, err
 	}
 	return resp, nil
@@ -59,7 +66,7 @@ func (c *Client) Status(ctx context.Context) (StatusResponse, error) {
 
 func (c *Client) ListDevices(ctx context.Context) ([]session.TrustedDevice, error) {
 	var resp DevicesResponse
-	if err := c.doJSON(ctx, http.MethodGet, "/v1/devices", &resp); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, "/v1/devices", nil, &resp); err != nil {
 		return nil, err
 	}
 	return resp.Devices, nil
@@ -69,17 +76,58 @@ func (c *Client) RevokeDevice(ctx context.Context, id string) error {
 	if id == "" {
 		return fmt.Errorf("revoke device: empty id")
 	}
-	err := c.doJSON(ctx, http.MethodDelete, "/v1/devices/"+url.PathEscape(id), nil)
-	if err != nil {
-		return err
-	}
-	return nil
+	return c.doJSON(ctx, http.MethodDelete, "/v1/devices/"+url.PathEscape(id), nil, nil)
 }
 
-func (c *Client) doJSON(ctx context.Context, method, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, method, "http://unix"+path, nil)
+func (c *Client) ListProfiles(ctx context.Context) (ProfilesResponse, error) {
+	var resp ProfilesResponse
+	if err := c.doJSON(ctx, http.MethodGet, "/v1/profiles", nil, &resp); err != nil {
+		return ProfilesResponse{}, err
+	}
+	return resp, nil
+}
+
+func (c *Client) UseProfile(ctx context.Context, id string) (profile.Profile, error) {
+	if id == "" {
+		return profile.Profile{}, fmt.Errorf("use profile: empty id")
+	}
+	var resp profile.Profile
+	if err := c.doJSON(ctx, http.MethodPut, "/v1/profiles/active", map[string]string{"id": id}, &resp); err != nil {
+		return profile.Profile{}, err
+	}
+	return resp, nil
+}
+
+func (c *Client) CreateProfile(ctx context.Context, p profile.Profile) (profile.Profile, error) {
+	var resp profile.Profile
+	if err := c.doJSON(ctx, http.MethodPost, "/v1/profiles", p, &resp); err != nil {
+		return profile.Profile{}, err
+	}
+	return resp, nil
+}
+
+func (c *Client) DeleteProfile(ctx context.Context, id string) error {
+	if id == "" {
+		return fmt.Errorf("delete profile: empty id")
+	}
+	return c.doJSON(ctx, http.MethodDelete, "/v1/profiles/"+url.PathEscape(id), nil, nil)
+}
+
+func (c *Client) doJSON(ctx context.Context, method, path string, body, out any) error {
+	var bodyReader io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return fmt.Errorf("encode request %s %s: %w", method, path, err)
+		}
+		bodyReader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://unix"+path, bodyReader)
 	if err != nil {
 		return fmt.Errorf("build request %s %s: %w", method, path, err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -87,8 +135,17 @@ func (c *Client) doJSON(ctx context.Context, method, path string, out any) error
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if method == http.MethodDelete && resp.StatusCode == http.StatusNotFound {
-		return fmt.Errorf("%s %s: %w", method, path, ErrDeviceNotFound)
+	if resp.StatusCode == http.StatusNotFound {
+		if method == http.MethodDelete && len(path) >= len("/v1/devices/") && path[:len("/v1/devices/")] == "/v1/devices/" {
+			return fmt.Errorf("%s %s: %w", method, path, ErrDeviceNotFound)
+		}
+		return fmt.Errorf("%s %s: %w", method, path, ErrProfileNotFound)
+	}
+	if resp.StatusCode == http.StatusConflict {
+		if method == http.MethodDelete {
+			return fmt.Errorf("%s %s: %w", method, path, ErrBuiltInProfile)
+		}
+		return fmt.Errorf("%s %s: %w", method, path, ErrProfileExists)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		var errBody struct {

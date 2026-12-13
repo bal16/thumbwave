@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"net"
@@ -27,6 +28,7 @@ type Session struct {
 	nc              *transport.NoiseConn
 	backend         backend.Backend
 	motionSink      backend.MotionSink
+	onProfileSelect func(selectID string)
 	udpCipher       *transport.UDPCipher
 	demuxer         *UDPDemuxer
 	watchdogTimeout time.Duration
@@ -84,6 +86,30 @@ func (s *Session) SetMode(mode string) {
 	s.mode = mode
 	s.modeMu.Unlock()
 	s.setMotionSlotConnected(mode == dsuSessionMode)
+}
+
+// ApplyProfile switches mode/MotionSink state and emits SetMotionConfig + ProfileSync
+// on the active control channel without dropping the session.
+func (s *Session) ApplyProfile(mode string, motionEnabled bool, targetHz uint16, syncPayload json.RawMessage) error {
+	effectiveMode := mode
+	if effectiveMode == "" || (effectiveMode == dsuSessionMode && s.motionSink == nil) {
+		effectiveMode = defaultSessionMode
+	}
+	s.SetMode(effectiveMode)
+
+	enabled := motionEnabled && effectiveMode == dsuSessionMode
+	if err := s.nc.WriteControl(transport.SetMotionConfig{
+		Enabled:  enabled,
+		TargetHz: targetHz,
+	}); err != nil {
+		return err
+	}
+	if len(syncPayload) > 0 {
+		if err := s.nc.WriteControl(transport.ProfileSync{Profile: syncPayload}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Session) setMotionSlotConnected(connected bool) {
@@ -319,6 +345,15 @@ func (s *Session) controlReader() {
 				ActiveMode: s.Mode(),
 				Switching:  false,
 			})
+		case transport.CtrlProfileSync:
+			if req, ok := msg.(transport.ProfileSync); ok && s.onProfileSelect != nil {
+				var sel struct {
+					SelectID string `json:"select_id"`
+				}
+				if json.Unmarshal(req.Profile, &sel) == nil && sel.SelectID != "" {
+					go s.onProfileSelect(sel.SelectID)
+				}
+			}
 		}
 	}
 }

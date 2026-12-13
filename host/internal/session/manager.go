@@ -2,6 +2,7 @@ package session
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -40,6 +41,7 @@ type Config struct {
 	PingInterval    time.Duration
 	Demuxer         *UDPDemuxer
 	MotionSink      backend.MotionSink
+	OnProfileSelect func(selectID string)
 }
 
 // Manager owns Player Slots, active client sessions, and session superseding.
@@ -50,6 +52,7 @@ type Manager struct {
 	pingInterval    time.Duration
 	demuxer         *UDPDemuxer
 	motionSink      backend.MotionSink
+	onProfileSelect func(selectID string)
 
 	mu       sync.Mutex
 	closed   bool
@@ -83,6 +86,7 @@ func NewManager(cfg Config) (*Manager, error) {
 		pingInterval:    pingInterval,
 		demuxer:         cfg.Demuxer,
 		motionSink:      cfg.MotionSink,
+		onProfileSelect: cfg.OnProfileSelect,
 		slots:           make([]*Session, maxSlots),
 		byClient:        make(map[string]*Session),
 		byID:            make(map[uint32]*Session),
@@ -191,6 +195,7 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 		nc:              nc,
 		backend:         be,
 		motionSink:      m.motionSink,
+		onProfileSelect: m.onProfileSelect,
 		mode:            defaultSessionMode,
 		udpCipher:       udpCipher,
 		demuxer:         m.demuxer,
@@ -287,6 +292,22 @@ func (m *Manager) SessionBySlot(slot int) *Session {
 		return nil
 	}
 	return m.slots[slot]
+}
+
+// BroadcastProfile applies mode, motion config, and ProfileSync to all active sessions.
+func (m *Manager) BroadcastProfile(mode string, motionEnabled bool, targetHz uint16, syncPayload json.RawMessage) {
+	m.mu.Lock()
+	active := make([]*Session, 0, len(m.slots))
+	for _, s := range m.slots {
+		if s != nil {
+			active = append(active, s)
+		}
+	}
+	m.mu.Unlock()
+
+	for _, s := range active {
+		_ = s.ApplyProfile(mode, motionEnabled, targetHz, syncPayload)
+	}
 }
 
 // DisconnectClient immediately closes any active session belonging to clientKey.

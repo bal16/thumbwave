@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/bal16/thumbwave/host/internal/profile"
 	"github.com/bal16/thumbwave/host/internal/session"
 )
 
@@ -34,12 +35,21 @@ type DevicesResponse struct {
 	Devices []session.TrustedDevice `json:"devices"`
 }
 
+type ProfilesResponse struct {
+	ActiveID string            `json:"active_id"`
+	Profiles []profile.Profile `json:"profiles"`
+}
+
 // API is the daemon control surface exposed over the local HTTP/JSON Unix socket.
 type API interface {
 	CreatePair() (PairResponse, error)
 	Status() StatusResponse
 	ListDevices() []session.TrustedDevice
 	RevokeDevice(id string) (bool, error)
+	ListProfiles() (string, []profile.Profile)
+	UseProfile(id string) (profile.Profile, error)
+	CreateProfile(p profile.Profile) (profile.Profile, error)
+	DeleteProfile(id string) error
 }
 
 // DefaultSocketPath returns $XDG_RUNTIME_DIR/thumbwave/thumbwaved.sock,
@@ -124,6 +134,49 @@ func NewServer(sockPath string, api API) (*Server, error) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"revoked": id})
 	})
+	mux.HandleFunc("GET /v1/profiles", func(w http.ResponseWriter, r *http.Request) {
+		activeID, profiles := api.ListProfiles()
+		if profiles == nil {
+			profiles = []profile.Profile{}
+		}
+		writeJSON(w, http.StatusOK, ProfilesResponse{ActiveID: activeID, Profiles: profiles})
+	})
+	mux.HandleFunc("POST /v1/profiles", func(w http.ResponseWriter, r *http.Request) {
+		var req profile.Profile
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		created, err := api.CreateProfile(req)
+		if err != nil {
+			writeProfileError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, created)
+	})
+	mux.HandleFunc("PUT /v1/profiles/active", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ID == "" {
+			writeJSONError(w, http.StatusBadRequest, "missing profile id")
+			return
+		}
+		active, err := api.UseProfile(req.ID)
+		if err != nil {
+			writeProfileError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, active)
+	})
+	mux.HandleFunc("DELETE /v1/profiles/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if err := api.DeleteProfile(id); err != nil {
+			writeProfileError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 
 	return &Server{
 		sockPath: sockPath,
@@ -163,4 +216,17 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func writeProfileError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, profile.ErrNotFound):
+		writeJSONError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, profile.ErrDuplicateID), errors.Is(err, profile.ErrBuiltInImmutable):
+		writeJSONError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, profile.ErrInvalidProfile):
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+	default:
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+	}
 }

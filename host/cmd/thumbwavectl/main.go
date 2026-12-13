@@ -13,6 +13,7 @@ import (
 
 	"github.com/bal16/thumbwave/host/internal/control"
 	"github.com/bal16/thumbwave/host/internal/doctor"
+	"github.com/bal16/thumbwave/host/internal/profile"
 )
 
 func main() {
@@ -24,7 +25,7 @@ func run(args []string, stdout, stderr io.Writer, probe doctor.Probe) int {
 	fs.SetOutput(stderr)
 	sockPath := fs.String("socket", "", "path to thumbwaved Unix socket")
 	fs.Usage = func() {
-		_, _ = fmt.Fprintln(stderr, "Usage: thumbwavectl [-socket path] <pair|status|devices|revoke <id>|doctor>")
+		_, _ = fmt.Fprintln(stderr, "Usage: thumbwavectl [-socket path] <pair|status|devices|revoke <id>|profile <list|use|create|delete>|doctor>")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -114,9 +115,105 @@ func run(args []string, stdout, stderr io.Writer, probe doctor.Probe) int {
 		_, _ = fmt.Fprintf(stdout, "Revoked device %s\n", rest[1])
 		return 0
 
+	case "profile":
+		return runProfile(ctx, rest[1:], client, stdout, stderr)
+
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command: %s\n", rest[0])
 		fs.Usage()
+		return 2
+	}
+}
+
+func runProfile(ctx context.Context, args []string, client *control.Client, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		_, _ = fmt.Fprintln(stderr, "Usage: thumbwavectl profile <list|use <id>|create ...|delete <id>>")
+		return 2
+	}
+	switch args[0] {
+	case "list":
+		resp, err := client.ListProfiles(ctx)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		for _, p := range resp.Profiles {
+			mark := " "
+			if p.ID == resp.ActiveID {
+				mark = "*"
+			}
+			motion := "off"
+			if p.Motion.Enabled {
+				motion = fmt.Sprintf("on(%dHz,%s)", p.Motion.TargetHz, p.Motion.Activation)
+			}
+			_, _ = fmt.Fprintf(stdout, "%s %s\t%s\t%s\t%s\n", mark, p.ID, p.Name, p.Mode, motion)
+		}
+		return 0
+
+	case "use":
+		if len(args) != 2 || args[1] == "" {
+			_, _ = fmt.Fprintln(stderr, "Usage: thumbwavectl profile use <id>")
+			return 2
+		}
+		p, err := client.UseProfile(ctx, args[1])
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		_, _ = fmt.Fprintf(stdout, "Active profile: %s (%s)\n", p.ID, p.Mode)
+		return 0
+
+	case "create":
+		pfs := flag.NewFlagSet("profile create", flag.ContinueOnError)
+		pfs.SetOutput(stderr)
+		id := pfs.String("id", "", "profile slug id")
+		name := pfs.String("name", "", "display name")
+		mode := pfs.String("mode", profile.ModeGeneric, "mode: generic or generic_dsu")
+		motion := pfs.Bool("motion", false, "enable motion streaming")
+		hz := pfs.Int("hz", profile.DefaultMotionHz, "target motion Hz (1..200)")
+		activation := pfs.String("activation", "", "always_on, hold_lt, or off")
+		sensitivity := pfs.Float64("sensitivity", profile.DefaultSensitivity, "gyro sensitivity")
+		deadzone := pfs.Float64("deadzone", profile.DefaultDeadzone, "gyro deadzone (rad/s)")
+		if err := pfs.Parse(args[1:]); err != nil {
+			return 2
+		}
+		if *hz < 0 || *hz > profile.MaxMotionHz {
+			_, _ = fmt.Fprintf(stderr, "error: hz must be 0..%d\n", profile.MaxMotionHz)
+			return 2
+		}
+		created, err := client.CreateProfile(ctx, profile.Profile{
+			ID:   *id,
+			Name: *name,
+			Mode: *mode,
+			Motion: profile.MotionProfile{
+				Enabled:     *motion,
+				TargetHz:    uint16(*hz),
+				Activation:  *activation,
+				Sensitivity: float32(*sensitivity),
+				Deadzone:    float32(*deadzone),
+			},
+		})
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		_, _ = fmt.Fprintf(stdout, "Created profile %s (%s)\n", created.ID, created.Mode)
+		return 0
+
+	case "delete":
+		if len(args) != 2 || args[1] == "" {
+			_, _ = fmt.Fprintln(stderr, "Usage: thumbwavectl profile delete <id>")
+			return 2
+		}
+		if err := client.DeleteProfile(ctx, args[1]); err != nil {
+			_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		_, _ = fmt.Fprintf(stdout, "Deleted profile %s\n", args[1])
+		return 0
+
+	default:
+		_, _ = fmt.Fprintf(stderr, "unknown profile subcommand: %s\n", args[0])
 		return 2
 	}
 }

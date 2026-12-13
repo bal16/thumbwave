@@ -11,6 +11,7 @@ import (
 
 	"github.com/bal16/thumbwave/host/internal/control"
 	"github.com/bal16/thumbwave/host/internal/doctor"
+	"github.com/bal16/thumbwave/host/internal/profile"
 	"github.com/bal16/thumbwave/host/internal/session"
 )
 
@@ -20,6 +21,7 @@ type fakeControlAPI struct {
 	devices    []session.TrustedDevice
 	revokedID  string
 	revokeOK   bool
+	profiles   *profile.Store
 }
 
 func (f *fakeControlAPI) CreatePair() (control.PairResponse, error) { return f.pairResp, nil }
@@ -28,6 +30,21 @@ func (f *fakeControlAPI) ListDevices() []session.TrustedDevice      { return f.d
 func (f *fakeControlAPI) RevokeDevice(id string) (bool, error) {
 	f.revokedID = id
 	return f.revokeOK, nil
+}
+func (f *fakeControlAPI) ListProfiles() (string, []profile.Profile) {
+	if f.profiles == nil {
+		return "", nil
+	}
+	return f.profiles.Active().ID, f.profiles.List()
+}
+func (f *fakeControlAPI) UseProfile(id string) (profile.Profile, error) {
+	return f.profiles.Use(id)
+}
+func (f *fakeControlAPI) CreateProfile(p profile.Profile) (profile.Profile, error) {
+	return f.profiles.Create(p)
+}
+func (f *fakeControlAPI) DeleteProfile(id string) error {
+	return f.profiles.Delete(id)
 }
 
 func startTestServer(t *testing.T, api control.API) string {
@@ -155,5 +172,46 @@ func TestCLIDoctorAndErrorPaths(t *testing.T) {
 	deadSock := filepath.Join(t.TempDir(), "missing.sock")
 	if code := run([]string{"-socket", deadSock, "status"}, &out, &errBuf, healthyProbe()); code != 1 {
 		t.Fatalf("unreachable daemon got exit %d, want 1", code)
+	}
+}
+
+func TestCLIProfileSubcommands(t *testing.T) {
+	store, err := profile.OpenStore(filepath.Join(t.TempDir(), "profiles.json"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	api := &fakeControlAPI{profiles: store}
+	sock := startTestServer(t, api)
+
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"-socket", sock, "profile", "list"}, &out, &errBuf, healthyProbe()); code != 0 {
+		t.Fatalf("profile list exit %d, stderr=%s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "* default-generic") || !strings.Contains(out.String(), "eden-motion") {
+		t.Fatalf("unexpected profile list output:\n%s", out.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"-socket", sock, "profile", "create", "-id", "splatoon", "-name", "Splatoon", "-mode", "generic_dsu", "-motion", "-hz", "120", "-activation", "hold_lt"}, &out, &errBuf, healthyProbe()); code != 0 {
+		t.Fatalf("profile create exit %d, stderr=%s", code, errBuf.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"-socket", sock, "profile", "use", "splatoon"}, &out, &errBuf, healthyProbe()); code != 0 {
+		t.Fatalf("profile use exit %d, stderr=%s", code, errBuf.String())
+	}
+	if store.Active().ID != "splatoon" {
+		t.Fatalf("active profile = %q, want splatoon", store.Active().ID)
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"-socket", sock, "profile", "delete", "splatoon"}, &out, &errBuf, healthyProbe()); code != 0 {
+		t.Fatalf("profile delete exit %d, stderr=%s", code, errBuf.String())
+	}
+	if store.Active().ID != "default-generic" {
+		t.Fatalf("active after delete = %q, want default-generic", store.Active().ID)
 	}
 }

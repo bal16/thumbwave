@@ -23,6 +23,7 @@ import (
 	"github.com/bal16/thumbwave/host/internal/backend/generic"
 	"github.com/bal16/thumbwave/host/internal/control"
 	"github.com/bal16/thumbwave/host/internal/model"
+	"github.com/bal16/thumbwave/host/internal/profile"
 	"github.com/bal16/thumbwave/host/internal/session"
 	"github.com/bal16/thumbwave/host/internal/transport"
 )
@@ -43,6 +44,7 @@ type DaemonConfig struct {
 	DSUAddr        string
 	SocketPath     string
 	StateDir       string
+	ProfilePath    string
 	DisableMDNS    bool
 	BackendFactory func() backend.Backend
 	Logger         *slog.Logger
@@ -53,11 +55,12 @@ type mdnsServer interface {
 }
 
 type Daemon struct {
-	cfg     DaemonConfig
-	logger  *slog.Logger
-	hostKey noise.DHKey
-	store   *session.DeviceStore
-	pairMgr *session.PairManager
+	cfg      DaemonConfig
+	logger   *slog.Logger
+	hostKey  noise.DHKey
+	store    *session.DeviceStore
+	pairMgr  *session.PairManager
+	profiles *profile.Store
 
 	tcpLn    net.Listener
 	udpConn  *net.UDPConn
@@ -125,6 +128,19 @@ func NewDaemon(cfg DaemonConfig) (*Daemon, error) {
 	}
 	pairMgr := session.NewPairManager(store, session.PairConfig{})
 
+	profilePath := cfg.ProfilePath
+	if profilePath == "" {
+		if cfg.StateDir != "" {
+			profilePath = filepath.Join(cfg.StateDir, "profiles.json")
+		} else {
+			profilePath = profile.DefaultPath()
+		}
+	}
+	profiles, err := profile.OpenStore(profilePath)
+	if err != nil {
+		return nil, fmt.Errorf("open profile store: %w", err)
+	}
+
 	logger := cfg.Logger
 	if logger == nil {
 		logger = slog.Default()
@@ -136,6 +152,7 @@ func NewDaemon(cfg DaemonConfig) (*Daemon, error) {
 		hostKey:    hostKey,
 		store:      store,
 		pairMgr:    pairMgr,
+		profiles:   profiles,
 		listIfaces: net.Interfaces,
 		addrsOf: func(iface net.Interface) ([]net.Addr, error) {
 			return iface.Addrs()
@@ -194,6 +211,11 @@ func (d *Daemon) Start() (retErr error) {
 		BackendFactory: d.cfg.BackendFactory,
 		Demuxer:        d.demuxer,
 		MotionSink:     motionSink,
+		OnProfileSelect: func(selectID string) {
+			if _, err := d.UseProfile(selectID); err != nil {
+				d.logger.Warn("client profile select rejected", "profile_id", selectID, "err", err)
+			}
+		},
 	})
 	if err != nil {
 		return fmt.Errorf("init session manager: %w", err)
@@ -362,6 +384,61 @@ func (d *Daemon) RevokeDevice(id string) (bool, error) {
 		}
 	}
 	return ok, nil
+}
+
+// ListProfiles implements control.API.
+func (d *Daemon) ListProfiles() (string, []profile.Profile) {
+	return d.profiles.Active().ID, d.profiles.List()
+}
+
+// UseProfile implements control.API.
+func (d *Daemon) UseProfile(id string) (profile.Profile, error) {
+	p, err := d.profiles.Use(id)
+	if err != nil {
+		return profile.Profile{}, err
+	}
+	d.broadcastActiveProfile(p)
+	d.logger.Info("profile activated", "profile_id", p.ID, "mode", p.Mode)
+	return p, nil
+}
+
+// CreateProfile implements control.API.
+func (d *Daemon) CreateProfile(p profile.Profile) (profile.Profile, error) {
+	created, err := d.profiles.Create(p)
+	if err != nil {
+		return profile.Profile{}, err
+	}
+	d.broadcastActiveProfile(d.profiles.Active())
+	return created, nil
+}
+
+// DeleteProfile implements control.API.
+func (d *Daemon) DeleteProfile(id string) error {
+	if err := d.profiles.Delete(id); err != nil {
+		return err
+	}
+	d.broadcastActiveProfile(d.profiles.Active())
+	return nil
+}
+
+func (d *Daemon) broadcastActiveProfile(p profile.Profile) {
+	if d.sessions == nil {
+		return
+	}
+	syncRaw, err := d.profiles.MarshalSyncPayload()
+	if err != nil {
+		return
+	}
+	d.sessions.BroadcastProfile(p.Mode, p.Motion.Enabled, p.Motion.TargetHz, syncRaw)
+}
+
+func (d *Daemon) applyActiveProfileToSession(sess *session.Session) {
+	p := d.profiles.Active()
+	syncRaw, err := d.profiles.MarshalSyncPayload()
+	if err != nil {
+		return
+	}
+	_ = sess.ApplyProfile(p.Mode, p.Motion.Enabled, p.Motion.TargetHz, syncRaw)
 }
 
 func (d *Daemon) mdnsWatchLoop() {
@@ -579,6 +656,7 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 		_ = sess.Close()
 		return
 	}
+	d.applyActiveProfileToSession(sess)
 	sessLog := connLog.With(
 		"slot", sess.Slot(),
 		"session_id", sess.ID(),

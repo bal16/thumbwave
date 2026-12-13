@@ -422,3 +422,121 @@ func TestDaemonDSUServerLifecycle(t *testing.T) {
 		t.Fatalf("expected empty DSUAddr after shutdown, got %q", d2.DSUAddr())
 	}
 }
+
+func TestDaemonProfileAttachAndLiveSwitch(t *testing.T) {
+	dir := t.TempDir()
+	sockPath := filepath.Join(dir, "thumbwaved.sock")
+	d, err := NewDaemon(DaemonConfig{
+		HostName:       "profile-host",
+		TCPAddr:        "127.0.0.1:0",
+		UDPAddr:        "127.0.0.1:0",
+		DSUAddr:        "127.0.0.1:0",
+		SocketPath:     sockPath,
+		StateDir:       filepath.Join(dir, "state"),
+		DisableMDNS:    true,
+		BackendFactory: func() backend.Backend { return backend.NewFake("generic", 8) },
+	})
+	if err != nil {
+		t.Fatalf("NewDaemon: %v", err)
+	}
+	if err := d.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = d.Shutdown(ctx)
+	}()
+
+	ctl := control.NewClient(sockPath)
+	pairResp, err := ctl.Pair(context.Background())
+	if err != nil {
+		t.Fatalf("Pair: %v", err)
+	}
+	u, err := url.Parse(pairResp.URI)
+	if err != nil {
+		t.Fatalf("parse pair URI: %v", err)
+	}
+	hostPub, err := base64.RawURLEncoding.DecodeString(u.Query().Get("pk"))
+	if err != nil {
+		t.Fatalf("decode pk: %v", err)
+	}
+
+	clientKey, _ := transport.GenerateStaticKeypair(nil)
+	rawConn, err := net.DialTimeout("tcp", d.TCPAddr(), 2*time.Second)
+	if err != nil {
+		t.Fatalf("Dial tcp: %v", err)
+	}
+	defer rawConn.Close()
+	nc, err := transport.DialNoise(rawConn, clientKey, hostPub, nil)
+	if err != nil {
+		t.Fatalf("DialNoise: %v", err)
+	}
+
+	if err := nc.WriteControl(transport.PairRequest{
+		ProtocolVersion: transport.ProtocolVersion,
+		Token:           pairResp.Token,
+	}); err != nil {
+		t.Fatalf("PairRequest: %v", err)
+	}
+	if _, msg, err := nc.ReadControl(); err != nil {
+		t.Fatalf("PairResult read: %v", err)
+	} else if pr, ok := msg.(transport.PairResult); !ok || !pr.OK {
+		t.Fatalf("PairResult = %#v", msg)
+	}
+
+	if err := nc.WriteControl(transport.ClientHello{
+		ProtocolVersion: transport.ProtocolVersion,
+		DeviceName:      "Pixel-Test",
+	}); err != nil {
+		t.Fatalf("ClientHello: %v", err)
+	}
+	if _, msg, err := nc.ReadControl(); err != nil {
+		t.Fatalf("ServerHello read: %v", err)
+	} else if _, ok := msg.(transport.ServerHello); !ok {
+		t.Fatalf("expected ServerHello, got %T", msg)
+	}
+	if _, msg, err := nc.ReadControl(); err != nil {
+		t.Fatalf("SlotAssigned read: %v", err)
+	} else if _, ok := msg.(transport.SlotAssigned); !ok {
+		t.Fatalf("expected SlotAssigned, got %T", msg)
+	}
+
+	// On attach, host emits SetMotionConfig + ProfileSync for default-generic.
+	_, attachMC, err := nc.ReadControl()
+	if err != nil {
+		t.Fatalf("attach SetMotionConfig read: %v", err)
+	}
+	if mc, ok := attachMC.(transport.SetMotionConfig); !ok || mc.Enabled {
+		t.Fatalf("attach SetMotionConfig = %#v, want Enabled=false", attachMC)
+	}
+	if _, attachPS, err := nc.ReadControl(); err != nil {
+		t.Fatalf("attach ProfileSync read: %v", err)
+	} else if _, ok := attachPS.(transport.ProfileSync); !ok {
+		t.Fatalf("expected ProfileSync, got %T", attachPS)
+	}
+
+	// Live switch via control API -> emits SetMotionConfig{Enabled:true} + ProfileSync without dropping session.
+	if _, err := ctl.UseProfile(context.Background(), "eden-motion"); err != nil {
+		t.Fatalf("UseProfile(eden-motion): %v", err)
+	}
+	_, liveMC, err := nc.ReadControl()
+	if err != nil {
+		t.Fatalf("live SetMotionConfig read: %v", err)
+	}
+	if mc, ok := liveMC.(transport.SetMotionConfig); !ok || !mc.Enabled || mc.TargetHz != 100 {
+		t.Fatalf("live SetMotionConfig = %#v, want Enabled=true TargetHz=100", liveMC)
+	}
+	_, livePS, err := nc.ReadControl()
+	if err != nil {
+		t.Fatalf("live ProfileSync read: %v", err)
+	}
+	if ps, ok := livePS.(transport.ProfileSync); !ok {
+		t.Fatalf("expected ProfileSync, got %T", livePS)
+	} else if !json.Valid(ps.Profile) {
+		t.Fatalf("invalid ProfileSync JSON: %s", ps.Profile)
+	}
+	if d.Status().ActiveSessions != 1 {
+		t.Fatalf("ActiveSessions = %d, want 1", d.Status().ActiveSessions)
+	}
+}

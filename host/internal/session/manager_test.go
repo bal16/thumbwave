@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"net"
 	"sync"
 	"testing"
@@ -892,5 +893,68 @@ func TestSetModeRejectsDSUWhenMotionSinkNil(t *testing.T) {
 	}
 	if mc.ActiveMode != "generic" || sess.Mode() != "generic" {
 		t.Fatalf("mode changed unexpectedly: reply=%q sess=%q, want generic", mc.ActiveMode, sess.Mode())
+	}
+}
+
+func TestSessionApplyProfileAndClientProfileSelect(t *testing.T) {
+	hostKey, _ := transport.GenerateStaticKeypair(nil)
+	clientKey, _ := transport.GenerateStaticKeypair(nil)
+	fakeBe := backend.NewFake("generic", 16)
+	sink := newFakeMotionSink()
+	demuxer, srvUDP := newTestUDPServer(t)
+
+	selectedCh := make(chan string, 1)
+	mgr, err := NewManager(Config{
+		BackendFactory: func() backend.Backend { return fakeBe },
+		Demuxer:        demuxer,
+		MotionSink:     sink,
+		OnProfileSelect: func(selectID string) {
+			selectedCh <- selectID
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Close()
+
+	sess, cli := attachTestClient(t, mgr, srvUDP, hostKey, clientKey)
+	syncRaw := json.RawMessage(`{"active":{"id":"eden-motion"},"profiles":[{"id":"eden-motion"}]}`)
+	go mgr.BroadcastProfile("generic_dsu", true, 120, syncRaw)
+
+	_, msg1, err := cli.nc.ReadControl()
+	if err != nil {
+		t.Fatalf("ReadControl 1: %v", err)
+	}
+	mc, ok := msg1.(transport.SetMotionConfig)
+	if !ok || !mc.Enabled || mc.TargetHz != 120 {
+		t.Fatalf("msg1 = %#v, want SetMotionConfig{Enabled:true, TargetHz:120}", msg1)
+	}
+
+	_, msg2, err := cli.nc.ReadControl()
+	if err != nil {
+		t.Fatalf("ReadControl 2: %v", err)
+	}
+	ps, ok := msg2.(transport.ProfileSync)
+	if !ok || string(ps.Profile) != string(syncRaw) {
+		t.Fatalf("msg2 = %#v, want ProfileSync=%s", msg2, syncRaw)
+	}
+	if sess.Mode() != "generic_dsu" || !sink.isConnected(sess.Slot()) {
+		t.Fatalf("mode=%q connected=%v, want generic_dsu and true", sess.Mode(), sink.isConnected(sess.Slot()))
+	}
+
+	// Client sends ProfileSync {"select_id":"cemu-motion"} -> OnProfileSelect invoked without dropping session.
+	if err := cli.nc.WriteControl(transport.ProfileSync{Profile: json.RawMessage(`{"select_id":"cemu-motion"}`)}); err != nil {
+		t.Fatalf("WriteControl ProfileSync: %v", err)
+	}
+	select {
+	case got := <-selectedCh:
+		if got != "cemu-motion" {
+			t.Fatalf("select_id = %q, want cemu-motion", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for OnProfileSelect")
+	}
+	if mgr.ActiveSessions() != 1 {
+		t.Fatalf("ActiveSessions = %d, want 1", mgr.ActiveSessions())
 	}
 }
