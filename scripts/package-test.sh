@@ -105,7 +105,7 @@ Self-contained test bundle for Thumbwave (Linux host + Android client).
 
 ## Requirements
 
-- Linux `x86_64` host with `uinput` kernel support
+- Linux `__ARCH__` host with `uinput` kernel support
 - Android 11+ (`minSdk 30`) device
 - Same Wi-Fi LAN (5 GHz recommended) or USB tethering
 
@@ -170,6 +170,7 @@ Scan the terminal QR code in the Thumbwave Android app, or copy-paste the printe
 - **Headless / SSH `/dev/uinput` permission denied:** Run `sudo usermod -aG input "$USER"`, then log out and back in.
 - **High Wi-Fi latency / jitter:** Prefer 5 GHz Wi-Fi (or wired host) or use USB tethering for lowest latency.
 EOF
+sed -i "s/__ARCH__/${ARCH}/g" "$STAGE/README.md"
 chmod 0644 "$STAGE/README.md"
 
 mkdir -p "$ROOT_DIR/dist"
