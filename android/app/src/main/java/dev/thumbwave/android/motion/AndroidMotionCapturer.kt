@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import dev.thumbwave.android.net.UdpMessage
+import java.util.concurrent.atomic.AtomicLong
 
 class AndroidMotionCapturer(
     context: Context,
@@ -29,6 +30,7 @@ class AndroidMotionCapturer(
     private var handlerThread: HandlerThread? = null
     private var listener: SensorEventListener? = null
     private var activeTargetHz: Int = 0
+    private val activeGeneration = AtomicLong(0L)
 
     @Volatile
     private var ltPressed: Boolean = false
@@ -70,12 +72,14 @@ class AndroidMotionCapturer(
 
         stop()
 
+        val gen = activeGeneration.incrementAndGet()
         val thread = HandlerThread("ThumbwaveMotion").apply { start() }
         val handler = Handler(thread.looper)
         val periodUs = 1_000_000 / clampedHz
 
         val sensorListener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
+                if (activeGeneration.get() != gen) return
                 when (event.sensor.type) {
                     Sensor.TYPE_ACCELEROMETER -> {
                         if (event.values.size >= 3) {
@@ -125,6 +129,7 @@ class AndroidMotionCapturer(
 
     @Synchronized
     fun stop() {
+        activeGeneration.incrementAndGet()
         val currentListener = listener
         if (currentListener != null) {
             sensorManager?.unregisterListener(currentListener)

@@ -26,7 +26,7 @@ const (
 	slotStateDisconnected uint8 = 0
 	slotStateConnected    uint8 = 2
 	deviceModelFullGyro   uint8 = 2
-	connTypeUSB           uint8 = 2
+	connTypeUSB           uint8 = 1
 	batteryFull           uint8 = 0x05
 
 	versionPacketSize  = 22
@@ -140,6 +140,10 @@ func axisToByte(v int16) uint8 {
 	return uint8((int32(v) + 32768) >> 8)
 }
 
+func axisToByteInverted(v int16) uint8 {
+	return 255 - axisToByte(v)
+}
+
 func boolByte(pressed bool) uint8 {
 	if pressed {
 		return 255
@@ -215,9 +219,9 @@ func encodePadDataResponse(serverID uint32, slot int, connected bool, counter ui
 	pkt[39] = 0x00 // touch button
 
 	pkt[40] = axisToByte(in.LX)
-	pkt[41] = axisToByte(in.LY)
+	pkt[41] = axisToByteInverted(in.LY)
 	pkt[42] = axisToByte(in.RX)
-	pkt[43] = axisToByte(in.RY)
+	pkt[43] = axisToByteInverted(in.RY)
 
 	pkt[44] = boolByte(b&btnDpadLeft != 0)
 	pkt[45] = boolByte(b&btnDpadDown != 0)

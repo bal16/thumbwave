@@ -311,7 +311,7 @@ func (s *Session) controlReader() {
 			return
 		case transport.CtrlSetMode:
 			if req, ok := msg.(transport.SetMode); ok {
-				if req.Mode == defaultSessionMode || req.Mode == dsuSessionMode {
+				if req.Mode == defaultSessionMode || (req.Mode == dsuSessionMode && s.motionSink != nil) {
 					s.SetMode(req.Mode)
 				}
 			}

@@ -236,8 +236,8 @@ func TestServerDataSubscriptionPushAndExpiry(t *testing.T) {
 	if buf[37]&0x40 == 0 {
 		t.Fatalf("expected Cross/A bit (0x40) in buttons2=0x%02x", buf[37])
 	}
-	if buf[40] != 0 || buf[41] != 255 {
-		t.Fatalf("LX=%d LY=%d, want LX=0 LY=255", buf[40], buf[41])
+	if buf[40] != 0 || buf[41] != 0 {
+		t.Fatalf("LX=%d LY=%d, want LX=0 LY=0 (DSU down)", buf[40], buf[41])
 	}
 	if buf[54] != 100 || buf[55] != 200 {
 		t.Fatalf("R2=%d L2=%d, want R2=100 L2=200", buf[54], buf[55])

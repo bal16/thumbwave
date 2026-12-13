@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +51,7 @@ class SessionController(
     private var resumeTarget: Pair<HostEndpoint, ClientIdentity>? = null
     private val pingToken = AtomicInteger(1)
     private val inputSeq = AtomicInteger(0)
+    private val motionOutChannel = Channel<UdpMessage.Motion>(Channel.CONFLATED)
 
     fun connect(host: HostEndpoint, identity: ClientIdentity, pairingToken: String? = null) {
         isPaused = false
@@ -101,11 +103,9 @@ class SessionController(
 
     fun sendMotion(msg: UdpMessage.Motion) {
         if (isPaused || !_motionConfig.value.enabled) return
-        val conn = activeConnection.get() ?: return
+        if (activeConnection.get() == null) return
         if (_state.value !is SessionState.Active) return
-        scope.launch(ioDispatcher) {
-            runCatching { conn.sendUdp(msg) }
-        }
+        motionOutChannel.trySend(msg)
     }
 
     fun onPause() {
@@ -482,10 +482,22 @@ class SessionController(
                 }
             }
 
+            while (motionOutChannel.tryReceive().isSuccess) {
+                // Drain stale motion from any prior session attempt.
+            }
+            val motionTxJob = launch {
+                for (msg in motionOutChannel) {
+                    if (!isPaused && _motionConfig.value.enabled) {
+                        runCatching { conn.sendUdp(msg) }
+                    }
+                }
+            }
+
             controlJob.join()
             pingJob.cancel()
             failsafeJob.cancel()
             udpJob.cancel()
+            motionTxJob.cancel()
             outcome.get()
         }
 

@@ -863,3 +863,34 @@ func TestSessionMotionSinkModeGating(t *testing.T) {
 		t.Fatal("sink should be disconnected on session close")
 	}
 }
+
+func TestSetModeRejectsDSUWhenMotionSinkNil(t *testing.T) {
+	hostKey, _ := transport.GenerateStaticKeypair(nil)
+	clientKey, _ := transport.GenerateStaticKeypair(nil)
+	fakeBe := backend.NewFake("generic", 16)
+	demuxer, srvUDP := newTestUDPServer(t)
+	mgr, err := NewManager(Config{
+		BackendFactory: func() backend.Backend { return fakeBe },
+		Demuxer:        demuxer,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Close()
+
+	sess, cli := attachTestClient(t, mgr, srvUDP, hostKey, clientKey)
+	if err := cli.nc.WriteControl(transport.SetMode{Mode: "generic_dsu"}); err != nil {
+		t.Fatalf("WriteControl SetMode: %v", err)
+	}
+	_, reply, err := cli.nc.ReadControl()
+	if err != nil {
+		t.Fatalf("ReadControl: %v", err)
+	}
+	mc, ok := reply.(transport.ModeChanged)
+	if !ok {
+		t.Fatalf("expected ModeChanged, got %T", reply)
+	}
+	if mc.ActiveMode != "generic" || sess.Mode() != "generic" {
+		t.Fatalf("mode changed unexpectedly: reply=%q sess=%q, want generic", mc.ActiveMode, sess.Mode())
+	}
+}

@@ -304,9 +304,14 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         sessionViewModel.rumbleMixer.onResume()
         sessionViewModel.controller.onResume()
-        sessionViewModel.motionCapturer.updateRotation(display?.rotation ?: Surface.ROTATION_0)
+        sessionViewModel.motionCapturer.updateRotation(currentDisplayRotation())
         sessionViewModel.setMotionLifecycleActive(true)
         transmitter.start()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        sessionViewModel.motionCapturer.updateRotation(currentDisplayRotation())
     }
 
     override fun onPause() {
@@ -336,7 +341,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun currentDisplayRotation(): Int = display?.rotation ?: Surface.ROTATION_0
+
     private fun configureSystemBars(immersive: Boolean) {
+        sessionViewModel.motionCapturer.updateRotation(currentDisplayRotation())
         requestedOrientation = if (immersive) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
