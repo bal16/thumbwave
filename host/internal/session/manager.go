@@ -27,6 +27,11 @@ var (
 	ErrSlotUnavailable   = errors.New("no free player slot")
 )
 
+// SlotStateSink is optionally implemented by a MotionSink to track active DSU slots.
+type SlotStateSink interface {
+	SetSlotConnected(slot int, connected bool)
+}
+
 // Config configures a session Manager.
 type Config struct {
 	BackendFactory  func() backend.Backend
@@ -34,6 +39,7 @@ type Config struct {
 	WatchdogTimeout time.Duration
 	PingInterval    time.Duration
 	Demuxer         *UDPDemuxer
+	MotionSink      backend.MotionSink
 }
 
 // Manager owns Player Slots, active client sessions, and session superseding.
@@ -43,6 +49,7 @@ type Manager struct {
 	watchdogTimeout time.Duration
 	pingInterval    time.Duration
 	demuxer         *UDPDemuxer
+	motionSink      backend.MotionSink
 
 	mu       sync.Mutex
 	closed   bool
@@ -75,6 +82,7 @@ func NewManager(cfg Config) (*Manager, error) {
 		watchdogTimeout: watchdogTimeout,
 		pingInterval:    pingInterval,
 		demuxer:         cfg.Demuxer,
+		motionSink:      cfg.MotionSink,
 		slots:           make([]*Session, maxSlots),
 		byClient:        make(map[string]*Session),
 		byID:            make(map[uint32]*Session),
@@ -182,6 +190,8 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 		clientKey:       keyStr,
 		nc:              nc,
 		backend:         be,
+		motionSink:      m.motionSink,
+		mode:            defaultSessionMode,
 		udpCipher:       udpCipher,
 		demuxer:         m.demuxer,
 		watchdogTimeout: m.watchdogTimeout,

@@ -361,3 +361,64 @@ func TestParseLogLevel(t *testing.T) {
 		}
 	}
 }
+
+func TestDaemonDSUServerLifecycle(t *testing.T) {
+	// 1. Empty DSUAddr disables DSU server.
+	dir1 := t.TempDir()
+	d1, err := NewDaemon(DaemonConfig{
+		HostName:       "no-dsu",
+		TCPAddr:        "127.0.0.1:0",
+		UDPAddr:        "127.0.0.1:0",
+		DSUAddr:        "",
+		SocketPath:     filepath.Join(dir1, "thumbwaved.sock"),
+		StateDir:       filepath.Join(dir1, "state"),
+		DisableMDNS:    true,
+		BackendFactory: func() backend.Backend { return backend.NewFake("generic", 8) },
+	})
+	if err != nil {
+		t.Fatalf("NewDaemon(no-dsu): %v", err)
+	}
+	if err := d1.Start(); err != nil {
+		t.Fatalf("Start(no-dsu): %v", err)
+	}
+	if addr := d1.DSUAddr(); addr != "" {
+		t.Fatalf("expected empty DSUAddr when disabled, got %q", addr)
+	}
+	ctx1, cancel1 := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel1()
+	if err := d1.Shutdown(ctx1); err != nil {
+		t.Fatalf("Shutdown(no-dsu): %v", err)
+	}
+
+	// 2. Non-empty DSUAddr binds DSU server and closes cleanly on Shutdown.
+	dir2 := t.TempDir()
+	d2, err := NewDaemon(DaemonConfig{
+		HostName:       "with-dsu",
+		TCPAddr:        "127.0.0.1:0",
+		UDPAddr:        "127.0.0.1:0",
+		DSUAddr:        "127.0.0.1:0",
+		SocketPath:     filepath.Join(dir2, "thumbwaved.sock"),
+		StateDir:       filepath.Join(dir2, "state"),
+		DisableMDNS:    true,
+		BackendFactory: func() backend.Backend { return backend.NewFake("generic", 8) },
+	})
+	if err != nil {
+		t.Fatalf("NewDaemon(with-dsu): %v", err)
+	}
+	if err := d2.Start(); err != nil {
+		t.Fatalf("Start(with-dsu): %v", err)
+	}
+	dsuAddr := d2.DSUAddr()
+	if dsuAddr == "" {
+		t.Fatal("expected non-empty DSUAddr when enabled")
+	}
+
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel2()
+	if err := d2.Shutdown(ctx2); err != nil {
+		t.Fatalf("Shutdown(with-dsu): %v", err)
+	}
+	if d2.DSUAddr() != "" {
+		t.Fatalf("expected empty DSUAddr after shutdown, got %q", d2.DSUAddr())
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/grandcat/zeroconf"
 
 	"github.com/bal16/thumbwave/host/internal/backend"
+	"github.com/bal16/thumbwave/host/internal/backend/dsu"
 	"github.com/bal16/thumbwave/host/internal/backend/generic"
 	"github.com/bal16/thumbwave/host/internal/control"
 	"github.com/bal16/thumbwave/host/internal/model"
@@ -29,6 +30,7 @@ import (
 const (
 	defaultTCPAddr    = ":47800"
 	defaultUDPAddr    = ":47801"
+	defaultDSUAddr    = "127.0.0.1:26760"
 	mdnsService       = "_thumbwave._tcp"
 	mdnsDomain        = "local."
 	mdnsWatchInterval = 5 * time.Second
@@ -38,6 +40,7 @@ type DaemonConfig struct {
 	HostName       string
 	TCPAddr        string
 	UDPAddr        string
+	DSUAddr        string
 	SocketPath     string
 	StateDir       string
 	DisableMDNS    bool
@@ -58,6 +61,7 @@ type Daemon struct {
 
 	tcpLn    net.Listener
 	udpConn  *net.UDPConn
+	dsuSrv   *dsu.Server
 	demuxer  *session.UDPDemuxer
 	sessions *session.Manager
 	apiSrv   *control.Server
@@ -172,9 +176,24 @@ func (d *Daemon) Start() (retErr error) {
 	d.udpConn = udpConn
 	d.demuxer = session.NewUDPDemuxer(udpConn)
 
+	var motionSink backend.MotionSink
+	if d.cfg.DSUAddr != "" {
+		dsuSrv, err := dsu.NewServer(dsu.Config{Addr: d.cfg.DSUAddr})
+		if err != nil {
+			return fmt.Errorf("init dsu server: %w", err)
+		}
+		if err := dsuSrv.Start(); err != nil {
+			return fmt.Errorf("start dsu server: %w", err)
+		}
+		d.dsuSrv = dsuSrv
+		motionSink = dsuSrv
+		d.logger.Info("dsu listening", "addr", dsuSrv.Addr())
+	}
+
 	mgr, err := session.NewManager(session.Config{
 		BackendFactory: d.cfg.BackendFactory,
 		Demuxer:        d.demuxer,
+		MotionSink:     motionSink,
 	})
 	if err != nil {
 		return fmt.Errorf("init session manager: %w", err)
@@ -234,6 +253,13 @@ func (d *Daemon) UDPPort() int {
 	return d.udpConn.LocalAddr().(*net.UDPAddr).Port
 }
 
+func (d *Daemon) DSUAddr() string {
+	if d.dsuSrv == nil {
+		return ""
+	}
+	return d.dsuSrv.Addr()
+}
+
 // Shutdown executes ordered graceful teardown per docs/ARCHITECTURE.md Section 7.
 func (d *Daemon) Shutdown(ctx context.Context) error {
 	var firstErr error
@@ -259,9 +285,14 @@ func (d *Daemon) Shutdown(ctx context.Context) error {
 			}
 		}
 
-		// 3. Stop UDP demuxer socket.
+		// 3. Stop UDP demuxer socket and DSU sidecar server.
 		if d.udpConn != nil {
 			_ = d.udpConn.Close()
+		}
+		if d.dsuSrv != nil {
+			if err := d.dsuSrv.Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
 		}
 
 		// 4. Shut down and unlink the local Unix socket API.
@@ -511,10 +542,14 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 		return
 	}
 
+	supportedModes := []string{"generic"}
+	if d.dsuSrv != nil {
+		supportedModes = append(supportedModes, "generic_dsu")
+	}
 	if err := nc.WriteControl(transport.ServerHello{
 		ProtocolVersion: transport.ProtocolVersion,
 		HostName:        d.cfg.HostName,
-		SupportedModes:  []string{"generic"},
+		SupportedModes:  supportedModes,
 		UDPPort:         uint16(d.UDPPort()),
 	}); err != nil {
 		connLog.Warn("write ServerHello failed", "err", err)

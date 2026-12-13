@@ -13,6 +13,11 @@ import (
 	"github.com/bal16/thumbwave/host/internal/transport"
 )
 
+const (
+	defaultSessionMode = "generic"
+	dsuSessionMode     = "generic_dsu"
+)
+
 // Session represents one active client connection bound to a Player Slot and Backend.
 type Session struct {
 	mgr             *Manager
@@ -21,6 +26,7 @@ type Session struct {
 	clientKey       string
 	nc              *transport.NoiseConn
 	backend         backend.Backend
+	motionSink      backend.MotionSink
 	udpCipher       *transport.UDPCipher
 	demuxer         *UDPDemuxer
 	watchdogTimeout time.Duration
@@ -47,6 +53,9 @@ type Session struct {
 	lightbar   [3]uint8
 	playerLED  uint8
 
+	modeMu sync.RWMutex
+	mode   string
+
 	mu         sync.Mutex
 	closing    bool
 	superseded bool
@@ -54,9 +63,37 @@ type Session struct {
 
 func (s *Session) ID() uint32            { return s.id }
 func (s *Session) Slot() int             { return s.slot }
-func (s *Session) ActiveMode() string    { return s.backend.Name() }
+func (s *Session) ActiveMode() string    { return s.Mode() }
 func (s *Session) RemoteAddr() net.Addr  { return s.udpCipher.RemoteAddr() }
 func (s *Session) Done() <-chan struct{} { return s.done }
+
+// Mode returns the current session mode (e.g. "generic" or "generic_dsu").
+func (s *Session) Mode() string {
+	s.modeMu.RLock()
+	m := s.mode
+	s.modeMu.RUnlock()
+	if m == "" {
+		return s.backend.Name()
+	}
+	return m
+}
+
+// SetMode updates the session mode and notifies any SlotStateSink.
+func (s *Session) SetMode(mode string) {
+	s.modeMu.Lock()
+	s.mode = mode
+	s.modeMu.Unlock()
+	s.setMotionSlotConnected(mode == dsuSessionMode)
+}
+
+func (s *Session) setMotionSlotConnected(connected bool) {
+	if s.motionSink == nil {
+		return
+	}
+	if sink, ok := s.motionSink.(SlotStateSink); ok {
+		sink.SetSlotConnected(s.slot, connected)
+	}
+}
 
 func (s *Session) start() {
 	s.wg.Add(4)
@@ -85,6 +122,7 @@ func (s *Session) finishSuperseded() {
 	close(s.stopCh)
 	_ = s.nc.Close()
 	s.wg.Wait()
+	s.setMotionSlotConnected(false)
 	_ = s.backend.ApplyInput(model.NeutralInputState(0))
 	close(s.done)
 }
@@ -123,6 +161,7 @@ func (s *Session) Close() error {
 	_ = s.nc.Close()
 	s.wg.Wait()
 
+	s.setMotionSlotConnected(false)
 	_ = s.backend.ApplyInput(model.NeutralInputState(0))
 	_ = s.backend.Close()
 	s.mgr.releaseSession(s)
@@ -255,7 +294,7 @@ func (s *Session) enqueueInput(state model.InputState) {
 func (s *Session) controlReader() {
 	defer s.wg.Done()
 	for {
-		msgType, _, err := s.nc.ReadControl()
+		msgType, msg, err := s.nc.ReadControl()
 		if err != nil {
 			if errors.Is(err, transport.ErrUnknownControlType) {
 				s.touchLiveness()
@@ -271,8 +310,13 @@ func (s *Session) controlReader() {
 			go func() { _ = s.Close() }()
 			return
 		case transport.CtrlSetMode:
+			if req, ok := msg.(transport.SetMode); ok {
+				if req.Mode == defaultSessionMode || req.Mode == dsuSessionMode {
+					s.SetMode(req.Mode)
+				}
+			}
 			_ = s.nc.WriteControl(transport.ModeChanged{
-				ActiveMode: s.backend.Name(),
+				ActiveMode: s.Mode(),
 				Switching:  false,
 			})
 		}
@@ -287,8 +331,14 @@ func (s *Session) inputApplier() {
 			return
 		case state := <-s.inputCh:
 			_ = s.backend.ApplyInput(state)
+			if s.motionSink != nil && s.Mode() == dsuSessionMode {
+				_ = s.motionSink.ApplyInput(s.slot, state)
+			}
 		case m := <-s.motionCh:
 			_ = s.backend.ApplyMotion(m)
+			if s.motionSink != nil && s.Mode() == dsuSessionMode {
+				_ = s.motionSink.ApplyMotion(s.slot, m)
+			}
 		}
 	}
 }

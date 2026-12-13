@@ -739,3 +739,127 @@ func TestManagerDefaultConfigAndMaxSlots(t *testing.T) {
 		t.Fatalf("client got error code %d, want %d", code, transport.ErrCodeSlotUnavailable)
 	}
 }
+
+type fakeMotionSink struct {
+	mu        sync.Mutex
+	connected map[int]bool
+	inputs    []model.InputState
+	motions   []model.Motion
+}
+
+func newFakeMotionSink() *fakeMotionSink {
+	return &fakeMotionSink{connected: make(map[int]bool)}
+}
+
+func (f *fakeMotionSink) SetSlotConnected(slot int, connected bool) {
+	f.mu.Lock()
+	f.connected[slot] = connected
+	f.mu.Unlock()
+}
+
+func (f *fakeMotionSink) ApplyInput(_ int, s model.InputState) error {
+	f.mu.Lock()
+	f.inputs = append(f.inputs, s)
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeMotionSink) ApplyMotion(_ int, m model.Motion) error {
+	f.mu.Lock()
+	f.motions = append(f.motions, m)
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeMotionSink) isConnected(slot int) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.connected[slot]
+}
+
+func (f *fakeMotionSink) counts() (inputs int, motions int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.inputs), len(f.motions)
+}
+
+func TestSessionMotionSinkModeGating(t *testing.T) {
+	hostKey, _ := transport.GenerateStaticKeypair(nil)
+	clientKey, _ := transport.GenerateStaticKeypair(nil)
+
+	fakeBe := backend.NewFake("generic", 16)
+	sink := newFakeMotionSink()
+	demuxer, srvUDP := newTestUDPServer(t)
+	mgr, err := NewManager(Config{
+		BackendFactory: func() backend.Backend { return fakeBe },
+		Demuxer:        demuxer,
+		MotionSink:     sink,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Close()
+
+	sess, cli := attachTestClient(t, mgr, srvUDP, hostKey, clientKey)
+	if sess.Mode() != "generic" {
+		t.Fatalf("default mode = %q, want generic", sess.Mode())
+	}
+	if sink.isConnected(sess.Slot()) {
+		t.Fatal("sink should not be connected in generic mode")
+	}
+
+	// Send input + motion in generic mode -> sink must NOT receive them.
+	in1 := transport.EncodeInputState(transport.InputStatePacket{Seq: 1, Buttons: 0x01})
+	pkt1, _ := cli.cipher.Seal(transport.MsgInputState, in1[:])
+	_, _ = cli.udpConn.WriteToUDP(pkt1, srvUDP)
+
+	mot1, err := transport.EncodeMotion(transport.MotionPacket{TimestampUs: 100, Accel: [3]float32{0, 0, 9.8}})
+	if err != nil {
+		t.Fatalf("EncodeMotion: %v", err)
+	}
+	mpkt1, _ := cli.cipher.Seal(transport.MsgMotion, mot1[:])
+	_, _ = cli.udpConn.WriteToUDP(mpkt1, srvUDP)
+
+	waitUntil(t, func() bool { return len(fakeBe.Inputs()) == 1 }, "backend received input")
+	if inCnt, motCnt := sink.counts(); inCnt != 0 || motCnt != 0 {
+		t.Fatalf("sink received data in generic mode: inputs=%d motions=%d", inCnt, motCnt)
+	}
+
+	// Switch to generic_dsu -> sink connected=true and receives input + motion.
+	sess.SetMode("generic_dsu")
+	if sess.Mode() != "generic_dsu" || !sink.isConnected(sess.Slot()) {
+		t.Fatalf("mode=%q connected=%v, want generic_dsu and true", sess.Mode(), sink.isConnected(sess.Slot()))
+	}
+
+	in2 := transport.EncodeInputState(transport.InputStatePacket{Seq: 2, Buttons: 0x02})
+	pkt2, _ := cli.cipher.Seal(transport.MsgInputState, in2[:])
+	_, _ = cli.udpConn.WriteToUDP(pkt2, srvUDP)
+
+	mot2, err := transport.EncodeMotion(transport.MotionPacket{TimestampUs: 200, Accel: [3]float32{1, 0, 9.8}})
+	if err != nil {
+		t.Fatalf("EncodeMotion: %v", err)
+	}
+	mpkt2, _ := cli.cipher.Seal(transport.MsgMotion, mot2[:])
+	_, _ = cli.udpConn.WriteToUDP(mpkt2, srvUDP)
+
+	waitUntil(t, func() bool {
+		inCnt, motCnt := sink.counts()
+		return inCnt == 1 && motCnt == 1
+	}, "sink received input and motion in generic_dsu mode")
+
+	// Switch back to generic -> sink connected=false.
+	sess.SetMode("generic")
+	if sink.isConnected(sess.Slot()) {
+		t.Fatal("sink should be disconnected after switching away from generic_dsu")
+	}
+
+	// Switch to generic_dsu again and close session -> sink connected=false.
+	sess.SetMode("generic_dsu")
+	if !sink.isConnected(sess.Slot()) {
+		t.Fatal("sink should be connected")
+	}
+	_ = sess.Close()
+	if sink.isConnected(sess.Slot()) {
+		t.Fatal("sink should be disconnected on session close")
+	}
+}

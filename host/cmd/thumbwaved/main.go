@@ -38,6 +38,7 @@ func main() {
 	flag.StringVar(&cfg.HostName, "name", "", "host display name (defaults to OS hostname)")
 	flag.StringVar(&cfg.TCPAddr, "tcp", defaultTCPAddr, "TCP control listen address")
 	flag.StringVar(&cfg.UDPAddr, "udp", defaultUDPAddr, "UDP data listen address")
+	flag.StringVar(&cfg.DSUAddr, "dsu-addr", defaultDSUAddr, "Cemuhook DSU UDP listen address (empty to disable)")
 	flag.StringVar(&cfg.SocketPath, "socket", "", "local Unix socket path")
 	flag.StringVar(&cfg.StateDir, "state-dir", "", "directory for host key and trusted devices")
 	flag.BoolVar(&cfg.DisableMDNS, "no-mdns", false, "disable mDNS advertisement")
