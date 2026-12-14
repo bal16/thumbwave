@@ -1,6 +1,6 @@
-# Phase 0 Technical Spikes
+# Technical Spikes
 
-This directory holds throwaway Phase 0 feasibility prototypes (`T0.1`–`T0.6`) used to validate Linux virtual input/FF, Android multitouch, LAN latency, Android haptics, and Noise/AEAD interop before Phase 1 implementation:
+This directory holds throwaway Phase 0 (`T0.1`–`T0.6`) and Phase 3 (`T3.1`) feasibility prototypes used to validate Linux virtual input/FF, Android multitouch, LAN latency, Android haptics, Noise/AEAD interop, and DualSense `/dev/uhid` before production implementation:
 
 - `t01-uinput-ff/` — Linux `/dev/uinput` virtual gamepad + force-feedback (`FF_RUMBLE`) spike (Go)
 - `t03-multitouch/` — Compose `Canvas` + `pointerInput` pointer-ID multitouch spike (Android)

@@ -30,7 +30,7 @@
 ---
 
 > [!NOTE]
-> **Active development:** The Linux host MVP (`thumbwaved`, `thumbwavectl`, udev rules), all Phase 0 Android spikes (`T0.3`–`T0.6`), and Android `T1.10`–`T1.14` (`net` protocol/Noise/AEAD, `session` state machine, mDNS discovery, 500 ms failsafe, landscape `ControllerScreen`, `ControllerInputMapper`, local UI haptics, `RumbleMixer`, and in-app QR/manual pairing with DataStore persistence) are complete. Android live settings (`T1.15`) and MVP acceptance (`T1.16`) are next on the [roadmap](docs/ROADMAP.md).
+> **Active development:** Phases 0–3 (`T0.1`–`T3.6`) are complete and hardware-verified on Pixel 6a + Linux host: pure-Go `/dev/uinput` Xbox 360 backend, pure-Go `/dev/uhid` Sony DualSense backend (native IMU, 2-finger touchpad + `TP Click`, Lightbar RGB + 5 Player LEDs, toggleable adaptive trigger haptics), Cemuhook DSU motion sidecar, per-game profiles, synchronized live backend switching with automatic fallback to Generic, and the Android Jetpack Compose client. Phase 4 (polish, reliability & packaging) is next on the [roadmap](docs/ROADMAP.md).
 
 ## Why Thumbwave
 
@@ -39,7 +39,7 @@ Most phone gamepad apps only send button presses one way—touchscreens feel fla
 **Thumbwave** is built around three ideas:
 
 1. **Bidirectional haptics** — Linux kernel Force Feedback (`uinput` rumble) from games is streamed back to your phone, while on-screen button presses trigger instant local tactile feedback.
-2. **Non-root, single-binary Linux host** — `thumbwaved` is a pure-Go (`CGO_ENABLED=0`) user-space daemon that talks directly to `/dev/uinput` via udev rules—no root daemon, no CGo, no kernel module compilation.
+2. **Non-root, single-binary Linux host** — `thumbwaved` is a pure-Go (`CGO_ENABLED=0`) user-space daemon that talks directly to `/dev/uinput` (Xbox 360) and `/dev/uhid` (Sony DualSense) via udev rules—no root daemon, no CGo, no kernel module compilation.
 3. **Encrypted by default** — Pairing and control traffic run over `Noise_IK` TCP, and high-rate input/rumble packets run over `ChaCha20-Poly1305` UDP with replay protection.
 
 ## Features
@@ -47,18 +47,22 @@ Most phone gamepad apps only send button presses one way—touchscreens feel fla
 | Capability | Details | Status |
 |---|---|---|
 | **Virtual Xbox 360 gamepad** | Pure-Go `/dev/uinput` backend (`0x045e:0x028e`) with Force Feedback (`FF_RUMBLE`, `FF_GAIN`) | Available |
+| **Virtual Sony DualSense gamepad** | Pure-Go `/dev/uhid` USB backend (`0x054c:0x0ce6`) with native IMU, 2-finger `TOUCHPAD (0x03)` + `TP Click`, `LIGHTBAR (0x11)` RGB + 5 Player LEDs, toggleable adaptive trigger haptics, and live switch / automatic fallback to Generic | Available |
+| **Motion & per-game profiles** | Cemuhook DSU (`127.0.0.1:26760`) gyro/accel sidecar, `ProfileStore` (`profiles.json`) with built-in presets, and live `ProfileSync` without reconnecting | Available |
+| **Android client** | Kotlin + Jetpack Compose (`minSdk 30`), `net` protocol/Noise/AEAD codecs, multitouch UI, `RumbleMixer`, live settings, RTT HUD, QR/manual pairing, and `motion/` capture | Available |
 | **Encrypted transport** | `Noise_IK` TCP control + `HKDF-SHA256` keys + `ChaCha20-Poly1305` UDP + 128-packet anti-replay | Available |
 | **Pairing & device trust** | Single-use 120s CSPRNG tokens, rate-limited pairing, `0600` key store, instant revocation | Available |
 | **Discovery & local API** | mDNS (`_thumbwave._tcp`) over Wi-Fi LAN & USB tethering + `0600` Unix HTTP/JSON API | Available |
-| **Host CLI & udev tooling** | `thumbwavectl` (`pair` with QR, `status`, `devices`, `revoke`, `doctor`) + `99-thumbwave.rules` | Available |
-| **Android client** | Kotlin + Jetpack Compose (`minSdk 30`), `net` protocol/Noise/AEAD codecs, multitouch UI, `RumbleMixer` | In Progress |
-| **Motion & DualSense** | Cemuhook DSU gyro/accel sidecar, per-game profiles, virtual DualSense backend | Planned |
+| **Host CLI & udev tooling** | `thumbwavectl` (`pair` with QR, `status`, `devices`, `revoke`, `profile`, `doctor`) + `99-thumbwave.rules` | Available |
+| **Packaging & polish (Phase 4)** | Distribution packages, reliability hardening, and final release polish | Planned |
 
 ### Verified Compatibility
 
-- **Linux host:** 64-bit little-endian (`amd64`, `arm64`, `riscv64`, `loong64`), Go 1.26+, non-root `/dev/uinput`.
-- **Steam (native Linux):** Detected cleanly as a single Xbox 360 Controller (`XInput slot 0`) with built-in SDL mapping and working Force Feedback rumble.
-- **Eden (`0.2.1-3`, SDL2):** Detected as `"Microsoft X-Box 360 pad"` with verified rumble upload, play, and stop events.
+- **Linux host:** 64-bit little-endian (`amd64`, `arm64`, `riscv64`, `loong64`), Go 1.26+, non-root `/dev/uinput` and `/dev/uhid`.
+- **Android client:** Pixel 6a (Android 17 / API 37) verified over USB tethering (`T0.4` RTT/2 p95 `2.00 ms`, 0% loss) and Wi-Fi LAN.
+- **Steam (native Linux):** Detected cleanly as Xbox 360 Controller (`XInput slot 0`) and Sony DualSense (`Type: 45` PS5 HIDAPI) with Lightbar, Player LEDs, and Force Feedback rumble.
+- **Eden (`0.2.1-3`, SDL2):** Detected as `"Microsoft X-Box 360 pad"` (with Cemuhook DSU motion) and Sony DualSense (native IMU, 2-finger touchpad + `TP Click`, Lightbar, rumble).
+- **Minecraft:** Verified multitouch gameplay, in-game rumble, live haptic settings, and disconnect/backgrounding failsafe.
 
 ## Architecture
 
@@ -67,11 +71,11 @@ flowchart LR
     Phone["Android App<br/>(Kotlin / Compose)"]
     Daemon["thumbwaved<br/>(Go Host Daemon)"]
     CLI["thumbwavectl<br/>(Local CLI)"]
-    Kernel["Linux /dev/uinput<br/>(Virtual Gamepad + FF)"]
+    Kernel["Linux /dev/uinput & /dev/uhid<br/>(Xbox 360 / DualSense + DSU)"]
     Game["Steam / Proton /<br/>Emulators (SDL2)"]
 
     Phone <-->|"TCP: Noise_IK Control (JSON)"| Daemon
-    Phone <-->|"UDP: ChaCha20-Poly1305<br/>Input / Motion / Rumble"| Daemon
+    Phone <-->|"UDP: ChaCha20-Poly1305<br/>Input / Motion / Touchpad / Rumble / Lightbar"| Daemon
     CLI <-->|"Unix Socket (0600)<br/>HTTP/JSON"| Daemon
     Daemon <-->|"ioctl: EV_KEY/ABS & EV_FF"| Kernel
     Kernel <--> Game
@@ -128,7 +132,7 @@ sequenceDiagram
 
 ## Quick Start
 
-### 1. Grant non-root `/dev/uinput` access
+### 1. Grant non-root `/dev/uinput` and `/dev/uhid` access
 
 Install the canonical udev rules from [host/packaging/udev/99-thumbwave.rules](host/packaging/udev/99-thumbwave.rules) (covers `/dev/uinput` and `/dev/uhid`; see [host/packaging/udev/README.md](host/packaging/udev/README.md) for details):
 
@@ -198,6 +202,8 @@ go run ./cmd/thumbwavectl status
 go run ./cmd/thumbwavectl pair        # renders terminal QR + copy-paste pairing URI
 go run ./cmd/thumbwavectl devices
 go run ./cmd/thumbwavectl revoke <device-id>
+go run ./cmd/thumbwavectl profile list
+go run ./cmd/thumbwavectl profile use dualsense
 ```
 
 Press `Ctrl+C` (`SIGINT`/`SIGTERM`) on `thumbwaved` to shut down cleanly—active sessions receive `StopAll` + `Disconnect`, virtual gamepads are destroyed, and the `0600` Unix socket is removed.
@@ -211,7 +217,7 @@ Press `Ctrl+C` (`SIGINT`/`SIGTERM`) on `thumbwaved` to shut down cleanly—activ
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Wire format: Noise TCP framing, UDP AEAD datagrams, anti-replay, pairing URI |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Phased milestones, task checklist, and decision log |
 | [host/README.md](host/README.md) | Linux daemon (`thumbwaved`), CLI (`thumbwavectl`), flags, and development commands |
-| [android/README.md](android/README.md) | Android client (`minSdk 30`), `net`/`session`/`input`/`haptics`/`ui` layers, and Gradle commands |
+| [android/README.md](android/README.md) | Android client (`minSdk 30`), `net`/`session`/`input`/`haptics`/`motion`/`ui` layers, and Gradle commands |
 | [host/packaging/udev/README.md](host/packaging/udev/README.md) | Non-root udev setup for `/dev/uinput` and `/dev/uhid` |
 | [GLOSSARY.md](GLOSSARY.md) | Canonical domain terminology |
 | [AGENTS.md](AGENTS.md) | Contributor & AI coding assistant workflow and hard rules |
