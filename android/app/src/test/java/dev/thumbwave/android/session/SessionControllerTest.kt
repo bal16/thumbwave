@@ -427,6 +427,54 @@ class SessionControllerTest {
         runCurrent()
     }
 
+    @Test
+    fun lightbarUpdatesInDualSenseResetsOnModeChangeAndPauseSendsNeutralTouchpad() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val env = TestEnv(this, dispatcher)
+        val conn = env.transport.enqueueConnection()
+        env.controller.connect(TEST_HOST, TEST_IDENTITY)
+        runCurrent()
+        conn.pushControl(
+            ControlMessage.ServerHello(
+                protocolVersion = 0,
+                hostName = "linux-pc",
+                supportedModes = listOf("generic", "dualsense"),
+                udpPort = 47801,
+            ),
+        )
+        conn.pushControl(
+            ControlMessage.SlotAssigned(
+                slotIndex = 0,
+                activeMode = "dualsense",
+                sessionId = 0x11223344L,
+                udpMasterSecret = TEST_SECRET_B64,
+            ),
+        )
+        runCurrent()
+
+        conn.pushUdp(UdpMessage.Lightbar(r = 10u, g = 200u, b = 255u, playerLed = 0x05u))
+        runCurrent()
+        val active = env.controller.state.value as SessionState.Active
+        assertEquals(Triple(10, 200, 255), active.lightbarRgb)
+        assertEquals(0x05u.toUByte(), active.playerLedMask)
+
+        // Switching away from dualsense resets lightbar and playerLedMask to null.
+        conn.pushControl(ControlMessage.ModeChanged(activeMode = "generic", switching = false))
+        runCurrent()
+        val afterMode = env.controller.state.value as SessionState.Active
+        assertEquals(null, afterMode.lightbarRgb)
+        assertEquals(null, afterMode.playerLedMask)
+
+        // onPause sends neutral TOUCHPAD packet.
+        env.controller.onPause()
+        runCurrent()
+        val neutralTp = conn.sentUdp.filterIsInstance<UdpMessage.Touchpad>().last()
+        assertEquals(UdpMessage.Touchpad(), neutralTp)
+
+        env.controller.disconnect()
+        runCurrent()
+    }
+
     private fun TestEnv.connectToActive(sessionId: Long = 0x11223344L): FakeSessionConnection {
         val conn = transport.enqueueConnection()
         controller.connect(TEST_HOST, TEST_IDENTITY)

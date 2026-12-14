@@ -11,6 +11,7 @@ data class ControllerHudState(
     val modeLabel: String?,
     val rttLabel: String?,
     val severity: HudSeverity,
+    val playerLedMask: UByte? = null,
 )
 
 /**
@@ -26,11 +27,13 @@ object ControllerHudMapper {
                 severity = HudSeverity.WARNING,
             )
         } else {
+            val ledMask = if (state.activeMode == "dualsense") state.playerLedMask else null
             ControllerHudState(
                 statusLabel = "P${state.slotIndex + 1}",
                 modeLabel = state.activeMode,
                 rttLabel = state.rttMs?.let { "$it ms" } ?: "-- ms",
                 severity = HudSeverity.NORMAL,
+                playerLedMask = ledMask,
             )
         }
         is SessionState.Reconnecting -> ControllerHudState(

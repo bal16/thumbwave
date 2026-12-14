@@ -110,4 +110,51 @@ class InputTransmitterTest {
         assertEquals(ControllerSnapshot.NEUTRAL, sent[0])
         tx.stop()
     }
+
+    @Test
+    fun touchpadChangeEmitsAndAllUpRetransmitsTwiceAt10msAndClickCoTransmits() = runTest {
+        val sentEvents = mutableListOf<String>()
+        val tx = InputTransmitter(
+            scope = backgroundScope,
+            periodMs = 16L,
+            send = { sentEvents.add("input:${it.buttons}") },
+            sendTouchpad = { t0, t1 -> sentEvents.add("tp:${t0.active},${t1.active}") },
+        )
+        tx.start()
+
+        val activeTouch = ControllerSnapshot(
+            touch0 = TouchpadPoint(active = true, trackingId = 1u, x = 500u, y = 300u),
+        )
+        tx.update(activeTouch)
+        assertEquals(listOf("tp:true,false"), sentEvents)
+
+        // Release all fingers -> immediate all-up + 2 redundant retransmits at 10 ms intervals.
+        sentEvents.clear()
+        tx.update(ControllerSnapshot.NEUTRAL)
+        assertEquals(listOf("tp:false,false"), sentEvents.filter { it.startsWith("tp:") })
+
+        advanceTimeBy(10L)
+        runCurrent()
+        assertEquals(listOf("tp:false,false", "tp:false,false"), sentEvents.filter { it.startsWith("tp:") })
+
+        advanceTimeBy(10L)
+        runCurrent()
+        assertEquals(
+            listOf("tp:false,false", "tp:false,false", "tp:false,false"),
+            sentEvents.filter {
+                it.startsWith("tp:")
+            },
+        )
+
+        // TOUCHPAD_CLICK transition co-transmits TOUCHPAD followed immediately by INPUT_STATE.
+        sentEvents.clear()
+        tx.update(
+            ControllerSnapshot(
+                buttons = ControllerButtons.TOUCHPAD_CLICK,
+                touch0 = TouchpadPoint(active = true, trackingId = 2u, x = 900u, y = 900u),
+            ),
+        )
+        assertEquals(listOf("tp:true,false", "input:${ControllerButtons.TOUCHPAD_CLICK}"), sentEvents)
+        tx.stop()
+    }
 }

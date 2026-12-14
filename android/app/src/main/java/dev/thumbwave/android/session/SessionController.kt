@@ -1,7 +1,9 @@
 package dev.thumbwave.android.session
 
+import dev.thumbwave.android.input.TouchpadPoint
 import dev.thumbwave.android.motion.MotionConfig
 import dev.thumbwave.android.net.ControlMessage
+import dev.thumbwave.android.net.TouchpadContact
 import dev.thumbwave.android.net.UdpMessage
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
@@ -75,6 +77,14 @@ class SessionController(
 
     fun disconnect() {
         vibrator.stopAll()
+        val conn = activeConnection.get()
+        if (conn != null && _state.value is SessionState.Active) {
+            lastNeutralJob.set(
+                scope.launch(ioDispatcher) {
+                    runCatching { conn.sendUdp(UdpMessage.Touchpad()) }
+                },
+            )
+        }
         isPaused = false
         lastTarget = null
         resumeTarget = null
@@ -99,6 +109,29 @@ class SessionController(
             ry = ry,
             lt = lt,
             rt = rt,
+        )
+        scope.launch(ioDispatcher) {
+            runCatching { conn.sendUdp(msg) }
+        }
+    }
+
+    fun sendTouchpad(finger0: TouchpadPoint, finger1: TouchpadPoint) {
+        if (isPaused) return
+        val conn = activeConnection.get() ?: return
+        if (_state.value !is SessionState.Active) return
+        val msg = UdpMessage.Touchpad(
+            finger0 = TouchpadContact(
+                active = finger0.active,
+                trackingId = finger0.trackingId,
+                x = finger0.x,
+                y = finger0.y,
+            ),
+            finger1 = TouchpadContact(
+                active = finger1.active,
+                trackingId = finger1.trackingId,
+                x = finger1.x,
+                y = finger1.y,
+            ),
         )
         scope.launch(ioDispatcher) {
             runCatching { conn.sendUdp(msg) }
@@ -140,6 +173,7 @@ class SessionController(
             rt = 0u,
         )
         val neutralJob = scope.launch(ioDispatcher) {
+            runCatching { conn.sendUdp(UdpMessage.Touchpad()) }
             runCatching { conn.sendUdp(neutral) }
         }
         lastNeutralJob.set(neutralJob)
@@ -465,6 +499,18 @@ class SessionController(
                                 vibrator.onRumble(msg)
                             }
                         }
+                        is UdpMessage.Lightbar -> {
+                            _state.update { current ->
+                                if (current is SessionState.Active && current.activeMode == "dualsense") {
+                                    current.copy(
+                                        lightbarRgb = Triple(msg.r.toInt(), msg.g.toInt(), msg.b.toInt()),
+                                        playerLedMask = msg.playerLed,
+                                    )
+                                } else {
+                                    current
+                                }
+                            }
+                        }
                         else -> Unit
                     }
                 }
@@ -486,7 +532,12 @@ class SessionController(
                                 _profileState.value = parsed
                                 _state.update { current ->
                                     if (current is SessionState.Active) {
-                                        current.copy(activeMode = parsed.active.mode)
+                                        val resetLb = parsed.active.mode != "dualsense"
+                                        current.copy(
+                                            activeMode = parsed.active.mode,
+                                            lightbarRgb = if (resetLb) null else current.lightbarRgb,
+                                            playerLedMask = if (resetLb) null else current.playerLedMask,
+                                        )
                                     } else {
                                         current
                                     }
@@ -496,7 +547,12 @@ class SessionController(
                         is ControlMessage.ModeChanged -> {
                             _state.update { current ->
                                 if (current is SessionState.Active) {
-                                    current.copy(activeMode = msg.activeMode)
+                                    val resetLb = msg.activeMode != "dualsense"
+                                    current.copy(
+                                        activeMode = msg.activeMode,
+                                        lightbarRgb = if (resetLb) null else current.lightbarRgb,
+                                        playerLedMask = if (resetLb) null else current.playerLedMask,
+                                    )
                                 } else {
                                     current
                                 }

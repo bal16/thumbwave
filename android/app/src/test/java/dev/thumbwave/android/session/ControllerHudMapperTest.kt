@@ -76,4 +76,29 @@ class ControllerHudMapperTest {
         assertEquals(testMode, ControllerHudMapper.from(SessionState.Disconnected()))
         assertEquals(testMode, ControllerHudMapper.from(SessionState.PairingRequired(host, "revoked")))
     }
+
+    @Test
+    fun exposesPlayerLedMaskOnlyInDualSenseMode() {
+        val ds = ControllerHudMapper.from(
+            SessionState.Active(
+                host = host,
+                slotIndex = 0,
+                activeMode = "dualsense",
+                sessionId = 1u,
+                playerLedMask = 0x05u,
+            ),
+        )
+        assertEquals(0x05u.toUByte(), ds.playerLedMask)
+
+        val gen = ControllerHudMapper.from(
+            SessionState.Active(
+                host = host,
+                slotIndex = 0,
+                activeMode = "generic",
+                sessionId = 1u,
+                playerLedMask = 0x05u,
+            ),
+        )
+        assertEquals(null, gen.playerLedMask)
+    }
 }

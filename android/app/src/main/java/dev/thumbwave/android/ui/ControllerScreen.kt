@@ -3,12 +3,16 @@ package dev.thumbwave.android.ui
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.MaterialTheme
@@ -20,8 +24,10 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -45,6 +51,8 @@ import dev.thumbwave.android.input.ControllerLayout
 import dev.thumbwave.android.input.ControllerLayoutBuilder
 import dev.thumbwave.android.input.ControllerSnapshot
 import dev.thumbwave.android.input.SafeInsets
+import dev.thumbwave.android.input.TouchpadPoint
+import dev.thumbwave.android.input.TouchpadZone
 import dev.thumbwave.android.input.TriggerSide
 import dev.thumbwave.android.input.isPressed
 import dev.thumbwave.android.input.leftStickActive
@@ -56,6 +64,8 @@ import dev.thumbwave.android.session.HudSeverity
 import dev.thumbwave.android.session.SessionState
 import dev.thumbwave.android.ui.theme.Dimens
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * Full-screen landscape controller surface.
@@ -103,7 +113,15 @@ fun ControllerScreen(
         )
     }
     val strokeWidthPx = density.density * ControllerMetrics.StrokeDp
+    val lightbarHeightPx = density.density * 4f
+    val touchDotRadiusPx = density.density * 14f
     val drawCache = remember(strokeWidthPx) { ControllerDrawCache(strokeWidthPx) }
+    val activeMode by remember(sessionStateFlow) {
+        sessionStateFlow.map { (it as? SessionState.Active)?.activeMode ?: "generic" }.distinctUntilChanged()
+    }.collectAsState("generic")
+    val lightbarState = remember(sessionStateFlow) {
+        sessionStateFlow.map { (it as? SessionState.Active)?.lightbarRgb }.distinctUntilChanged()
+    }.collectAsState(null)
 
     Box(modifier = modifier.fillMaxSize()) {
         Canvas(
@@ -114,14 +132,23 @@ fun ControllerScreen(
                 .semantics { contentDescription = "Gamepad controller surface" }
                 .controllerPointerInput(
                     insets = safeInsets,
+                    activeMode = activeMode,
                     snapshot = snapshotState,
                     onSnapshotChanged = onSnapshotChanged,
                     mapper = mapper,
                 ),
         ) {
-            val layout = drawCache.layoutFor(size.width, size.height, safeInsets)
+            val layout = drawCache.layoutFor(size.width, size.height, safeInsets, activeMode)
             val snap = snapshotState.value
-            drawController(layout, snap, palette, drawCache)
+            drawController(
+                layout = layout,
+                snap = snap,
+                palette = palette,
+                cache = drawCache,
+                lightbarRgb = lightbarState.value,
+                lightbarHeightPx = lightbarHeightPx,
+                touchDotRadiusPx = touchDotRadiusPx,
+            )
         }
         Box(
             modifier = Modifier
@@ -157,33 +184,55 @@ private fun ControllerHudOverlay(sessionStateFlow: StateFlow<SessionState>, modi
         color = containerColor,
         contentColor = contentColor,
     ) {
-        Text(
-            text = summary,
-            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+        Row(
             modifier = Modifier.padding(horizontal = Dimens.RowSpacing, vertical = Dimens.BadgePaddingV),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            )
+            val ledMask = hud.playerLedMask
+            if (ledMask != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    for (bit in 0..4) {
+                        val lit = (ledMask.toInt() and (1 shl bit)) != 0
+                        Box(
+                            modifier = Modifier
+                                .size(4.dp)
+                                .clip(CircleShape)
+                                .background(if (lit) contentColor else contentColor.copy(alpha = 0.25f)),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
 private fun Modifier.controllerPointerInput(
     insets: SafeInsets,
+    activeMode: String,
     snapshot: State<ControllerSnapshot>,
     onSnapshotChanged: (ControllerSnapshot) -> Unit,
     mapper: ControllerInputMapper,
-): Modifier = pointerInput(insets) {
+): Modifier = pointerInput(insets, activeMode) {
     var cachedPointerLayout = ControllerLayout.EMPTY
     var cachedW = -1f
     var cachedH = -1f
     var cachedInsets = SafeInsets.ZERO
+    var cachedMode = ""
 
     fun currentLayout(): ControllerLayout {
         val w = size.width.toFloat()
         val h = size.height.toFloat()
-        if (w != cachedW || h != cachedH || insets != cachedInsets) {
+        if (w != cachedW || h != cachedH || insets != cachedInsets || activeMode != cachedMode) {
             cachedW = w
             cachedH = h
             cachedInsets = insets
-            cachedPointerLayout = ControllerLayoutBuilder.build(w, h, insets)
+            cachedMode = activeMode
+            cachedPointerLayout = ControllerLayoutBuilder.build(w, h, insets, activeMode)
         }
         return cachedPointerLayout
     }
@@ -252,6 +301,7 @@ private class ControllerDrawCache(strokeWidthPx: Float) {
     var lastW = -1f
     var lastH = -1f
     var lastInsets = SafeInsets.ZERO
+    var lastMode = ""
     var layout = ControllerLayout.EMPTY
 
     val outlineStroke = Stroke(width = strokeWidthPx)
@@ -260,12 +310,13 @@ private class ControllerDrawCache(strokeWidthPx: Float) {
         isFakeBoldText = true
     }
 
-    fun layoutFor(w: Float, h: Float, insets: SafeInsets): ControllerLayout {
-        if (w != lastW || h != lastH || insets != lastInsets) {
+    fun layoutFor(w: Float, h: Float, insets: SafeInsets, activeMode: String): ControllerLayout {
+        if (w != lastW || h != lastH || insets != lastInsets || activeMode != lastMode) {
             lastW = w
             lastH = h
             lastInsets = insets
-            layout = ControllerLayoutBuilder.build(w, h, insets)
+            lastMode = activeMode
+            layout = ControllerLayoutBuilder.build(w, h, insets, activeMode)
         }
         return layout
     }
@@ -276,6 +327,9 @@ private fun DrawScope.drawController(
     snap: ControllerSnapshot,
     palette: ControllerPalette,
     cache: ControllerDrawCache,
+    lightbarRgb: Triple<Int, Int, Int>?,
+    lightbarHeightPx: Float,
+    touchDotRadiusPx: Float,
 ) {
     if (layout.width <= 0f || layout.height <= 0f) return
 
@@ -325,7 +379,21 @@ private fun DrawScope.drawController(
         )
     }
 
-    // 4. Buttons (A/B/X/Y, LB/RB, Back/Home/Start, L3/R3)
+    // 3b. DualSense Touchpad + Lightbar accent bar (drawn before buttons so TP Click pill renders on top)
+    val tp = layout.touchpad
+    if (tp != null) {
+        drawTouchpad(
+            tp = tp,
+            snap = snap,
+            palette = palette,
+            stroke = cache.outlineStroke,
+            lightbarRgb = lightbarRgb,
+            lightbarHeightPx = lightbarHeightPx,
+            touchDotRadiusPx = touchDotRadiusPx,
+        )
+    }
+
+    // 4. Buttons (A/B/X/Y, LB/RB, Back/Home/Start, L3/R3, TP Click)
     for (i in layout.buttons.indices) {
         val btn = layout.buttons[i]
         val pressed = snap.isPressed(btn.bit)
@@ -362,6 +430,52 @@ private fun DrawScope.drawController(
             }
         }
     }
+}
+
+private fun DrawScope.drawTouchpad(
+    tp: TouchpadZone,
+    snap: ControllerSnapshot,
+    palette: ControllerPalette,
+    stroke: Stroke,
+    lightbarRgb: Triple<Int, Int, Int>?,
+    lightbarHeightPx: Float,
+    touchDotRadiusPx: Float,
+) {
+    val w = tp.right - tp.left
+    val h = tp.bottom - tp.top
+    val corner = CornerRadius(h * 0.08f, h * 0.08f)
+    drawOutlinedRoundRect(
+        topLeft = Offset(tp.left, tp.top),
+        rectSize = Size(w, h),
+        cornerRadius = corner,
+        fill = palette.controlFill.copy(alpha = 0.65f),
+        outline = palette.controlOutline,
+        stroke = stroke,
+    )
+    val barColor = if (lightbarRgb != null) {
+        Color(
+            red = lightbarRgb.first.coerceIn(0, 255),
+            green = lightbarRgb.second.coerceIn(0, 255),
+            blue = lightbarRgb.third.coerceIn(0, 255),
+        )
+    } else {
+        palette.controlOutline.copy(alpha = 0.55f)
+    }
+    drawRoundRect(
+        color = barColor,
+        topLeft = Offset(tp.left + w * 0.06f, tp.top + lightbarHeightPx * 0.5f),
+        size = Size(w * 0.88f, lightbarHeightPx),
+        cornerRadius = CornerRadius(lightbarHeightPx * 0.5f, lightbarHeightPx * 0.5f),
+    )
+    drawTouchPoint(tp, snap.touch0, palette.stickKnobActive, touchDotRadiusPx)
+    drawTouchPoint(tp, snap.touch1, palette.stickKnobActive, touchDotRadiusPx)
+}
+
+private fun DrawScope.drawTouchPoint(tp: TouchpadZone, pt: TouchpadPoint, color: Color, radius: Float) {
+    if (!pt.active) return
+    val px = tp.left + (pt.x.toFloat() / 1919f) * (tp.right - tp.left)
+    val py = tp.top + (pt.y.toFloat() / 1079f) * (tp.bottom - tp.top)
+    drawCircle(color = color.copy(alpha = 0.65f), radius = radius, center = Offset(px, py))
 }
 
 private fun DrawScope.drawStick(

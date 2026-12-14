@@ -1,6 +1,9 @@
 package dev.thumbwave.android.input
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -160,5 +163,62 @@ class ControllerInputMapperTest {
 
         val neutral = mapper.onCancel()
         assertEquals(ControllerSnapshot.NEUTRAL, neutral)
+    }
+
+    @Test
+    fun dualsenseLayoutHasTouchpadAndTpClickWhileGenericDoesNot() {
+        assertNull(layout.touchpad)
+        val dsLayout = ControllerLayoutBuilder.build(width = 2400f, height = 1080f, activeMode = "dualsense")
+        val tp = dsLayout.touchpad
+        assertNotNull(tp)
+        val tpClick = dsLayout.buttons.firstOrNull { it.bit == ControllerButtons.TOUCHPAD_CLICK }
+        assertNotNull(tpClick)
+        assertEquals(0x8000u, ControllerButtons.TOUCHPAD_CLICK)
+        assertEquals(0x10000u, ControllerButtons.SHARE)
+        // Touchpad zone stays in open center below HUD: x=0.33..0.67, y=0.34..0.74.
+        assertTrue(tp!!.left >= 2400f * 0.32f && tp.right <= 2400f * 0.68f)
+        assertTrue(tp.top >= 1080f * 0.33f && tp.bottom <= 1080f * 0.75f)
+    }
+
+    @Test
+    fun dualsenseTouchpadTracksTwoFingersPreservesSlotIgnoresThirdAndSeparatesTpClick() {
+        val dsLayout = ControllerLayoutBuilder.build(width = 2400f, height = 1080f, activeMode = "dualsense")
+        val tp = dsLayout.touchpad!!
+        val tpClick = dsLayout.buttons.first { it.bit == ControllerButtons.TOUCHPAD_CLICK }
+        val mapper = ControllerInputMapper()
+
+        // 1. Finger 101 touches center of touchpad -> slot 0 active.
+        val cx = (tp.left + tp.right) / 2f
+        val cy = (tp.top + tp.bottom) / 2f
+        val s1 = mapper.onPointerDown(101L, cx, cy, dsLayout)
+        assertTrue(s1.touch0.active)
+        assertFalse(s1.touch1.active)
+        assertEquals(0u, s1.buttons)
+        assertTrue(s1.touch0.x.toInt() in 940..980)
+        assertTrue(s1.touch0.y.toInt() in 520..560)
+
+        // 2. Finger 102 touches top-left of touchpad -> slot 1 active; finger 103 ignored.
+        val s2 = mapper.onPointerDown(102L, tp.left + 1f, tp.top + 1f, dsLayout)
+        assertTrue(s2.touch0.active && s2.touch1.active)
+        val tid0 = s2.touch0.trackingId
+        val tid1 = s2.touch1.trackingId
+        val s3 = mapper.onPointerDown(103L, tp.right - 1f, tp.top + 1f, dsLayout)
+        assertEquals(tid0, s3.touch0.trackingId)
+        assertEquals(tid1, s3.touch1.trackingId)
+
+        // 3. Lifting finger 101 keeps finger 102 in slot 1 (preserving slot index by trackingId).
+        val afterLift0 = mapper.onPointerUp(101L)
+        assertFalse(afterLift0.touch0.active)
+        assertTrue(afterLift0.touch1.active)
+        assertEquals(tid1, afterLift0.touch1.trackingId)
+
+        // 4. Pressing TP Click pill sets TOUCHPAD_CLICK without creating a swipe contact.
+        val withClick = mapper.onPointerDown(104L, tpClick.cx, tpClick.cy, dsLayout)
+        assertEquals(ControllerButtons.TOUCHPAD_CLICK, withClick.buttons)
+        assertFalse(withClick.touch0.active)
+        assertTrue(withClick.touch1.active)
+
+        val cancelled = mapper.onCancel()
+        assertEquals(ControllerSnapshot.NEUTRAL, cancelled)
     }
 }

@@ -35,6 +35,8 @@ data class TriggerZone(
     val halfHeight: Float,
 )
 
+data class TouchpadZone(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
 data class ControllerLayout(
     val width: Float,
     val height: Float,
@@ -43,6 +45,7 @@ data class ControllerLayout(
     val dpad: DpadZone,
     val triggers: List<TriggerZone>,
     val buttons: List<ButtonZone>,
+    val touchpad: TouchpadZone? = null,
 ) {
     companion object {
         val EMPTY = ControllerLayout(
@@ -58,7 +61,14 @@ data class ControllerLayout(
 }
 
 object ControllerLayoutBuilder {
-    fun build(width: Float, height: Float, insets: SafeInsets = SafeInsets.ZERO): ControllerLayout {
+    const val MODE_DUALSENSE = "dualsense"
+
+    fun build(
+        width: Float,
+        height: Float,
+        insets: SafeInsets = SafeInsets.ZERO,
+        activeMode: String = "generic",
+    ): ControllerLayout {
         val safeW = (width - insets.left - insets.right).coerceAtLeast(0f)
         val safeH = (height - insets.top - insets.bottom).coerceAtLeast(0f)
         if (safeW <= 0f || safeH <= 0f) {
@@ -129,7 +139,7 @@ object ControllerLayoutBuilder {
         val clickHalfW = min(safeW * 0.042f, safeH * 0.095f)
         val clickHalfH = safeH * 0.056f
 
-        val buttons = listOf(
+        val buttons = mutableListOf(
             ButtonZone(ControllerButtons.A, "A", faceCx, faceCy + faceSpread, faceR, faceR, ButtonShape.CIRCLE),
             ButtonZone(ControllerButtons.B, "B", faceCx + faceSpread, faceCy, faceR, faceR, ButtonShape.CIRCLE),
             ButtonZone(ControllerButtons.X, "X", faceCx - faceSpread, faceCy, faceR, faceR, ButtonShape.CIRCLE),
@@ -199,6 +209,27 @@ object ControllerLayoutBuilder {
             ),
         )
 
+        val touchpad = if (activeMode == MODE_DUALSENSE) {
+            val tpLeft = left + safeW * 0.33f
+            val tpRight = left + safeW * 0.67f
+            val tpTop = top + safeH * 0.34f
+            val tpBottom = top + safeH * 0.74f
+            val tpClickHalfH = safeH * 0.045f
+            val tpClickHalfW = min(safeW * 0.060f, (tpRight - tpLeft) * 0.35f)
+            buttons += ButtonZone(
+                bit = ControllerButtons.TOUCHPAD_CLICK,
+                label = "TP Click",
+                cx = (tpLeft + tpRight) * 0.5f,
+                cy = tpBottom - tpClickHalfH - safeH * 0.015f,
+                halfWidth = tpClickHalfW,
+                halfHeight = tpClickHalfH,
+                shape = ButtonShape.PILL,
+            )
+            TouchpadZone(left = tpLeft, top = tpTop, right = tpRight, bottom = tpBottom)
+        } else {
+            null
+        }
+
         return ControllerLayout(
             width = width,
             height = height,
@@ -207,6 +238,7 @@ object ControllerLayoutBuilder {
             dpad = dpad,
             triggers = triggers,
             buttons = buttons,
+            touchpad = touchpad,
         )
     }
 }

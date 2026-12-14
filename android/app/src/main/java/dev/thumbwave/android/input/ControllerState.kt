@@ -19,6 +19,19 @@ object ControllerButtons {
     const val DPAD_DOWN: UInt = 0x1000u // bit 12
     const val DPAD_LEFT: UInt = 0x2000u // bit 13
     const val DPAD_RIGHT: UInt = 0x4000u // bit 14
+    const val TOUCHPAD_CLICK: UInt = 0x8000u // bit 15
+    const val SHARE: UInt = 0x10000u // bit 16
+}
+
+data class TouchpadPoint(
+    val active: Boolean = false,
+    val trackingId: UByte = 0u,
+    val x: UShort = 0u,
+    val y: UShort = 0u,
+) {
+    companion object {
+        val INACTIVE = TouchpadPoint()
+    }
 }
 
 /**
@@ -38,6 +51,8 @@ data class ControllerSnapshot(
     val rightStickNormX: Float = 0f,
     val rightStickNormY: Float = 0f,
     val activePointerCount: Int = 0,
+    val touch0: TouchpadPoint = TouchpadPoint.INACTIVE,
+    val touch1: TouchpadPoint = TouchpadPoint.INACTIVE,
 ) {
     companion object {
         val NEUTRAL = ControllerSnapshot()

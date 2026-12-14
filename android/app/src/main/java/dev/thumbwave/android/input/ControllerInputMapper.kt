@@ -21,6 +21,7 @@ class ControllerInputMapper {
         data class Dpad(var bits: UInt) : Binding
         data class Button(val bit: UInt) : Binding
         data class Trigger(val side: TriggerSide) : Binding
+        data class Touchpad(val slot: Int) : Binding
     }
 
     private val bindings = LinkedHashMap<Long, Binding>()
@@ -30,6 +31,9 @@ class ControllerInputMapper {
     private var leftStickY = 0f
     private var rightStickX = 0f
     private var rightStickY = 0f
+    private val touchSlotPointerIds = arrayOfNulls<Long>(2)
+    private val touchSlots = arrayOf(TouchpadPoint.INACTIVE, TouchpadPoint.INACTIVE)
+    private var nextTouchTrackingId = 0
 
     fun onPointerDown(id: Long, x: Float, y: Float, layout: ControllerLayout): ControllerSnapshot {
         // Release any stale binding if the platform reuses a pointerId without an intervening up.
@@ -59,7 +63,25 @@ class ControllerInputMapper {
             }
         }
 
-        // 3. D-pad
+        // 3. DualSense touchpad (hit-tested before D-pad / sticks; max 2 simultaneous fingers)
+        val tp = layout.touchpad
+        if (tp != null && x in tp.left..tp.right && y in tp.top..tp.bottom) {
+            val slot = when {
+                touchSlotPointerIds[0] == null -> 0
+                touchSlotPointerIds[1] == null -> 1
+                else -> -1
+            }
+            if (slot >= 0) {
+                val tid = (nextTouchTrackingId and 0x7f).toUByte()
+                nextTouchTrackingId = (nextTouchTrackingId + 1) and 0x7f
+                touchSlotPointerIds[slot] = id
+                bindings[id] = Binding.Touchpad(slot)
+                updateTouchpad(slot, tid, x, y, tp)
+            }
+            return snapshot()
+        }
+
+        // 4. D-pad
         val dpad = layout.dpad
         if (dpad.radius > 0f && hypot(x - dpad.cx, y - dpad.cy) <= dpad.radius * DPAD_HIT_SLOP) {
             bindings[id] = Binding.Dpad(resolveDpadBits(x, y, dpad))
@@ -98,6 +120,12 @@ class ControllerInputMapper {
             Binding.LeftStick -> updateLeftStick(x, y, layout.leftStick)
             Binding.RightStick -> updateRightStick(x, y, layout.rightStick)
             is Binding.Dpad -> binding.bits = resolveDpadBits(x, y, layout.dpad)
+            is Binding.Touchpad -> {
+                val tp = layout.touchpad
+                if (tp != null) {
+                    updateTouchpad(binding.slot, touchSlots[binding.slot].trackingId, x, y, tp)
+                }
+            }
             is Binding.Button, is Binding.Trigger, null -> Unit
         }
         return snapshot()
@@ -115,6 +143,10 @@ class ControllerInputMapper {
             rightStickX = 0f
             rightStickY = 0f
         }
+        if (removed is Binding.Touchpad) {
+            touchSlotPointerIds[removed.slot] = null
+            touchSlots[removed.slot] = TouchpadPoint.INACTIVE
+        }
         return snapshot()
     }
 
@@ -126,7 +158,24 @@ class ControllerInputMapper {
         leftStickY = 0f
         rightStickX = 0f
         rightStickY = 0f
+        touchSlotPointerIds[0] = null
+        touchSlotPointerIds[1] = null
+        touchSlots[0] = TouchpadPoint.INACTIVE
+        touchSlots[1] = TouchpadPoint.INACTIVE
         return ControllerSnapshot.NEUTRAL
+    }
+
+    private fun updateTouchpad(slot: Int, trackingId: UByte, x: Float, y: Float, tp: TouchpadZone) {
+        val w = (tp.right - tp.left).coerceAtLeast(1f)
+        val h = (tp.bottom - tp.top).coerceAtLeast(1f)
+        val normX = ((x - tp.left) / w).coerceIn(0f, 1f)
+        val normY = ((y - tp.top) / h).coerceIn(0f, 1f)
+        touchSlots[slot] = TouchpadPoint(
+            active = true,
+            trackingId = trackingId,
+            x = (normX * MAX_TOUCHPAD_X).roundToInt().coerceIn(0, MAX_TOUCHPAD_X).toUShort(),
+            y = (normY * MAX_TOUCHPAD_Y).roundToInt().coerceIn(0, MAX_TOUCHPAD_Y).toUShort(),
+        )
     }
 
     private fun updateLeftStick(x: Float, y: Float, zone: StickZone) {
@@ -195,7 +244,7 @@ class ControllerInputMapper {
                     TriggerSide.LEFT -> lt = 255u
                     TriggerSide.RIGHT -> rt = 255u
                 }
-                Binding.LeftStick, Binding.RightStick -> Unit
+                Binding.LeftStick, Binding.RightStick, is Binding.Touchpad -> Unit
             }
         }
         return ControllerSnapshot(
@@ -211,6 +260,8 @@ class ControllerInputMapper {
             rightStickNormX = rightStickX,
             rightStickNormY = rightStickY,
             activePointerCount = bindings.size,
+            touch0 = touchSlots[0],
+            touch1 = touchSlots[1],
         )
     }
 
@@ -221,5 +272,7 @@ class ControllerInputMapper {
         private const val DPAD_HIT_SLOP = 1.25f
         private const val STICK_HIT_SLOP = 1.35f
         private const val DPAD_DEADZONE = 0.22f
+        private const val MAX_TOUCHPAD_X = 1919
+        private const val MAX_TOUCHPAD_Y = 1079
     }
 }

@@ -136,6 +136,9 @@ class MainActivity : ComponentActivity() {
                     rt = snap.rt,
                 )
             },
+            sendTouchpad = { f0, f1 ->
+                sessionViewModel.controller.sendTouchpad(f0, f1)
+            },
         )
 
         setContent {
