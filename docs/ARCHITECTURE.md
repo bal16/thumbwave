@@ -18,7 +18,7 @@ Web (lite mode)    <== WebSocket (later: WebTransport) ==>                      
 
 Core principles:
 
-1. **Single neutral internal model** for input, motion, and feedback. The client UI does not know which backend is active, and backends do not know how the UI is rendered.
+1. **Single neutral internal model** for input, motion, touchpad, and feedback. Core gamepads share one unified model; optional mode- or capability-gated UI surfaces (such as the DualSense touchpad and Lightbar/Player LED indicators) are permitted when gated by `active_mode` or device capabilities. Backends do not know how the UI is rendered.
 2. **The daemon owns all host logic.** Host frontends (CLI/TUI/GUI) are thin clients of the local Unix socket API.
 3. **UI haptics play locally on the phone**, never waiting on the network.
 4. **One active virtual gamepad per player slot.**
@@ -156,7 +156,7 @@ type Feedback struct {
 }
 ```
 
-*(Phase 3 DualSense will add optional touchpad contacts to `InputState` and adaptive trigger fields to `Feedback`.)*
+*(Phase 3 DualSense uses the optional `backend.TouchpadSink` interface for 2-finger touchpad contacts and maps active DualSense trigger effects on the host to finite `RUMBLE` pulses rather than adding trigger/touchpad fields to `InputState`/`Feedback`.)*
 
 ## 6. Backend & Motion Sidecar Interfaces
 
@@ -178,6 +178,11 @@ type Backend interface {
 type MotionSink interface {
     ApplyMotion(slot int, m model.Motion) error
     ApplyInput(slot int, s model.InputState) error // optional button/slot state for Cemuhook
+}
+
+// TouchpadSink is optionally implemented by backends that expose a 2-finger touchpad (e.g., DualSense).
+type TouchpadSink interface {
+    ApplyTouchpad(t model.TouchpadState) error
 }
 ```
 
