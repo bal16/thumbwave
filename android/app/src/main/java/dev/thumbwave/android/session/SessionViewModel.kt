@@ -183,6 +183,10 @@ class AppSessionViewModel(
         controller.selectProfile(profileId)
     }
 
+    fun dismissFallbackReason() {
+        controller.dismissFallbackReason()
+    }
+
     fun startGyroCalibration() {
         if (!motionCapturer.hasGyro) {
             _calibrationState.value = CalibrationStatus.NO_GYRO

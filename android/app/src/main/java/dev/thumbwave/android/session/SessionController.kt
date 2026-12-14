@@ -98,7 +98,8 @@ class SessionController(
     fun sendInput(buttons: UInt, lx: Short, ly: Short, rx: Short, ry: Short, lt: UByte, rt: UByte) {
         if (isPaused) return
         val conn = activeConnection.get() ?: return
-        if (_state.value !is SessionState.Active) return
+        val active = _state.value as? SessionState.Active ?: return
+        if (active.switching) return
         val seq = inputSeq.incrementAndGet().toUShort()
         val msg = UdpMessage.InputState(
             seq = seq,
@@ -118,7 +119,8 @@ class SessionController(
     fun sendTouchpad(finger0: TouchpadPoint, finger1: TouchpadPoint) {
         if (isPaused) return
         val conn = activeConnection.get() ?: return
-        if (_state.value !is SessionState.Active) return
+        val active = _state.value as? SessionState.Active ?: return
+        if (active.switching) return
         val msg = UdpMessage.Touchpad(
             finger0 = TouchpadContact(
                 active = finger0.active,
@@ -141,8 +143,19 @@ class SessionController(
     fun sendMotion(msg: UdpMessage.Motion) {
         if (isPaused || !_motionConfig.value.enabled) return
         if (activeConnection.get() == null) return
-        if (_state.value !is SessionState.Active) return
+        val active = _state.value as? SessionState.Active ?: return
+        if (active.switching) return
         motionOutChannel.trySend(msg)
+    }
+
+    fun dismissFallbackReason() {
+        _state.update { current ->
+            if (current is SessionState.Active && current.fallbackReason != null) {
+                current.copy(fallbackReason = null)
+            } else {
+                current
+            }
+        }
     }
 
     fun selectProfile(profileId: String) {
@@ -530,26 +543,24 @@ class SessionController(
                         is ControlMessage.ProfileSync -> {
                             ProfileSyncCodec.parse(msg.profile)?.let { parsed ->
                                 _profileState.value = parsed
-                                _state.update { current ->
-                                    if (current is SessionState.Active) {
-                                        val resetLb = parsed.active.mode != "dualsense"
-                                        current.copy(
-                                            activeMode = parsed.active.mode,
-                                            lightbarRgb = if (resetLb) null else current.lightbarRgb,
-                                            playerLedMask = if (resetLb) null else current.playerLedMask,
-                                        )
-                                    } else {
-                                        current
-                                    }
-                                }
                             }
                         }
                         is ControlMessage.ModeChanged -> {
+                            if (msg.switching) {
+                                vibrator.stopAll()
+                            }
                             _state.update { current ->
                                 if (current is SessionState.Active) {
                                     val resetLb = msg.activeMode != "dualsense"
+                                    val nextFallback = when {
+                                        msg.switching -> current.fallbackReason
+                                        !msg.fallbackReason.isNullOrBlank() -> msg.fallbackReason
+                                        else -> null
+                                    }
                                     current.copy(
                                         activeMode = msg.activeMode,
+                                        switching = msg.switching,
+                                        fallbackReason = nextFallback,
                                         lightbarRgb = if (resetLb) null else current.lightbarRgb,
                                         playerLedMask = if (resetLb) null else current.playerLedMask,
                                     )

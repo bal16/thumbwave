@@ -19,22 +19,29 @@ data class ControllerHudState(
  */
 object ControllerHudMapper {
     fun from(state: SessionState): ControllerHudState = when (state) {
-        is SessionState.Active -> if (state.failsafeTripped) {
-            ControllerHudState(
+        is SessionState.Active -> when {
+            state.switching -> ControllerHudState(
+                statusLabel = "Switching...",
+                modeLabel = state.activeMode,
+                rttLabel = state.rttMs?.let { "$it ms" } ?: "-- ms",
+                severity = HudSeverity.NEUTRAL,
+            )
+            state.failsafeTripped -> ControllerHudState(
                 statusLabel = "Link lost",
                 modeLabel = state.activeMode,
                 rttLabel = "-- ms",
                 severity = HudSeverity.WARNING,
             )
-        } else {
-            val ledMask = if (state.activeMode == "dualsense") state.playerLedMask else null
-            ControllerHudState(
-                statusLabel = "P${state.slotIndex + 1}",
-                modeLabel = state.activeMode,
-                rttLabel = state.rttMs?.let { "$it ms" } ?: "-- ms",
-                severity = HudSeverity.NORMAL,
-                playerLedMask = ledMask,
-            )
+            else -> {
+                val ledMask = if (state.activeMode == "dualsense") state.playerLedMask else null
+                ControllerHudState(
+                    statusLabel = "P${state.slotIndex + 1}",
+                    modeLabel = state.activeMode,
+                    rttLabel = state.rttMs?.let { "$it ms" } ?: "-- ms",
+                    severity = HudSeverity.NORMAL,
+                    playerLedMask = ledMask,
+                )
+            }
         }
         is SessionState.Reconnecting -> ControllerHudState(
             statusLabel = "Reconnecting (${state.attempt})",

@@ -120,4 +120,24 @@ class ConnectUiMapperTest {
         withoutDisconnect.forEach { assertFalse(ConnectUiMapper.canDisconnect(it)) }
         withDisconnect.forEach { assertTrue(ConnectUiMapper.canDisconnect(it)) }
     }
+
+    @Test
+    fun formatsSwitchingStatusAndFallbackBannerMessage() {
+        val pub = ByteArray(32) { 7 }
+        val host = HostEndpoint(
+            hostId = PairingUriParser.fingerprintFor(pub),
+            hostName = "Desk",
+            addresses = listOf(HostAddress("192.168.1.10", 47800)),
+            hostStaticPub = pub,
+        )
+        val switching = ConnectUiMapper.statusBanner(
+            SessionState.Active(host = host, slotIndex = 0, activeMode = "generic", sessionId = 1u, switching = true),
+        )
+        assertFalse(switching.isError)
+        assertTrue(switching.message.contains("Switching", ignoreCase = true))
+
+        val msg = ConnectUiMapper.fallbackBannerMessage("/dev/uhid: permission denied")
+        assertTrue(msg.contains("/dev/uhid: permission denied"))
+        assertTrue(msg.contains("thumbwavectl doctor"))
+    }
 }

@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -18,6 +20,7 @@ import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
@@ -59,6 +62,7 @@ import dev.thumbwave.android.input.leftStickActive
 import dev.thumbwave.android.input.ltPressed
 import dev.thumbwave.android.input.rightStickActive
 import dev.thumbwave.android.input.rtPressed
+import dev.thumbwave.android.session.ConnectUiMapper
 import dev.thumbwave.android.session.ControllerHudMapper
 import dev.thumbwave.android.session.HudSeverity
 import dev.thumbwave.android.session.SessionState
@@ -80,6 +84,7 @@ fun ControllerScreen(
     sessionStateFlow: StateFlow<SessionState>,
     onSnapshotChanged: (ControllerSnapshot) -> Unit,
     modifier: Modifier = Modifier,
+    onDismissFallback: () -> Unit = {},
 ) {
     val view = LocalView.current
     DisposableEffect(view) {
@@ -122,6 +127,12 @@ fun ControllerScreen(
     val lightbarState = remember(sessionStateFlow) {
         sessionStateFlow.map { (it as? SessionState.Active)?.lightbarRgb }.distinctUntilChanged()
     }.collectAsState(null)
+    val switching by remember(sessionStateFlow) {
+        sessionStateFlow.map { (it as? SessionState.Active)?.switching == true }.distinctUntilChanged()
+    }.collectAsState(false)
+    val fallbackReason by remember(sessionStateFlow) {
+        sessionStateFlow.map { (it as? SessionState.Active)?.fallbackReason }.distinctUntilChanged()
+    }.collectAsState(null)
 
     Box(modifier = modifier.fillMaxSize()) {
         Canvas(
@@ -133,6 +144,7 @@ fun ControllerScreen(
                 .controllerPointerInput(
                     insets = safeInsets,
                     activeMode = activeMode,
+                    switching = switching,
                     snapshot = snapshotState,
                     onSnapshotChanged = onSnapshotChanged,
                     mapper = mapper,
@@ -159,6 +171,36 @@ fun ControllerScreen(
                 sessionStateFlow = sessionStateFlow,
                 modifier = Modifier.align(BiasAlignment(horizontalBias = 0f, verticalBias = -0.45f)),
             )
+            val fbReason = fallbackReason
+            if (fbReason != null) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth(0.75f)
+                        .padding(top = Dimens.RowSpacing),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.92f),
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = Dimens.RowSpacing, vertical = Dimens.BadgePaddingV),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
+                    ) {
+                        Text(
+                            text = ConnectUiMapper.fallbackBannerMessage(fbReason),
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = onDismissFallback,
+                            modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
+                        ) {
+                            Text("Dismiss")
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -214,10 +256,11 @@ private fun ControllerHudOverlay(sessionStateFlow: StateFlow<SessionState>, modi
 private fun Modifier.controllerPointerInput(
     insets: SafeInsets,
     activeMode: String,
+    switching: Boolean,
     snapshot: State<ControllerSnapshot>,
     onSnapshotChanged: (ControllerSnapshot) -> Unit,
     mapper: ControllerInputMapper,
-): Modifier = pointerInput(insets, activeMode) {
+): Modifier = pointerInput(insets, activeMode, switching) {
     var cachedPointerLayout = ControllerLayout.EMPTY
     var cachedW = -1f
     var cachedH = -1f
@@ -243,7 +286,7 @@ private fun Modifier.controllerPointerInput(
                 val event = awaitPointerEvent()
                 val layout = currentLayout()
                 val prev = snapshot.value
-                val next = if (event.type == PointerEventType.Exit || event.changes.none { it.pressed }) {
+                val next = if (switching || event.type == PointerEventType.Exit || event.changes.none { it.pressed }) {
                     for (i in event.changes.indices) {
                         event.changes[i].consume()
                     }

@@ -73,6 +73,8 @@ sealed interface SessionState {
         val rttMs: Int? = null,
         val lightbarRgb: Triple<Int, Int, Int>? = null,
         val playerLedMask: UByte? = null,
+        val switching: Boolean = false,
+        val fallbackReason: String? = null,
     ) : SessionState
 
     data class Reconnecting(val host: HostEndpoint, val attempt: Int) : SessionState

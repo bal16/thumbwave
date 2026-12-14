@@ -10,10 +10,13 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -60,9 +63,11 @@ fun ConnectScreen(
     modifier: Modifier = Modifier,
     profileState: ProfileSyncState? = null,
     onSelectProfile: (String) -> Unit = {},
+    onDismissFallback: () -> Unit = {},
 ) {
     var manualUri by rememberSaveable { mutableStateOf("") }
     val banner = remember(sessionState) { ConnectUiMapper.statusBanner(sessionState) }
+    val fallbackReason = (sessionState as? SessionState.Active)?.fallbackReason
     val merged = remember(pairedHosts, discoveredHosts) {
         ConnectUiMapper.mergeHosts(pairedHosts, discoveredHosts)
     }
@@ -113,6 +118,15 @@ fun ConnectScreen(
                     onDisconnect = onDisconnect,
                     onOpenController = onOpenController,
                 )
+            }
+
+            if (fallbackReason != null) {
+                item(key = "fallback_banner", contentType = "fallback_banner") {
+                    FallbackBannerCard(
+                        reason = fallbackReason,
+                        onDismiss = onDismissFallback,
+                    )
+                }
             }
 
             if (isActive && profileState != null) {
@@ -184,6 +198,38 @@ fun ConnectScreen(
                 ) { host ->
                     DiscoveredHostRow(host = host, onScanQr = onScanQr)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FallbackBannerCard(reason: String, onDismiss: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = Dimens.CardShape,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Dimens.CardPadding, vertical = Dimens.RowSpacing),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = ConnectUiMapper.fallbackBannerMessage(reason),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
+            ) {
+                Text("Dismiss")
             }
         }
     }

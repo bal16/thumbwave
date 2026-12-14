@@ -101,4 +101,18 @@ class ControllerHudMapperTest {
         )
         assertEquals(null, gen.playerLedMask)
     }
+
+    @Test
+    fun mapsSwitchingStateToSwitchingLabel() {
+        val switching = ControllerHudMapper.from(
+            SessionState.Active(
+                host = host,
+                slotIndex = 0,
+                activeMode = "generic",
+                sessionId = 1u,
+                switching = true,
+            ),
+        )
+        assertEquals("Switching...", switching.statusLabel)
+    }
 }

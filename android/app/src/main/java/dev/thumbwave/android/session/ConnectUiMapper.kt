@@ -94,8 +94,12 @@ object ConnectUiMapper {
             isError = false,
         )
         is SessionState.Active -> SessionStatusBanner(
-            title = "Connected",
-            message = "Playing on ${state.host.hostName} (Player ${state.slotIndex + 1}, ${state.activeMode})",
+            title = if (state.switching) "Switching controller" else "Connected",
+            message = if (state.switching) {
+                "Switching virtual controller on ${state.host.hostName}..."
+            } else {
+                "Playing on ${state.host.hostName} (Player ${state.slotIndex + 1}, ${state.activeMode})"
+            },
             isError = false,
         )
         is SessionState.Reconnecting -> SessionStatusBanner(
@@ -109,6 +113,9 @@ object ConnectUiMapper {
             isError = true,
         )
     }
+
+    fun fallbackBannerMessage(reason: String): String =
+        "DualSense unavailable ($reason). Using Generic mode. Run thumbwavectl doctor on your PC."
 
     fun isActive(state: SessionState): Boolean = state is SessionState.Active
 

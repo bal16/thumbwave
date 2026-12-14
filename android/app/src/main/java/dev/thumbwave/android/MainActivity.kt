@@ -181,6 +181,7 @@ class MainActivity : ComponentActivity() {
                                 )
                                 transmitter.update(next)
                             },
+                            onDismissFallback = sessionViewModel::dismissFallbackReason,
                         )
                     }
                     AppScreen.SETTINGS -> {
@@ -232,6 +233,7 @@ class MainActivity : ComponentActivity() {
                             },
                             profileState = profileState,
                             onSelectProfile = sessionViewModel::selectProfile,
+                            onDismissFallback = sessionViewModel::dismissFallbackReason,
                         )
                     }
                 }

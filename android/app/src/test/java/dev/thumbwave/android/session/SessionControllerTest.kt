@@ -629,8 +629,14 @@ class SessionControllerTest {
         assertNotNull(pState)
         assertEquals("eden-motion", pState!!.active.id)
         assertEquals(2, pState.profiles.size)
-        val activeState = env.controller.state.value as SessionState.Active
-        assertEquals("generic_dsu", activeState.activeMode)
+        // ProfileSync must NOT overwrite activeMode; SlotAssigned/ModeChanged is the sole source of truth.
+        val beforeModeChanged = env.controller.state.value as SessionState.Active
+        assertEquals("generic", beforeModeChanged.activeMode)
+
+        conn.pushControl(ControlMessage.ModeChanged(activeMode = "generic_dsu", switching = false))
+        runCurrent()
+        val afterModeChanged = env.controller.state.value as SessionState.Active
+        assertEquals("generic_dsu", afterModeChanged.activeMode)
 
         env.controller.selectProfile("default-generic")
         runCurrent()
@@ -642,6 +648,88 @@ class SessionControllerTest {
         env.controller.disconnect()
         runCurrent()
         assertNull(env.controller.profileState.value)
+    }
+
+    @Test
+    fun modeChangedSwitchingGatesInputsAndFallbackReasonClearsOnDismissOrNextSwitch() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val env = TestEnv(this, dispatcher)
+        val conn = env.connectToActive()
+
+        conn.pushControl(ControlMessage.ModeChanged(activeMode = "dualsense", switching = false))
+        runCurrent()
+        conn.pushUdp(UdpMessage.Lightbar(r = 10u, g = 20u, b = 30u, playerLed = 0x05u))
+        runCurrent()
+
+        // 1. ModeChanged(switching = true) -> sets switching=true, stops vibration, gates UDP input/touchpad/motion.
+        conn.pushControl(ControlMessage.SetMotionConfig(enabled = true, targetHz = 100))
+        conn.pushControl(ControlMessage.ModeChanged(activeMode = "dualsense", switching = true))
+        runCurrent()
+        val switchingState = env.controller.state.value as SessionState.Active
+        assertTrue(switchingState.switching)
+        assertTrue(env.vibrator.stopAllSeqs.isNotEmpty())
+
+        val sentBefore = conn.sentUdp.size
+        env.controller.sendInput(buttons = 1u, lx = 100, ly = 0, rx = 0, ry = 0, lt = 0u, rt = 0u)
+        env.controller.sendTouchpad(
+            dev.thumbwave.android.input.TouchpadPoint(active = true, trackingId = 1u.toUByte(), x = 100u, y = 100u),
+            dev.thumbwave.android.input.TouchpadPoint(),
+        )
+        env.controller.sendMotion(
+            UdpMessage.Motion(
+                tsUs = 100u,
+                accelX = 0f,
+                accelY = 0f,
+                accelZ = 9.8f,
+                gyroX = 0f,
+                gyroY = 0f,
+                gyroZ = 0f,
+                rotation = 0u,
+            ),
+        )
+        runCurrent()
+        assertEquals("no UDP packets sent while switching=true", sentBefore, conn.sentUdp.size)
+
+        // 2. ModeChanged fallback to generic with fallbackReason -> clears lightbar, sets fallbackReason.
+        conn.pushControl(
+            ControlMessage.ModeChanged(
+                activeMode = "generic",
+                switching = false,
+                fallbackReason = "/dev/uhid: permission denied",
+            ),
+        )
+        runCurrent()
+        val fallbackState = env.controller.state.value as SessionState.Active
+        assertEquals("generic", fallbackState.activeMode)
+        assertEquals(false, fallbackState.switching)
+        assertEquals("/dev/uhid: permission denied", fallbackState.fallbackReason)
+        assertNull(fallbackState.lightbarRgb)
+        assertNull(fallbackState.playerLedMask)
+
+        // Manual dismiss clears fallbackReason.
+        env.controller.dismissFallbackReason()
+        runCurrent()
+        assertNull((env.controller.state.value as SessionState.Active).fallbackReason)
+
+        // Re-trigger fallbackReason, then clear via next successful ModeChanged.
+        conn.pushControl(
+            ControlMessage.ModeChanged(
+                activeMode = "generic",
+                switching = false,
+                fallbackReason = "/dev/uhid: permission denied",
+            ),
+        )
+        runCurrent()
+        assertEquals("/dev/uhid: permission denied", (env.controller.state.value as SessionState.Active).fallbackReason)
+
+        conn.pushControl(ControlMessage.ModeChanged(activeMode = "dualsense", switching = false))
+        runCurrent()
+        val recovered = env.controller.state.value as SessionState.Active
+        assertEquals("dualsense", recovered.activeMode)
+        assertNull(recovered.fallbackReason)
+
+        env.controller.disconnect()
+        runCurrent()
     }
 
     private class TestEnv(
