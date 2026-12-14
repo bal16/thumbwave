@@ -338,4 +338,68 @@ class RumbleMixerTest {
         assertTrue(uiDriver.played.isEmpty())
         assertEquals("no unnecessary rumble reassert", 1, gameDriver.applied.size)
     }
+
+    @Test
+    fun adaptiveTriggerEffectsDroppedByDefaultAndPlayWhenEnabled() = runTest {
+        val (mixer, gameDriver, _) = newMixer()
+
+        // Default disabled: 0xFF01 and 0xFF02 are dropped; 0x0000 still plays.
+        mixer.onRumble(playMsg(seq = 1, effectId = 0xFF01, strong = 0x5000, weak = 0x9000, durationMs = 45))
+        mixer.onRumble(playMsg(seq = 2, effectId = 0xFF02, strong = 0x5000, weak = 0x9000, durationMs = 45))
+        runCurrent()
+        assertTrue("trigger pulses must be dropped when disabled", gameDriver.applied.isEmpty())
+
+        mixer.onRumble(playMsg(seq = 3, effectId = 0x0000, strong = 0x8000, weak = 0, durationMs = 200))
+        runCurrent()
+        assertEquals(1, gameDriver.applied.size)
+
+        // Advance past 0x0000 expiry.
+        advanceTimeBy(200)
+        runCurrent()
+        assertEquals(1, gameDriver.cancelCount)
+
+        // Enable adaptive trigger haptics: 0xFF01 plays for 45 ms and auto-stops.
+        mixer.setAdaptiveTriggerHapticsEnabled(true)
+        mixer.onRumble(playMsg(seq = 4, effectId = 0xFF01, strong = 0x5000, weak = 0x9000, durationMs = 45))
+        runCurrent()
+        assertEquals(2, gameDriver.applied.size)
+
+        advanceTimeBy(45)
+        runCurrent()
+        assertEquals(2, gameDriver.cancelCount)
+
+        // Toggling off mid-pulse immediately cancels 0xFF02.
+        mixer.onRumble(playMsg(seq = 5, effectId = 0xFF02, strong = 0x5000, weak = 0x9000, durationMs = 45))
+        runCurrent()
+        assertEquals(3, gameDriver.applied.size)
+
+        mixer.setAdaptiveTriggerHapticsEnabled(false)
+        runCurrent()
+        assertEquals(3, gameDriver.cancelCount)
+    }
+
+    @Test
+    fun disablingAdaptiveTriggerMidPulsePreservesActiveMainRumble() = runTest {
+        val (mixer, gameDriver, _) = newMixer()
+        mixer.setAdaptiveTriggerHapticsEnabled(true)
+
+        // Main rumble 0x0000 active alongside 0xFF01.
+        mixer.onRumble(playMsg(seq = 1, effectId = 0x0000, strong = 0x4000, weak = 0x0000, durationMs = 500))
+        runCurrent()
+        assertEquals(1, gameDriver.applied.size)
+
+        advanceTimeBy(50)
+        mixer.onRumble(playMsg(seq = 2, effectId = 0xFF01, strong = 0x5000, weak = 0x9000, durationMs = 45))
+        runCurrent()
+        assertEquals(2, gameDriver.applied.size)
+
+        // Disable trigger haptics mid-pulse -> cancels 0xFF01 and falls back to 0x0000 without cancel().
+        advanceTimeBy(50)
+        val cancelsBefore = gameDriver.cancelCount
+        mixer.setAdaptiveTriggerHapticsEnabled(false)
+        runCurrent()
+        assertEquals(cancelsBefore, gameDriver.cancelCount)
+        assertEquals(3, gameDriver.applied.size)
+        assertEquals(gameDriver.applied[0], gameDriver.applied[2])
+    }
 }

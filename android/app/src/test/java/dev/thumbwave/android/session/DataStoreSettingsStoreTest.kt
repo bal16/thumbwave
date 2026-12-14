@@ -162,4 +162,21 @@ class DataStoreSettingsStoreTest {
         store2.awaitPendingWrites()
         scope2.coroutineContext[Job]!!.cancelAndJoin()
     }
+
+    @Test
+    fun adaptiveTriggerHapticsDefaultsToFalseAndPersistsAcrossRestart() = runTest {
+        val file = File(tempFolder.newFolder(), "adaptive_trigger.preferences_pb")
+        val (store1, scope1) = openStore(file)
+        store1.initialize()
+        assertEquals(false, store1.settings.value.adaptiveTriggerHapticsEnabled)
+
+        store1.update { it.copy(adaptiveTriggerHapticsEnabled = true) }
+        store1.awaitPendingWrites()
+        scope1.coroutineContext[Job]!!.cancelAndJoin()
+
+        val (store2, scope2) = openStore(file)
+        store2.initialize()
+        assertEquals(true, store2.settings.value.adaptiveTriggerHapticsEnabled)
+        scope2.coroutineContext[Job]!!.cancelAndJoin()
+    }
 }

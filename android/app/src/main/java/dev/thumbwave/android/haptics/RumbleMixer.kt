@@ -45,6 +45,7 @@ class RumbleMixer(
 
     private var isForeground: Boolean = true
     private var gameHapticsEnabled: Boolean = true
+    private var adaptiveTriggerHapticsEnabled: Boolean = false
     private var gameIntensity: Float = 1.0f
     private var strategy: RumbleStrategy = RumbleStrategy.SPLIT_BY_CHARACTER
     private var arbitrationPolicy: HapticArbitrationPolicy =
@@ -60,6 +61,17 @@ class RumbleMixer(
         synchronized(lock) {
             gameHapticsEnabled = enabled
             recomputeAndApplyLocked()
+        }
+    }
+
+    fun setAdaptiveTriggerHapticsEnabled(enabled: Boolean) {
+        synchronized(lock) {
+            adaptiveTriggerHapticsEnabled = enabled
+            if (!enabled) {
+                removeEffectLocked(ADAPTIVE_TRIGGER_LEFT_EFFECT_ID)
+                removeEffectLocked(ADAPTIVE_TRIGGER_RIGHT_EFFECT_ID)
+                recomputeAndApplyLocked()
+            }
         }
     }
 
@@ -109,6 +121,7 @@ class RumbleMixer(
                     recomputeAndApplyLocked()
                 }
                 RumbleOp.PLAY -> {
+                    if (isAdaptiveTriggerEffect(rumble.effectId) && !adaptiveTriggerHapticsEnabled) return
                     if (!acceptEffectSeqLocked(rumble.effectId, rumble.rumbleSeq)) return
                     val strong = rumble.strong.toInt()
                     val weak = rumble.weak.toInt()
@@ -371,6 +384,12 @@ class RumbleMixer(
 
         /** Hard 5-second cap per effect measured from motor engagement (PROTOCOL.md Section 5). */
         const val MAX_SINGLE_DURATION_MS: Long = 5_000L
+
+        const val ADAPTIVE_TRIGGER_LEFT_EFFECT_ID: UShort = 0xFF01u
+        const val ADAPTIVE_TRIGGER_RIGHT_EFFECT_ID: UShort = 0xFF02u
+
+        fun isAdaptiveTriggerEffect(effectId: UShort): Boolean =
+            effectId == ADAPTIVE_TRIGGER_LEFT_EFFECT_ID || effectId == ADAPTIVE_TRIGGER_RIGHT_EFFECT_ID
 
         private const val SEQ_RETIRE_WINDOW: Int = 16_384
         private const val NEVER_APPLIED: Long = Long.MIN_VALUE

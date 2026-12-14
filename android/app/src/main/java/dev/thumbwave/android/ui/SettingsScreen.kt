@@ -104,6 +104,14 @@ fun SettingsScreen(
                             onUpdateSettings { it.copy(gameHapticsEnabled = checked) }
                         },
                     )
+                    SettingsToggleRow(
+                        title = "Adaptive Trigger Haptics",
+                        subtitle = "DualSense trigger resistance pulse (experimental)",
+                        checked = settings.adaptiveTriggerHapticsEnabled,
+                        onCheckedChange = { checked ->
+                            onUpdateSettings { it.copy(adaptiveTriggerHapticsEnabled = checked) }
+                        },
+                    )
                 }
             }
 

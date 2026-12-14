@@ -21,6 +21,7 @@ import kotlinx.coroutines.sync.withLock
 data class HapticSettings(
     val uiHapticsEnabled: Boolean = true,
     val gameHapticsEnabled: Boolean = true,
+    val adaptiveTriggerHapticsEnabled: Boolean = false,
     val rumbleIntensity: Float = 1.0f,
     val rumbleStrategy: RumbleStrategy = RumbleStrategy.SPLIT_BY_CHARACTER,
     val motionActivationMode: MotionActivationMode = MotionActivationMode.ALWAYS_ON,
@@ -66,6 +67,7 @@ class DataStoreSettingsStore(private val dataStore: DataStore<Preferences>, priv
             val loaded = HapticSettings(
                 uiHapticsEnabled = prefs[KEY_UI_HAPTICS_ENABLED] ?: true,
                 gameHapticsEnabled = prefs[KEY_GAME_HAPTICS_ENABLED] ?: true,
+                adaptiveTriggerHapticsEnabled = prefs[KEY_ADAPTIVE_TRIGGER_HAPTICS_ENABLED] ?: false,
                 rumbleIntensity = prefs[KEY_RUMBLE_INTENSITY] ?: 1.0f,
                 rumbleStrategy = parseStrategy(prefs[KEY_RUMBLE_STRATEGY]),
                 motionActivationMode = parseMotionActivation(prefs[KEY_MOTION_ACTIVATION]),
@@ -103,6 +105,7 @@ class DataStoreSettingsStore(private val dataStore: DataStore<Preferences>, priv
                 dataStore.edit { prefs ->
                     prefs[KEY_UI_HAPTICS_ENABLED] = latest.uiHapticsEnabled
                     prefs[KEY_GAME_HAPTICS_ENABLED] = latest.gameHapticsEnabled
+                    prefs[KEY_ADAPTIVE_TRIGGER_HAPTICS_ENABLED] = latest.adaptiveTriggerHapticsEnabled
                     prefs[KEY_RUMBLE_INTENSITY] = latest.rumbleIntensity
                     prefs[KEY_RUMBLE_STRATEGY] = latest.rumbleStrategy.name
                     prefs[KEY_MOTION_ACTIVATION] = latest.motionActivationMode.name
@@ -126,6 +129,8 @@ class DataStoreSettingsStore(private val dataStore: DataStore<Preferences>, priv
     companion object {
         internal val KEY_UI_HAPTICS_ENABLED = booleanPreferencesKey("ui_haptics_enabled")
         internal val KEY_GAME_HAPTICS_ENABLED = booleanPreferencesKey("game_haptics_enabled")
+        internal val KEY_ADAPTIVE_TRIGGER_HAPTICS_ENABLED =
+            booleanPreferencesKey("adaptive_trigger_haptics_enabled")
         internal val KEY_RUMBLE_INTENSITY = floatPreferencesKey("rumble_intensity")
         internal val KEY_RUMBLE_STRATEGY = stringPreferencesKey("rumble_strategy")
         internal val KEY_MOTION_ACTIVATION = stringPreferencesKey("motion_activation_mode")

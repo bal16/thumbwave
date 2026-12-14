@@ -209,6 +209,7 @@ class AppSessionViewModel(
     private fun applyHapticSettings(s: HapticSettings) {
         uiHaptics.setEnabled(s.uiHapticsEnabled)
         rumbleMixer.setGameHapticsEnabled(s.gameHapticsEnabled)
+        rumbleMixer.setAdaptiveTriggerHapticsEnabled(s.adaptiveTriggerHapticsEnabled)
         rumbleMixer.setGameIntensity(s.rumbleIntensity)
         rumbleMixer.setStrategy(s.rumbleStrategy)
         motionCapturer.updateSettings(
