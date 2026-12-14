@@ -65,6 +65,9 @@ case "${1:-install}" in
         if [ ! -e /dev/uinput ]; then
             $SUDO modprobe uinput || true
         fi
+        if [ ! -e /dev/uhid ]; then
+            $SUDO modprobe uhid || true
+        fi
         reload_udev
         echo "Installed $RULES_DST."
         echo "Next steps:"
@@ -97,7 +100,7 @@ Self-contained test bundle for Thumbwave (Linux host + Android client).
 ## Contents
 
 - `thumbwaved` — Thumbwave Linux host daemon (static `CGO_ENABLED=0` binary)
-- `thumbwavectl` — Thumbwave host CLI (`pair`, `status`, `devices`, `revoke`, `doctor`)
+- `thumbwavectl` — Thumbwave host CLI (`pair`, `status`, `devices`, `revoke`, `profile`, `doctor`)
 - `99-thumbwave.rules` — udev rules granting non-root access to `/dev/uinput` and `/dev/uhid`
 - `install.sh` — helper script to install `99-thumbwave.rules` and reload udev
 - `thumbwave-debug.apk` — Android debug client APK
@@ -105,7 +108,7 @@ Self-contained test bundle for Thumbwave (Linux host + Android client).
 
 ## Requirements
 
-- Linux `__ARCH__` host with `uinput` kernel support
+- Linux `__ARCH__` host with `uinput` and `uhid` kernel support (`uhid` for Sony DualSense mode)
 - Android 11+ (`minSdk 30`) device
 - Same Wi-Fi LAN (5 GHz recommended) or USB tethering
 
@@ -145,6 +148,7 @@ Useful flags:
 - `-name <label>` — custom host display name
 - `-tcp <addr>` — TCP control listen address (default: `:47800`)
 - `-udp <addr>` — UDP data listen address (default: `:47801`)
+- `-dsu-addr <addr>` — Cemuhook DSU UDP listen address (default: `127.0.0.1:26760`, empty to disable)
 - `-no-mdns` — disable mDNS advertisement
 
 ## 4. Pair Android Client
@@ -162,9 +166,14 @@ Scan the terminal QR code in the Thumbwave Android app, or copy-paste the printe
 - Check daemon status: `./thumbwavectl status`
 - List paired devices: `./thumbwavectl devices`
 - Revoke a device: `./thumbwavectl revoke <id>`
-- In-app Settings: toggle UI Haptics / Game Haptics, adjust Rumble Intensity, and switch `RumbleStrategy` live without reconnecting.
+- Switch controller mode/profile live (no reconnect needed):
+  - `./thumbwavectl profile list`
+  - `./thumbwavectl profile use generic|generic_dsu|dualsense`
+- In-app features & Settings: toggle UI Haptics / Game Haptics, adjust Rumble Intensity, switch `RumbleStrategy` live, Motion/Gyro (DSU & DualSense), DualSense Touchpad + `TP Click` + Lightbar/Player LEDs, and `Adaptive Trigger Haptics` toggle.
 
 ## Troubleshooting
+
+- **DualSense mode falls back to `generic`:** If `/dev/uhid` is unavailable or lacks permissions, `thumbwaved` automatically falls back to `generic` and shows an in-app banner; run `./thumbwavectl doctor` to inspect `/dev/uinput` and `/dev/uhid` permissions.
 
 - **Cannot connect / no mDNS discovery:** Allow TCP `47800`, UDP `47801`, and mDNS UDP `5353` in your host firewall.
 - **Headless / SSH `/dev/uinput` permission denied:** Run `sudo usermod -aG input "$USER"`, then log out and back in.
