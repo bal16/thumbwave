@@ -84,6 +84,11 @@ func newTestUDPServer(t *testing.T) (*UDPDemuxer, *net.UDPAddr) {
 
 func attachTestClient(t *testing.T, mgr *Manager, srvUDP *net.UDPAddr, hostKey, clientKey noise.DHKey) (*Session, *testClient) {
 	t.Helper()
+	return attachTestClientWithMode(t, mgr, srvUDP, hostKey, clientKey, "")
+}
+
+func attachTestClientWithMode(t *testing.T, mgr *Manager, srvUDP *net.UDPAddr, hostKey, clientKey noise.DHKey, mode string) (*Session, *testClient) {
+	t.Helper()
 	hostNC, cliNC := dialTestNoisePair(t, hostKey, clientKey)
 
 	// Read SlotAssigned concurrently with Attach because net.Pipe is unbuffered.
@@ -105,7 +110,7 @@ func attachTestClient(t *testing.T, mgr *Manager, srvUDP *net.UDPAddr, hostKey, 
 		slotCh <- slotRes{msg: msg.(transport.SlotAssigned)}
 	}()
 
-	sess, err := mgr.Attach(hostNC, clientKey.Public, model.ClientCaps{HasVibrator: true})
+	sess, err := mgr.Attach(hostNC, clientKey.Public, model.ClientCaps{HasVibrator: true}, mode)
 	if err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
@@ -196,7 +201,7 @@ func TestSessionPingPongAndAuthOnlyRoaming(t *testing.T) {
 
 	demuxer, srvUDP := newTestUDPServer(t)
 	mgr, err := NewManager(Config{
-		BackendFactory:  func() backend.Backend { return backend.NewFake("generic", 16) },
+		BackendFactory:  func(string) backend.Backend { return backend.NewFake("generic", 16) },
 		Demuxer:         demuxer,
 		WatchdogTimeout: 2 * time.Second,
 		PingInterval:    500 * time.Millisecond,
@@ -301,7 +306,7 @@ func TestSessionNonBlockingStaleInputDropAndSeqOrdering(t *testing.T) {
 
 	demuxer, srvUDP := newTestUDPServer(t)
 	mgr, err := NewManager(Config{
-		BackendFactory:  func() backend.Backend { return bb },
+		BackendFactory:  func(string) backend.Backend { return bb },
 		Demuxer:         demuxer,
 		WatchdogTimeout: 2 * time.Second,
 		PingInterval:    500 * time.Millisecond,
@@ -363,7 +368,7 @@ func TestSessionFeedbackToUDPRumbleAndMotion(t *testing.T) {
 	fakeBe := backend.NewFake("generic", 16)
 	demuxer, srvUDP := newTestUDPServer(t)
 	mgr, err := NewManager(Config{
-		BackendFactory:  func() backend.Backend { return fakeBe },
+		BackendFactory:  func(string) backend.Backend { return fakeBe },
 		Demuxer:         demuxer,
 		WatchdogTimeout: 2 * time.Second,
 		PingInterval:    500 * time.Millisecond,
@@ -445,7 +450,7 @@ func TestSessionSupersedingPreservesSlotAndBackend(t *testing.T) {
 	)
 	demuxer, srvUDP := newTestUDPServer(t)
 	mgr, err := NewManager(Config{
-		BackendFactory: func() backend.Backend {
+		BackendFactory: func(string) backend.Backend {
 			mu.Lock()
 			defer mu.Unlock()
 			fb := backend.NewFake("generic", 16)
@@ -537,7 +542,7 @@ func TestSessionDisconnectResetsBackendAndFreesSlot(t *testing.T) {
 	fakeBe := backend.NewFake("generic", 16)
 	demuxer, srvUDP := newTestUDPServer(t)
 	mgr, err := NewManager(Config{
-		BackendFactory:  func() backend.Backend { return fakeBe },
+		BackendFactory:  func(string) backend.Backend { return fakeBe },
 		Demuxer:         demuxer,
 		WatchdogTimeout: 2 * time.Second,
 		PingInterval:    500 * time.Millisecond,
@@ -619,7 +624,7 @@ func TestSessionWatchdogTimeoutResetsAndFreesSlot(t *testing.T) {
 	fakeBe := backend.NewFake("generic", 16)
 	demuxer, srvUDP := newTestUDPServer(t)
 	mgr, err := NewManager(Config{
-		BackendFactory:  func() backend.Backend { return fakeBe },
+		BackendFactory:  func(string) backend.Backend { return fakeBe },
 		Demuxer:         demuxer,
 		WatchdogTimeout: 120 * time.Millisecond,
 		PingInterval:    40 * time.Millisecond,
@@ -698,7 +703,7 @@ func TestManagerDefaultConfigAndMaxSlots(t *testing.T) {
 	demuxer, srvUDP := newTestUDPServer(t)
 
 	mgr, err := NewManager(Config{
-		BackendFactory: func() backend.Backend { return backend.NewFake("generic", 16) },
+		BackendFactory: func(string) backend.Backend { return backend.NewFake("generic", 16) },
 		MaxSlots:       2,
 		Demuxer:        demuxer,
 	})
@@ -733,7 +738,7 @@ func TestManagerDefaultConfigAndMaxSlots(t *testing.T) {
 		errCh <- 0
 	}()
 
-	if _, err := mgr.Attach(hostNC, k3.Public, model.ClientCaps{}); err == nil {
+	if _, err := mgr.Attach(hostNC, k3.Public, model.ClientCaps{}, ""); err == nil {
 		t.Fatal("expected error when all slots full")
 	}
 	if code := <-errCh; code != transport.ErrCodeSlotUnavailable {
@@ -792,7 +797,7 @@ func TestSessionMotionSinkModeGating(t *testing.T) {
 	sink := newFakeMotionSink()
 	demuxer, srvUDP := newTestUDPServer(t)
 	mgr, err := NewManager(Config{
-		BackendFactory: func() backend.Backend { return fakeBe },
+		BackendFactory: func(string) backend.Backend { return fakeBe },
 		Demuxer:        demuxer,
 		MotionSink:     sink,
 	})
@@ -871,7 +876,7 @@ func TestSetModeRejectsDSUWhenMotionSinkNil(t *testing.T) {
 	fakeBe := backend.NewFake("generic", 16)
 	demuxer, srvUDP := newTestUDPServer(t)
 	mgr, err := NewManager(Config{
-		BackendFactory: func() backend.Backend { return fakeBe },
+		BackendFactory: func(string) backend.Backend { return fakeBe },
 		Demuxer:        demuxer,
 	})
 	if err != nil {
@@ -905,7 +910,7 @@ func TestSessionApplyProfileAndClientProfileSelect(t *testing.T) {
 
 	selectedCh := make(chan string, 1)
 	mgr, err := NewManager(Config{
-		BackendFactory: func() backend.Backend { return fakeBe },
+		BackendFactory: func(string) backend.Backend { return fakeBe },
 		Demuxer:        demuxer,
 		MotionSink:     sink,
 		OnProfileSelect: func(selectID string) {
@@ -956,5 +961,101 @@ func TestSessionApplyProfileAndClientProfileSelect(t *testing.T) {
 	}
 	if mgr.ActiveSessions() != 1 {
 		t.Fatalf("ActiveSessions = %d, want 1", mgr.ActiveSessions())
+	}
+}
+
+func TestDualSenseSessionModePinnedAndDSUGated(t *testing.T) {
+	hostKey, _ := transport.GenerateStaticKeypair(nil)
+	dsKey, _ := transport.GenerateStaticKeypair(nil)
+	genKey, _ := transport.GenerateStaticKeypair(nil)
+	sink := newFakeMotionSink()
+	demuxer, srvUDP := newTestUDPServer(t)
+
+	var gotFactoryModes []string
+	mgr, err := NewManager(Config{
+		BackendFactory: func(mode string) backend.Backend {
+			gotFactoryModes = append(gotFactoryModes, mode)
+			if mode == "dualsense" {
+				return backend.NewFake("dualsense", 16)
+			}
+			return backend.NewFake("generic", 16)
+		},
+		Demuxer:    demuxer,
+		MotionSink: sink,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Close()
+
+	// 1. Attach with "dualsense" -> backend instantiated as "dualsense", DSU disabled.
+	dsSess, dsCli := attachTestClientWithMode(t, mgr, srvUDP, hostKey, dsKey, "dualsense")
+	if dsSess.Mode() != "dualsense" {
+		t.Fatalf("dsSess.Mode() = %q, want dualsense", dsSess.Mode())
+	}
+	if len(gotFactoryModes) != 1 || gotFactoryModes[0] != "dualsense" {
+		t.Fatalf("gotFactoryModes = %v, want [dualsense]", gotFactoryModes)
+	}
+
+	// ApplyProfile with "generic_dsu" on a dualsense session must stay pinned to "dualsense",
+	// emit SetMotionConfig{Enabled: false}, and keep MotionSink disconnected.
+	syncRaw := json.RawMessage(`{"active":{"id":"eden-motion"}}`)
+	go func() {
+		_ = dsSess.ApplyProfile("generic_dsu", true, 100, syncRaw)
+	}()
+	_, msg1, err := dsCli.nc.ReadControl()
+	if err != nil {
+		t.Fatalf("ReadControl SetMotionConfig: %v", err)
+	}
+	if mc, ok := msg1.(transport.SetMotionConfig); !ok || mc.Enabled {
+		t.Fatalf("dualsense SetMotionConfig = %#v, want Enabled=false", msg1)
+	}
+	if _, _, err := dsCli.nc.ReadControl(); err != nil {
+		t.Fatalf("ReadControl ProfileSync: %v", err)
+	}
+	if dsSess.Mode() != "dualsense" || sink.isConnected(dsSess.Slot()) {
+		t.Fatalf("mode=%q dsuConnected=%v, want dualsense and false", dsSess.Mode(), sink.isConnected(dsSess.Slot()))
+	}
+
+	// CtrlSetMode "generic" on dualsense session must be rejected (pinned until T3.5).
+	if err := dsCli.nc.WriteControl(transport.SetMode{Mode: "generic"}); err != nil {
+		t.Fatalf("WriteControl SetMode: %v", err)
+	}
+	_, reply, err := dsCli.nc.ReadControl()
+	if err != nil {
+		t.Fatalf("ReadControl ModeChanged: %v", err)
+	}
+	if mc, ok := reply.(transport.ModeChanged); !ok || mc.ActiveMode != "dualsense" || mc.Switching {
+		t.Fatalf("ModeChanged = %#v, want ActiveMode=dualsense Switching=false", reply)
+	}
+
+	// 2. Attach with "generic" -> cross-backend ApplyProfile("dualsense") and CtrlSetMode("dualsense") stay "generic".
+	genSess, genCli := attachTestClientWithMode(t, mgr, srvUDP, hostKey, genKey, "generic")
+	go func() {
+		_ = genSess.ApplyProfile("dualsense", true, 100, syncRaw)
+	}()
+	_, msg2, err := genCli.nc.ReadControl()
+	if err != nil {
+		t.Fatalf("ReadControl generic SetMotionConfig: %v", err)
+	}
+	if mc, ok := msg2.(transport.SetMotionConfig); !ok || mc.Enabled {
+		t.Fatalf("generic SetMotionConfig = %#v, want Enabled=false", msg2)
+	}
+	if _, _, err := genCli.nc.ReadControl(); err != nil {
+		t.Fatalf("ReadControl generic ProfileSync: %v", err)
+	}
+	if genSess.Mode() != "generic" {
+		t.Fatalf("genSess.Mode() = %q, want generic", genSess.Mode())
+	}
+
+	if err := genCli.nc.WriteControl(transport.SetMode{Mode: "dualsense"}); err != nil {
+		t.Fatalf("WriteControl SetMode(dualsense): %v", err)
+	}
+	_, reply2, err := genCli.nc.ReadControl()
+	if err != nil {
+		t.Fatalf("ReadControl generic ModeChanged: %v", err)
+	}
+	if mc, ok := reply2.(transport.ModeChanged); !ok || mc.ActiveMode != "generic" || mc.Switching {
+		t.Fatalf("generic ModeChanged = %#v, want ActiveMode=generic Switching=false", reply2)
 	}
 }

@@ -35,7 +35,7 @@ type SlotStateSink interface {
 
 // Config configures a session Manager.
 type Config struct {
-	BackendFactory  func() backend.Backend
+	BackendFactory  func(mode string) backend.Backend
 	MaxSlots        int
 	WatchdogTimeout time.Duration
 	PingInterval    time.Duration
@@ -46,7 +46,7 @@ type Config struct {
 
 // Manager owns Player Slots, active client sessions, and session superseding.
 type Manager struct {
-	backendFactory  func() backend.Backend
+	backendFactory  func(mode string) backend.Backend
 	maxSlots        int
 	watchdogTimeout time.Duration
 	pingInterval    time.Duration
@@ -96,9 +96,12 @@ func NewManager(cfg Config) (*Manager, error) {
 // Attach binds a paired NoiseConn for clientKey to a Player Slot, superseding
 // any active session for the same clientKey without closing its Backend (resetting
 // virtual input to neutral and sending best-effort StopAll to the old session).
-func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.ClientCaps) (*Session, error) {
+func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.ClientCaps, mode string) (*Session, error) {
 	if nc == nil || len(clientKey) == 0 {
 		return nil, fmt.Errorf("attach session: %w", ErrInvalidAttach)
+	}
+	if mode == "" {
+		mode = defaultSessionMode
 	}
 
 	secret, err := transport.NewUDPMasterSecret(nil)
@@ -164,7 +167,7 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 			return nil, fmt.Errorf("attach session: %w", ErrSlotUnavailable)
 		}
 
-		be = m.backendFactory()
+		be = m.backendFactory(mode)
 		if err := be.Create(slot, caps); err != nil {
 			m.mu.Unlock()
 			bestEffortWriteControl(nc, transport.ControlError{
@@ -196,7 +199,7 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 		backend:         be,
 		motionSink:      m.motionSink,
 		onProfileSelect: m.onProfileSelect,
-		mode:            defaultSessionMode,
+		mode:            be.Name(),
 		udpCipher:       udpCipher,
 		demuxer:         m.demuxer,
 		watchdogTimeout: m.watchdogTimeout,

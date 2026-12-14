@@ -208,6 +208,12 @@ func TestCLIProfileSubcommands(t *testing.T) {
 
 	out.Reset()
 	errBuf.Reset()
+	if code := run([]string{"-socket", sock, "profile", "create", "-id", "my-ds", "-name", "My DS", "-mode", "dualsense"}, &out, &errBuf, healthyProbe()); code != 0 {
+		t.Fatalf("profile create dualsense exit %d, stderr=%s", code, errBuf.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
 	if code := run([]string{"-socket", sock, "profile", "delete", "splatoon"}, &out, &errBuf, healthyProbe()); code != 0 {
 		t.Fatalf("profile delete exit %d, stderr=%s", code, errBuf.String())
 	}

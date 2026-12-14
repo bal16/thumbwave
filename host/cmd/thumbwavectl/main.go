@@ -168,7 +168,7 @@ func runProfile(ctx context.Context, args []string, client *control.Client, stdo
 		pfs.SetOutput(stderr)
 		id := pfs.String("id", "", "profile slug id")
 		name := pfs.String("name", "", "display name")
-		mode := pfs.String("mode", profile.ModeGeneric, "mode: generic or generic_dsu")
+		mode := pfs.String("mode", profile.ModeGeneric, "mode: generic, generic_dsu, or dualsense")
 		motion := pfs.Bool("motion", false, "enable motion streaming")
 		hz := pfs.Int("hz", profile.DefaultMotionHz, "target motion Hz (1..200)")
 		activation := pfs.String("activation", "", "always_on, hold_lt, or off")

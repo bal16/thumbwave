@@ -18,7 +18,7 @@ func TestStoreSeedsBuiltInPresetsAndDefaultActive(t *testing.T) {
 	}
 
 	got := st.List()
-	wantIDs := []string{"default-generic", "eden-motion", "cemu-motion", "dolphin-motion"}
+	wantIDs := []string{"default-generic", "eden-motion", "cemu-motion", "dolphin-motion", "dualsense"}
 	if len(got) != len(wantIDs) {
 		t.Fatalf("len(List()) = %d, want %d", len(got), len(wantIDs))
 	}
@@ -39,6 +39,12 @@ func TestStoreSeedsBuiltInPresetsAndDefaultActive(t *testing.T) {
 	eden, ok := st.Get("eden-motion")
 	if !ok || eden.Mode != profile.ModeGenericDSU || !eden.Motion.Enabled || eden.Motion.TargetHz != 100 {
 		t.Fatalf("unexpected eden-motion preset: ok=%v %+v", ok, eden)
+	}
+
+	ds, ok := st.Get("dualsense")
+	if !ok || ds.Mode != profile.ModeDualSense || !ds.Motion.Enabled || ds.Motion.TargetHz != 100 ||
+		ds.Motion.Activation != profile.ActivationAlwaysOn || ds.Motion.Sensitivity != 1.0 || ds.Motion.Deadzone != 0.02 {
+		t.Fatalf("unexpected dualsense preset: ok=%v %+v", ok, ds)
 	}
 }
 
@@ -97,7 +103,7 @@ func TestStoreCreateUseDeletePersistsAtomicallyWith0600(t *testing.T) {
 	if err := json.Unmarshal(raw, &sync); err != nil {
 		t.Fatalf("unmarshal SyncPayload: %v", err)
 	}
-	if sync.Active.ID != "zelda-totk" || len(sync.Profiles) != 5 {
+	if sync.Active.ID != "zelda-totk" || len(sync.Profiles) != 6 {
 		t.Fatalf("unexpected SyncPayload: %+v", sync)
 	}
 
@@ -107,6 +113,18 @@ func TestStoreCreateUseDeletePersistsAtomicallyWith0600(t *testing.T) {
 	}
 	if st2.Active().ID != "default-generic" {
 		t.Fatalf("after delete active = %q, want default-generic", st2.Active().ID)
+	}
+
+	customDS, err := st2.Create(profile.Profile{
+		ID:   "ps5-custom",
+		Name: "PS5 Custom",
+		Mode: profile.ModeDualSense,
+	})
+	if err != nil {
+		t.Fatalf("Create dualsense custom profile: %v", err)
+	}
+	if customDS.Mode != profile.ModeDualSense {
+		t.Fatalf("customDS.Mode = %q, want %q", customDS.Mode, profile.ModeDualSense)
 	}
 }
 

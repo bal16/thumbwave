@@ -20,6 +20,7 @@ import (
 
 	"github.com/bal16/thumbwave/host/internal/backend"
 	"github.com/bal16/thumbwave/host/internal/backend/dsu"
+	"github.com/bal16/thumbwave/host/internal/backend/dualsense"
 	"github.com/bal16/thumbwave/host/internal/backend/generic"
 	"github.com/bal16/thumbwave/host/internal/control"
 	"github.com/bal16/thumbwave/host/internal/model"
@@ -46,7 +47,7 @@ type DaemonConfig struct {
 	StateDir       string
 	ProfilePath    string
 	DisableMDNS    bool
-	BackendFactory func() backend.Backend
+	BackendFactory func(mode string) backend.Backend
 	Logger         *slog.Logger
 }
 
@@ -116,7 +117,12 @@ func NewDaemon(cfg DaemonConfig) (*Daemon, error) {
 		cfg.StateDir = defaultStateDir()
 	}
 	if cfg.BackendFactory == nil {
-		cfg.BackendFactory = func() backend.Backend { return generic.New() }
+		cfg.BackendFactory = func(mode string) backend.Backend {
+			if mode == profile.ModeDualSense {
+				return dualsense.New()
+			}
+			return generic.New()
+		}
 	}
 
 	hostKey, err := loadOrCreateHostKey(filepath.Join(cfg.StateDir, "host_key.json"))
@@ -620,10 +626,11 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 		return
 	}
 
-	supportedModes := []string{"generic"}
+	supportedModes := []string{profile.ModeGeneric}
 	if d.dsuSrv != nil {
-		supportedModes = append(supportedModes, "generic_dsu")
+		supportedModes = append(supportedModes, profile.ModeGenericDSU)
 	}
+	supportedModes = append(supportedModes, profile.ModeDualSense)
 	if err := nc.WriteControl(transport.ServerHello{
 		ProtocolVersion: transport.ProtocolVersion,
 		HostName:        d.cfg.HostName,
@@ -645,7 +652,8 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 	}
 	stopCancel()
 	stopCancel = nil
-	sess, err := d.sessions.Attach(nc, peerKey, caps)
+	activeProfile := d.profiles.Active()
+	sess, err := d.sessions.Attach(nc, peerKey, caps, activeProfile.Mode)
 	if err != nil {
 		connLog.Warn("session attach failed", "device", hello.DeviceName, "err", err)
 		_ = nc.Close()

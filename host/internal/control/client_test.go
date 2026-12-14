@@ -135,7 +135,7 @@ func TestClientProfileCRUDAndErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListProfiles: %v", err)
 	}
-	if listResp.ActiveID != "default-generic" || len(listResp.Profiles) != 4 {
+	if listResp.ActiveID != "default-generic" || len(listResp.Profiles) != 5 {
 		t.Fatalf("ListProfiles = %+v", listResp)
 	}
 

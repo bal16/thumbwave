@@ -215,7 +215,7 @@ func TestRevokeAndDisconnectActiveSessionEmitsStopAll(t *testing.T) {
 
 	var fakeBE *backend.Fake
 	mgr, err := session.NewManager(session.Config{
-		BackendFactory: func() backend.Backend {
+		BackendFactory: func(string) backend.Backend {
 			fakeBE = backend.NewFake("generic", 8)
 			return fakeBE
 		},
@@ -238,7 +238,7 @@ func TestRevokeAndDisconnectActiveSessionEmitsStopAll(t *testing.T) {
 		saDone <- err
 	}()
 
-	sess, err := mgr.Attach(hNC, clientStatic.Public, model.ClientCaps{HasVibrator: true})
+	sess, err := mgr.Attach(hNC, clientStatic.Public, model.ClientCaps{HasVibrator: true}, "")
 	if err != nil {
 		t.Fatalf("Attach: %v", err)
 	}

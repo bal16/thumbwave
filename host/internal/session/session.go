@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	defaultSessionMode = "generic"
-	dsuSessionMode     = "generic_dsu"
+	defaultSessionMode   = "generic"
+	dsuSessionMode       = "generic_dsu"
+	dualsenseSessionMode = "dualsense"
 )
 
 // Session represents one active client connection bound to a Player Slot and Backend.
@@ -92,9 +93,14 @@ func (s *Session) SetMode(mode string) {
 // ApplyProfile switches mode/MotionSink state and emits SetMotionConfig + ProfileSync
 // on the active control channel without dropping the session.
 func (s *Session) ApplyProfile(mode string, motionEnabled bool, targetHz uint16, syncPayload json.RawMessage) error {
-	effectiveMode := mode
-	if effectiveMode == "" || (effectiveMode == dsuSessionMode && s.motionSink == nil) {
-		effectiveMode = defaultSessionMode
+	activeBackend := s.backend.Name()
+	effectiveMode := activeBackend
+	if activeBackend == defaultSessionMode {
+		if mode == dsuSessionMode && s.motionSink != nil {
+			effectiveMode = dsuSessionMode
+		} else {
+			effectiveMode = defaultSessionMode
+		}
 	}
 	s.SetMode(effectiveMode)
 
@@ -337,7 +343,7 @@ func (s *Session) controlReader() {
 			go func() { _ = s.Close() }()
 			return
 		case transport.CtrlSetMode:
-			if req, ok := msg.(transport.SetMode); ok {
+			if req, ok := msg.(transport.SetMode); ok && s.backend.Name() == defaultSessionMode {
 				if req.Mode == defaultSessionMode || (req.Mode == dsuSessionMode && s.motionSink != nil) {
 					s.SetMode(req.Mode)
 				}

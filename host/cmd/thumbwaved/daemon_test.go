@@ -45,7 +45,7 @@ func TestDaemonEndToEndPairConnectAndGracefulShutdown(t *testing.T) {
 		SocketPath:  sockPath,
 		StateDir:    stateDir,
 		DisableMDNS: true,
-		BackendFactory: func() backend.Backend {
+		BackendFactory: func(string) backend.Backend {
 			fakeBE = backend.NewFake("generic", 8)
 			return fakeBE
 		},
@@ -196,7 +196,7 @@ func TestDaemon_RefreshMDNSHotPlug(t *testing.T) {
 		SocketPath:     filepath.Join(tmp, "thumbwaved.sock"),
 		StateDir:       filepath.Join(tmp, "state"),
 		DisableMDNS:    false,
-		BackendFactory: func() backend.Backend { return backend.NewFake("generic", 8) },
+		BackendFactory: func(string) backend.Backend { return backend.NewFake("generic", 8) },
 	})
 	if err != nil {
 		t.Fatalf("NewDaemon: %v", err)
@@ -373,7 +373,7 @@ func TestDaemonDSUServerLifecycle(t *testing.T) {
 		SocketPath:     filepath.Join(dir1, "thumbwaved.sock"),
 		StateDir:       filepath.Join(dir1, "state"),
 		DisableMDNS:    true,
-		BackendFactory: func() backend.Backend { return backend.NewFake("generic", 8) },
+		BackendFactory: func(string) backend.Backend { return backend.NewFake("generic", 8) },
 	})
 	if err != nil {
 		t.Fatalf("NewDaemon(no-dsu): %v", err)
@@ -400,7 +400,7 @@ func TestDaemonDSUServerLifecycle(t *testing.T) {
 		SocketPath:     filepath.Join(dir2, "thumbwaved.sock"),
 		StateDir:       filepath.Join(dir2, "state"),
 		DisableMDNS:    true,
-		BackendFactory: func() backend.Backend { return backend.NewFake("generic", 8) },
+		BackendFactory: func(string) backend.Backend { return backend.NewFake("generic", 8) },
 	})
 	if err != nil {
 		t.Fatalf("NewDaemon(with-dsu): %v", err)
@@ -434,7 +434,7 @@ func TestDaemonProfileAttachAndLiveSwitch(t *testing.T) {
 		SocketPath:     sockPath,
 		StateDir:       filepath.Join(dir, "state"),
 		DisableMDNS:    true,
-		BackendFactory: func() backend.Backend { return backend.NewFake("generic", 8) },
+		BackendFactory: func(string) backend.Backend { return backend.NewFake("generic", 8) },
 	})
 	if err != nil {
 		t.Fatalf("NewDaemon: %v", err)
@@ -493,8 +493,19 @@ func TestDaemonProfileAttachAndLiveSwitch(t *testing.T) {
 	}
 	if _, msg, err := nc.ReadControl(); err != nil {
 		t.Fatalf("ServerHello read: %v", err)
-	} else if _, ok := msg.(transport.ServerHello); !ok {
+	} else if sh, ok := msg.(transport.ServerHello); !ok {
 		t.Fatalf("expected ServerHello, got %T", msg)
+	} else {
+		hasDS := false
+		for _, m := range sh.SupportedModes {
+			if m == "dualsense" {
+				hasDS = true
+				break
+			}
+		}
+		if !hasDS {
+			t.Fatalf("ServerHello.SupportedModes = %v, want dualsense included", sh.SupportedModes)
+		}
 	}
 	if _, msg, err := nc.ReadControl(); err != nil {
 		t.Fatalf("SlotAssigned read: %v", err)
@@ -538,5 +549,93 @@ func TestDaemonProfileAttachAndLiveSwitch(t *testing.T) {
 	}
 	if d.Status().ActiveSessions != 1 {
 		t.Fatalf("ActiveSessions = %d, want 1", d.Status().ActiveSessions)
+	}
+}
+
+func TestDaemonAttachesDualSenseFromActiveProfile(t *testing.T) {
+	stateDir := t.TempDir()
+	sock := filepath.Join(t.TempDir(), "thumbwaved.sock")
+	d, err := NewDaemon(DaemonConfig{
+		HostName:    "test-host",
+		TCPAddr:     "127.0.0.1:0",
+		UDPAddr:     "127.0.0.1:0",
+		DSUAddr:     "127.0.0.1:0",
+		SocketPath:  sock,
+		StateDir:    stateDir,
+		DisableMDNS: true,
+		BackendFactory: func(mode string) backend.Backend {
+			if mode == "dualsense" {
+				return backend.NewFake("dualsense", 8)
+			}
+			return backend.NewFake("generic", 8)
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewDaemon: %v", err)
+	}
+	if err := d.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = d.Shutdown(context.Background()) }()
+
+	ctl := control.NewClient(sock)
+	if _, err := ctl.UseProfile(context.Background(), "dualsense"); err != nil {
+		t.Fatalf("UseProfile(dualsense): %v", err)
+	}
+	pairResp, err := ctl.Pair(context.Background())
+	if err != nil {
+		t.Fatalf("Pair: %v", err)
+	}
+	u, err := url.Parse(pairResp.URI)
+	if err != nil {
+		t.Fatalf("parse URI: %v", err)
+	}
+	hostPub, err := base64.RawURLEncoding.DecodeString(u.Query().Get("pk"))
+	if err != nil {
+		t.Fatalf("decode pk: %v", err)
+	}
+	clientKey, _ := transport.GenerateStaticKeypair(nil)
+	rawConn, err := net.DialTimeout("tcp", d.TCPAddr(), time.Second)
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	defer rawConn.Close()
+	nc, err := transport.DialNoise(rawConn, clientKey, hostPub, nil)
+	if err != nil {
+		t.Fatalf("DialNoise: %v", err)
+	}
+
+	if err := nc.WriteControl(transport.PairRequest{
+		ProtocolVersion: transport.ProtocolVersion,
+		Token:           pairResp.Token,
+	}); err != nil {
+		t.Fatalf("PairRequest: %v", err)
+	}
+	if _, _, err := nc.ReadControl(); err != nil {
+		t.Fatalf("PairResult read: %v", err)
+	}
+	if err := nc.WriteControl(transport.ClientHello{
+		ProtocolVersion: transport.ProtocolVersion,
+		DeviceName:      "Pixel-DS",
+	}); err != nil {
+		t.Fatalf("ClientHello: %v", err)
+	}
+	if _, _, err := nc.ReadControl(); err != nil {
+		t.Fatalf("ServerHello read: %v", err)
+	}
+	_, msg, err := nc.ReadControl()
+	if err != nil {
+		t.Fatalf("SlotAssigned read: %v", err)
+	}
+	sa, ok := msg.(transport.SlotAssigned)
+	if !ok || sa.ActiveMode != "dualsense" {
+		t.Fatalf("SlotAssigned = %#v, want ActiveMode=dualsense", msg)
+	}
+	_, attachMC, err := nc.ReadControl()
+	if err != nil {
+		t.Fatalf("attach SetMotionConfig read: %v", err)
+	}
+	if mc, ok := attachMC.(transport.SetMotionConfig); !ok || mc.Enabled {
+		t.Fatalf("dualsense attach SetMotionConfig = %#v, want Enabled=false", attachMC)
 	}
 }

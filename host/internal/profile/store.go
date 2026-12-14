@@ -14,12 +14,14 @@ import (
 const (
 	ModeGeneric    = "generic"
 	ModeGenericDSU = "generic_dsu"
+	ModeDualSense  = "dualsense"
 
 	ActivationAlwaysOn = "always_on"
 	ActivationHoldLT   = "hold_lt"
 	ActivationOff      = "off"
 
 	DefaultProfileID   = "default-generic"
+	DualSenseProfileID = "dualsense"
 	DefaultMotionHz    = 100
 	MaxMotionHz        = 200
 	DefaultSensitivity = 1.0
@@ -127,6 +129,19 @@ func builtInPresets() []Profile {
 			ID:      "dolphin-motion",
 			Name:    "Dolphin Motion",
 			Mode:    ModeGenericDSU,
+			BuiltIn: true,
+			Motion: MotionProfile{
+				Enabled:     true,
+				TargetHz:    DefaultMotionHz,
+				Activation:  ActivationAlwaysOn,
+				Sensitivity: DefaultSensitivity,
+				Deadzone:    DefaultDeadzone,
+			},
+		},
+		{
+			ID:      DualSenseProfileID,
+			Name:    "DualSense",
+			Mode:    ModeDualSense,
 			BuiltIn: true,
 			Motion: MotionProfile{
 				Enabled:     true,
@@ -416,7 +431,7 @@ func normalizeCustomProfile(p Profile) (Profile, error) {
 	if p.Mode == "" {
 		p.Mode = ModeGeneric
 	}
-	if p.Mode != ModeGeneric && p.Mode != ModeGenericDSU {
+	if p.Mode != ModeGeneric && p.Mode != ModeGenericDSU && p.Mode != ModeDualSense {
 		return Profile{}, fmt.Errorf("%w: unsupported mode %q", ErrInvalidProfile, p.Mode)
 	}
 
