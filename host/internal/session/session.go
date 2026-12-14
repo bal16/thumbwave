@@ -189,16 +189,22 @@ func (s *Session) SwitchMode(targetMode string) error {
 
 	curBackend := s.currentBackendName()
 	if targetMode != defaultSessionMode && targetMode != dsuSessionMode && targetMode != dualsenseSessionMode {
-		return writeControlBounded(s.nc, transport.ModeChanged{
+		if err := writeControlBounded(s.nc, transport.ModeChanged{
 			ActiveMode: s.Mode(),
 			Switching:  false,
-		})
+		}); err != nil {
+			return fmt.Errorf("write ModeChanged: %w", err)
+		}
+		return nil
 	}
 	if targetMode == dsuSessionMode && s.motionSink == nil && curBackend == defaultSessionMode {
-		return writeControlBounded(s.nc, transport.ModeChanged{
+		if err := writeControlBounded(s.nc, transport.ModeChanged{
 			ActiveMode: s.Mode(),
 			Switching:  false,
-		})
+		}); err != nil {
+			return fmt.Errorf("write ModeChanged: %w", err)
+		}
+		return nil
 	}
 
 	wantBackend := defaultSessionMode
@@ -208,10 +214,13 @@ func (s *Session) SwitchMode(targetMode string) error {
 	if wantBackend == curBackend {
 		effective := clampModeToBackend(targetMode, curBackend, s.motionSink != nil)
 		s.SetMode(effective)
-		return writeControlBounded(s.nc, transport.ModeChanged{
+		if err := writeControlBounded(s.nc, transport.ModeChanged{
 			ActiveMode: effective,
 			Switching:  false,
-		})
+		}); err != nil {
+			return fmt.Errorf("write ModeChanged: %w", err)
+		}
+		return nil
 	}
 
 	// Cross-backend switch (docs/ARCHITECTURE.md Section 6).
@@ -278,16 +287,19 @@ func (s *Session) SwitchMode(targetMode string) error {
 
 	effective := clampModeToBackend(targetMode, newBe.Name(), s.motionSink != nil)
 	s.SetMode(effective)
-	if effective == dualsenseSessionMode {
-		if addr := s.udpCipher.RemoteAddr(); addr != nil {
-			s.flushCachedLightbar(addr)
-		}
-	}
-	return writeControlBounded(s.nc, transport.ModeChanged{
+	if err := writeControlBounded(s.nc, transport.ModeChanged{
 		ActiveMode:     effective,
 		Switching:      false,
 		FallbackReason: fallbackReason,
-	})
+	}); err != nil {
+		return fmt.Errorf("write ModeChanged(switching=false): %w", err)
+	}
+	if effective == dualsenseSessionMode {
+		if addr := s.udpCipher.RemoteAddr(); addr != nil {
+			s.flushCachedLightbar(addr, true)
+		}
+	}
+	return nil
 }
 
 func (s *Session) sendStopAllBestEffort() {
@@ -378,18 +390,7 @@ func (s *Session) Close() error {
 		s.demuxer.Unregister(s.id)
 	}
 
-	seq := s.nextRumbleSeq()
-	if addr := s.udpCipher.RemoteAddr(); addr != nil && s.demuxer != nil {
-		if rbuf, err := transport.EncodeRumble(transport.RumblePacket{
-			RumbleSeq: seq,
-			Op:        transport.RumbleOpStopAll,
-		}); err == nil {
-			if pkt, err := s.udpCipher.Seal(transport.MsgRumble, rbuf[:]); err == nil {
-				_ = s.demuxer.SendTo(pkt, addr)
-			}
-		}
-	}
-	bestEffortWriteControl(s.nc, transport.StopAll{RumbleSeq: seq})
+	s.sendStopAllBestEffort()
 	bestEffortWriteControl(s.nc, transport.Disconnect{Code: "session_closed", Message: "session closed"})
 
 	close(s.stopCh)
@@ -434,7 +435,7 @@ func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 	s.touchLiveness()
 	if wasUnbound {
 		if boundAddr := s.udpCipher.RemoteAddr(); boundAddr != nil {
-			s.flushCachedLightbar(boundAddr)
+			s.flushCachedLightbar(boundAddr, false)
 		}
 	}
 
@@ -744,12 +745,12 @@ func (s *Session) sendFeedback(fb model.Feedback) {
 	}
 }
 
-func (s *Session) flushCachedLightbar(addr net.Addr) {
+func (s *Session) flushCachedLightbar(addr net.Addr, force bool) {
 	if s.demuxer == nil || addr == nil {
 		return
 	}
 	s.lightbarMu.Lock()
-	if !s.hasLightbar || !s.lightbarPending {
+	if !s.hasLightbar || (!force && !s.lightbarPending) {
 		s.lightbarMu.Unlock()
 		return
 	}

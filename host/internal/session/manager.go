@@ -239,10 +239,42 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 	if superseded != nil {
 		var prevMode string
 		be, prevMode = superseded.finishSuperseded()
+		if be == nil {
+			targetMode := prevMode
+			if targetMode == "" {
+				targetMode = mode
+			}
+			be, fallbackReason, err = m.createBackendWithFallback(slot, caps, targetMode)
+			if err != nil {
+				m.mu.Lock()
+				if m.slots[slot] == sess {
+					m.slots[slot] = nil
+				}
+				if m.byClient[keyStr] == sess {
+					delete(m.byClient, keyStr)
+				}
+				if m.byID[sessionID] == sess {
+					delete(m.byID, sessionID)
+				}
+				m.mu.Unlock()
+				sess.mu.Lock()
+				sess.closing = true
+				close(sess.done)
+				sess.mu.Unlock()
+				bestEffortWriteControl(nc, transport.ControlError{
+					Code:    transport.ErrCodeBackendUnavailable,
+					Name:    "backend_unavailable",
+					Message: err.Error(),
+				})
+				return nil, fmt.Errorf("attach session: recreate backend after supersede: %w", err)
+			}
+			activeMode = clampModeToBackend(targetMode, be.Name(), m.motionSink != nil)
+		} else {
+			activeMode = prevMode
+		}
 		sess.backendMu.Lock()
 		sess.backend = be
 		sess.backendMu.Unlock()
-		activeMode = prevMode
 	}
 	if activeMode == "" && be != nil {
 		activeMode = clampModeToBackend(mode, be.Name(), m.motionSink != nil)

@@ -9,6 +9,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1505,4 +1506,158 @@ func TestLiveBackendSwitchingAndFallback(t *testing.T) {
 	<-sess.Done()
 	close(stopInput)
 	inputWG.Wait()
+}
+
+func TestLiveSwitchDualSenseGenericDualSenseReflushesLightbar(t *testing.T) {
+	hostKey, _ := transport.GenerateStaticKeypair(nil)
+	clientKey, _ := transport.GenerateStaticKeypair(nil)
+	demuxer, srvUDP := newTestUDPServer(t)
+
+	var dsMu sync.Mutex
+	var dsBackends []*backend.Fake
+	mgr, err := NewManager(Config{
+		BackendFactory: func(mode string) backend.Backend {
+			fb := backend.NewFake(mode, 16)
+			if mode == "dualsense" {
+				dsMu.Lock()
+				dsBackends = append(dsBackends, fb)
+				dsMu.Unlock()
+			}
+			return fb
+		},
+		Demuxer: demuxer,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Close()
+
+	sess, cli := attachTestClientWithMode(t, mgr, srvUDP, hostKey, clientKey, "dualsense")
+
+	// Bind UDP RemoteAddr() first so lightbarPending is false before switching.
+	ping := transport.EncodePing(transport.PingPacket{Token: 1, TimestampUs: 100})
+	pkt, err := cli.cipher.Seal(transport.MsgPing, ping[:])
+	if err != nil {
+		t.Fatalf("Seal ping: %v", err)
+	}
+	if _, err := cli.udpConn.WriteToUDP(pkt, cli.srvUDP); err != nil {
+		t.Fatalf("WriteToUDP ping: %v", err)
+	}
+	waitUntil(t, func() bool { return sess.udpCipher.RemoteAddr() != nil }, "udp bound")
+
+	// Emit Lightbar on ds1 and drain it.
+	lbColor := [3]uint8{0x12, 0x34, 0x56}
+	led := uint8(0x09)
+	dsMu.Lock()
+	ds1 := dsBackends[0]
+	dsMu.Unlock()
+	ds1.EmitFeedback(model.Feedback{Lightbar: &lbColor, PlayerLED: &led})
+	for {
+		hdr, _ := cli.readUDP(t, time.Second)
+		if hdr.Type == transport.MsgPing || hdr.Type == transport.MsgPong {
+			continue
+		}
+		if hdr.Type != transport.MsgLightbar {
+			t.Fatalf("expected initial MsgLightbar, got 0x%02x", hdr.Type)
+		}
+		break
+	}
+
+	expectCtrl := func(wantType uint8) any {
+		t.Helper()
+		for {
+			ct, msg, err := cli.nc.ReadControl()
+			if err != nil {
+				t.Fatalf("ReadControl(%d): %v", wantType, err)
+			}
+			if ct == wantType {
+				return msg
+			}
+		}
+	}
+
+	// Switch dualsense -> generic.
+	errCh := make(chan error, 2)
+	go func() { errCh <- sess.SwitchMode("generic") }()
+	_ = expectCtrl(transport.CtrlStopAll)
+	_ = expectCtrl(transport.CtrlModeChanged) // switching=true
+	mcGen := expectCtrl(transport.CtrlModeChanged).(transport.ModeChanged)
+	if mcGen.ActiveMode != "generic" || mcGen.Switching {
+		t.Fatalf("mcGen = %+v, want generic !Switching", mcGen)
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("SwitchMode(generic): %v", err)
+	}
+
+	// Switch generic -> dualsense: ModeChanged(switching=false) arrives, then cached LIGHTBAR is re-flushed.
+	go func() { errCh <- sess.SwitchMode("dualsense") }()
+	_ = expectCtrl(transport.CtrlStopAll)
+	_ = expectCtrl(transport.CtrlModeChanged) // switching=true
+	mcDS := expectCtrl(transport.CtrlModeChanged).(transport.ModeChanged)
+	if mcDS.ActiveMode != "dualsense" || mcDS.Switching {
+		t.Fatalf("mcDS = %+v, want dualsense !Switching", mcDS)
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("SwitchMode(dualsense): %v", err)
+	}
+
+	var gotLB transport.LightbarPacket
+	for {
+		hdr, pt := cli.readUDP(t, time.Second)
+		if hdr.Type == transport.MsgPing || hdr.Type == transport.MsgPong || hdr.Type == transport.MsgRumble {
+			continue
+		}
+		if hdr.Type != transport.MsgLightbar {
+			t.Fatalf("expected re-flushed MsgLightbar, got 0x%02x", hdr.Type)
+		}
+		gotLB, err = transport.DecodeLightbar(pt)
+		break
+	}
+	if err != nil || gotLB.R != 0x12 || gotLB.G != 0x34 || gotLB.B != 0x56 || gotLB.PlayerLED != 0x09 {
+		t.Fatalf("re-flushed DecodeLightbar = %+v, err=%v", gotLB, err)
+	}
+}
+
+func TestSupersedeMidSwitchNilBackendRecreatesBackend(t *testing.T) {
+	hostKey, _ := transport.GenerateStaticKeypair(nil)
+	clientKey, _ := transport.GenerateStaticKeypair(nil)
+	demuxer, srvUDP := newTestUDPServer(t)
+
+	var created atomic.Int32
+	mgr, err := NewManager(Config{
+		BackendFactory: func(mode string) backend.Backend {
+			created.Add(1)
+			return backend.NewFake(mode, 16)
+		},
+		Demuxer: demuxer,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Close()
+
+	sess1, _ := attachTestClientWithMode(t, mgr, srvUDP, hostKey, clientKey, "generic")
+
+	// Simulate mid-SwitchMode state where s.backend was cleared to nil before supersede.
+	sess1.backendMu.Lock()
+	oldBe := sess1.backend
+	sess1.backend = nil
+	sess1.backendMu.Unlock()
+	if oldBe != nil {
+		_ = oldBe.Close()
+	}
+
+	sess2, _ := attachTestClientWithMode(t, mgr, srvUDP, hostKey, clientKey, "generic")
+	if sess2.currentBackend() == nil {
+		t.Fatal("sess2.currentBackend() = nil, want recreated backend after supersede")
+	}
+	if sess2.Mode() != "generic" {
+		t.Fatalf("sess2.Mode() = %q, want generic", sess2.Mode())
+	}
+	if created.Load() != 2 {
+		t.Fatalf("BackendFactory calls = %d, want 2", created.Load())
+	}
+	if mgr.ActiveSessions() != 1 {
+		t.Fatalf("ActiveSessions = %d, want 1", mgr.ActiveSessions())
+	}
 }
