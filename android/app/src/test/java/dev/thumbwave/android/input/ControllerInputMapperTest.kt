@@ -175,9 +175,9 @@ class ControllerInputMapperTest {
         assertNotNull(tpClick)
         assertEquals(0x8000u, ControllerButtons.TOUCHPAD_CLICK)
         assertEquals(0x10000u, ControllerButtons.SHARE)
-        // Touchpad zone stays in open center below HUD: x=0.33..0.67, y=0.34..0.74.
-        assertTrue(tp!!.left >= 2400f * 0.32f && tp.right <= 2400f * 0.68f)
-        assertTrue(tp.top >= 1080f * 0.33f && tp.bottom <= 1080f * 0.75f)
+        // Touchpad zone stays in open center below HUD and above D-pad/right stick: x=0.34..0.66, y=0.27..~0.525.
+        assertTrue(tp!!.left >= 2400f * 0.33f && tp.right <= 2400f * 0.67f)
+        assertTrue(tp.top >= 1080f * 0.26f && tp.bottom <= 1080f * 0.56f)
     }
 
     @Test
@@ -220,5 +220,39 @@ class ControllerInputMapperTest {
 
         val cancelled = mapper.onCancel()
         assertEquals(ControllerSnapshot.NEUTRAL, cancelled)
+    }
+
+    @Test
+    fun dualSenseTouchpadDoesNotOverlapOtherControlsAcrossAspectRatios() {
+        val viewports = listOf(
+            1920f to 1080f, // 16:9
+            2400f to 1080f, // 20:9
+        )
+        for ((w, h) in viewports) {
+            val layout = ControllerLayoutBuilder.build(
+                width = w,
+                height = h,
+                insets = SafeInsets(left = 80f, top = 0f, right = 40f, bottom = 30f),
+                activeMode = ControllerLayoutBuilder.MODE_DUALSENSE,
+            )
+            val tp = layout.touchpad!!
+            assertTrue("touchpad height positive for ${w}x$h", tp.bottom > tp.top)
+            assertTrue("touchpad above dpad for ${w}x$h", tp.bottom < layout.dpad.cy - layout.dpad.radius)
+            assertTrue(
+                "touchpad above rightStick for ${w}x$h",
+                tp.bottom < layout.rightStick.cy - layout.rightStick.radius,
+            )
+            assertTrue(
+                "touchpad right of leftStick for ${w}x$h",
+                tp.left > layout.leftStick.cx + layout.leftStick.radius,
+            )
+
+            for (btn in layout.buttons) {
+                if (btn.bit == ControllerButtons.TOUCHPAD_CLICK) continue
+                val overlapsX = btn.cx + btn.halfWidth > tp.left && btn.cx - btn.halfWidth < tp.right
+                val overlapsY = btn.cy + btn.halfHeight > tp.top && btn.cy - btn.halfHeight < tp.bottom
+                assertFalse("button ${btn.label} overlaps touchpad for ${w}x$h", overlapsX && overlapsY)
+            }
+        }
     }
 }

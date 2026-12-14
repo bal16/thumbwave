@@ -210,17 +210,17 @@ object ControllerLayoutBuilder {
         )
 
         val touchpad = if (activeMode == MODE_DUALSENSE) {
-            val tpLeft = left + safeW * 0.33f
-            val tpRight = left + safeW * 0.67f
-            val tpTop = top + safeH * 0.34f
-            val tpBottom = top + safeH * 0.74f
-            val tpClickHalfH = safeH * 0.045f
+            val tpLeft = left + safeW * 0.34f
+            val tpRight = left + safeW * 0.66f
+            val tpTop = top + safeH * 0.27f
+            val tpBottom = min(dpad.cy - dpad.radius, rightStick.cy - rightStick.radius) - safeH * 0.02f
+            val tpClickHalfH = safeH * 0.042f
             val tpClickHalfW = min(safeW * 0.060f, (tpRight - tpLeft) * 0.35f)
             buttons += ButtonZone(
                 bit = ControllerButtons.TOUCHPAD_CLICK,
                 label = "TP Click",
                 cx = (tpLeft + tpRight) * 0.5f,
-                cy = tpBottom - tpClickHalfH - safeH * 0.015f,
+                cy = tpBottom - tpClickHalfH - safeH * 0.012f,
                 halfWidth = tpClickHalfW,
                 halfHeight = tpClickHalfH,
                 shape = ButtonShape.PILL,

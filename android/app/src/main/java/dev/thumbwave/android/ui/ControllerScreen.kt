@@ -169,7 +169,7 @@ fun ControllerScreen(
         ) {
             ControllerHudOverlay(
                 sessionStateFlow = sessionStateFlow,
-                modifier = Modifier.align(BiasAlignment(horizontalBias = 0f, verticalBias = -0.45f)),
+                modifier = Modifier.align(BiasAlignment(horizontalBias = 0f, verticalBias = -0.58f)),
             )
             val fbReason = fallbackReason
             if (fbReason != null) {
