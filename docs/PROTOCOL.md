@@ -123,6 +123,7 @@ Fixed 2-finger contact payload (`2 × 5` bytes, slot `0` then slot `1`):
 | `y` | u16 | Touchpad Y coordinate (`0..1079`, LE) |
 
 - When `active == 0`, the sender **must** zero `tracking_id`, `x`, and `y`.
+- Active contacts **must** preserve their slot index by `tracking_id`; any 3rd+ simultaneous finger **must** be ignored.
 - Receivers **must** reject packets with `x > 1919` or `y > 1079`, reject inactive slots with non-zero `tracking_id`/`x`/`y`, and drop `TOUCHPAD` packets whose UDP `counter` is `<=` the last applied `TOUCHPAD` packet (unsigned wrap-safe, matching `MOTION`).
 
 ### 3.5 `RUMBLE` (0x10) — 13 bytes

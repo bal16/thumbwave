@@ -499,6 +499,9 @@ func (s *Session) sendFeedback(fb model.Feedback) {
 			B:         s.lightbar[2],
 			PlayerLED: s.playerLED,
 		})
+		// Re-read RemoteAddr under lightbarMu so a concurrent first-bind flush
+		// cannot miss a newly cached lightbar update.
+		addr = s.udpCipher.RemoteAddr()
 		if addr == nil || s.demuxer == nil {
 			s.lightbarPending = true
 			s.lightbarMu.Unlock()
@@ -507,9 +510,7 @@ func (s *Session) sendFeedback(fb model.Feedback) {
 		s.lightbarPending = false
 		s.lightbarMu.Unlock()
 
-		if pkt, err := s.udpCipher.Seal(transport.MsgLightbar, lb[:]); err == nil {
-			_ = s.demuxer.SendTo(pkt, addr)
-		}
+		s.sendEncodedLightbar(addr, lb)
 	}
 }
 
@@ -531,6 +532,10 @@ func (s *Session) flushCachedLightbar(addr net.Addr) {
 	})
 	s.lightbarMu.Unlock()
 
+	s.sendEncodedLightbar(addr, lb)
+}
+
+func (s *Session) sendEncodedLightbar(addr net.Addr, lb [4]byte) {
 	if pkt, err := s.udpCipher.Seal(transport.MsgLightbar, lb[:]); err == nil {
 		_ = s.demuxer.SendTo(pkt, addr)
 	}
