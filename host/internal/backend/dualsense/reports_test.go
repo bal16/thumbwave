@@ -1,0 +1,221 @@
+package dualsense
+
+import (
+	"encoding/binary"
+	"testing"
+
+	"github.com/bal16/thumbwave/host/internal/model"
+)
+
+func TestUSBDescriptorAndFeatureReports(t *testing.T) {
+	if len(USBDescriptor) != 273 {
+		t.Fatalf("len(USBDescriptor) = %d, want 273", len(USBDescriptor))
+	}
+
+	mac0 := SlotMAC(0)
+	mac1 := SlotMAC(1)
+	if mac0 == mac1 {
+		t.Fatalf("SlotMAC(0) == SlotMAC(1) == %x, want unique per slot", mac0)
+	}
+	if mac0 != ([6]byte{0x02, 0x54, 0x48, 0x55, 0x4d, 0x01}) {
+		t.Fatalf("SlotMAC(0) = %x, want 025448554d01", mac0)
+	}
+
+	cal := BuildFeatureCalibration05()
+	if len(cal) != 41 || cal[0] != 0x05 {
+		t.Fatalf("calibration len=%d id=0x%02x, want 41 and 0x05", len(cal), cal[0])
+	}
+	if got := int16(binary.LittleEndian.Uint16(cal[19:21])); got != 540 {
+		t.Fatalf("gyro_speed_plus = %d, want 540", got)
+	}
+	if got := int16(binary.LittleEndian.Uint16(cal[21:23])); got != 540 {
+		t.Fatalf("gyro_speed_minus = %d, want 540", got)
+	}
+
+	pair := BuildFeaturePairingInfo09(mac0)
+	if len(pair) != 20 || pair[0] != 0x09 {
+		t.Fatalf("pairing info len=%d id=0x%02x, want 20 and 0x09", len(pair), pair[0])
+	}
+	wantRev := []byte{0x01, 0x4d, 0x55, 0x48, 0x54, 0x02}
+	for i, b := range wantRev {
+		if pair[1+i] != b {
+			t.Fatalf("pairing MAC byte[%d] = 0x%02x, want 0x%02x", i, pair[1+i], b)
+		}
+	}
+
+	fw := BuildFeatureFirmwareInfo20()
+	if len(fw) != 64 || fw[0] != 0x20 {
+		t.Fatalf("firmware info len=%d id=0x%02x, want 64 and 0x20", len(fw), fw[0])
+	}
+	if got := binary.LittleEndian.Uint32(fw[24:28]); got != 0x00000100 {
+		t.Fatalf("hw_version = 0x%x, want 0x100", got)
+	}
+	if got := binary.LittleEndian.Uint32(fw[28:32]); got != 0x00010000 {
+		t.Fatalf("fw_version = 0x%x, want 0x10000", got)
+	}
+	if got := binary.LittleEndian.Uint16(fw[44:46]); got != 0x0356 {
+		t.Fatalf("update_version = 0x%x, want 0x0356", got)
+	}
+}
+
+func TestEncodeInputReport01NeutralAndSticksAndTriggers(t *testing.T) {
+	neutral := EncodeInputReport01(model.NeutralInputState(0), 7)
+	if len(neutral) != 64 || neutral[0] != 0x01 {
+		t.Fatalf("len=%d id=0x%02x, want 64 and 0x01", len(neutral), neutral[0])
+	}
+	if neutral[1] != 128 || neutral[2] != 128 || neutral[3] != 128 || neutral[4] != 128 {
+		t.Fatalf("neutral sticks = %v, want [128 128 128 128]", neutral[1:5])
+	}
+	if neutral[5] != 0 || neutral[6] != 0 {
+		t.Fatalf("neutral triggers = %v, want [0 0]", neutral[5:7])
+	}
+	if neutral[7] != 7 {
+		t.Fatalf("seq = %d, want 7", neutral[7])
+	}
+	if neutral[8] != DPadNeutral || neutral[9] != 0 || neutral[10] != 0 {
+		t.Fatalf("neutral buttons = [%02x %02x %02x], want [08 00 00]", neutral[8], neutral[9], neutral[10])
+	}
+	if neutral[33] != 0x80 || neutral[37] != 0x80 {
+		t.Fatalf("touchpad inactive flags = [0x%02x 0x%02x], want [0x80 0x80]", neutral[33], neutral[37])
+	}
+	if neutral[53] != 0x2a {
+		t.Fatalf("battery = 0x%02x, want 0x2a", neutral[53])
+	}
+
+	stickCases := []struct {
+		in   int16
+		want uint8
+	}{
+		{-32768, 0},
+		{0, 128},
+		{32767, 255},
+	}
+	for _, tc := range stickCases {
+		rep := EncodeInputReport01(model.InputState{LX: tc.in, LY: tc.in, RX: tc.in, RY: tc.in}, 0)
+		if rep[1] != tc.want || rep[2] != tc.want || rep[3] != tc.want || rep[4] != tc.want {
+			t.Fatalf("stick %d -> %v, want %d", tc.in, rep[1:5], tc.want)
+		}
+	}
+
+	trig := EncodeInputReport01(model.InputState{LT: 120, RT: 255}, 1)
+	if trig[5] != 120 || trig[6] != 255 {
+		t.Fatalf("triggers = [%d %d], want [120 255]", trig[5], trig[6])
+	}
+	if trig[9]&0x0c != 0x0c {
+		t.Fatalf("L2Btn/R2Btn bits = 0x%02x, want 0x0c set when LT/RT > 0", trig[9]&0x0c)
+	}
+}
+
+func TestEncodeInputReport01ButtonsAndDPad(t *testing.T) {
+	// Test all button bits from docs/PROTOCOL.md Section 3.7.
+	btnCases := []struct {
+		name    string
+		bit     uint32
+		byteIdx int
+		mask    uint8
+	}{
+		{"Cross(A)", 1 << 0, 8, 0x20},
+		{"Circle(B)", 1 << 1, 8, 0x40},
+		{"Square(X)", 1 << 2, 8, 0x10},
+		{"Triangle(Y)", 1 << 3, 8, 0x80},
+		{"L1(LB)", 1 << 4, 9, 0x01},
+		{"R1(RB)", 1 << 5, 9, 0x02},
+		{"Create(Back)", 1 << 6, 9, 0x10},
+		{"Options(Start)", 1 << 7, 9, 0x20},
+		{"PS(Guide)", 1 << 8, 10, 0x01},
+		{"L3", 1 << 9, 9, 0x40},
+		{"R3", 1 << 10, 9, 0x80},
+		{"TouchpadClick", 1 << 15, 10, 0x02},
+		{"Create(Share)", 1 << 16, 9, 0x10},
+	}
+	for _, tc := range btnCases {
+		rep := EncodeInputReport01(model.InputState{Buttons: tc.bit}, 0)
+		if rep[tc.byteIdx]&tc.mask == 0 {
+			t.Errorf("%s: byte[%d]=0x%02x missing mask 0x%02x", tc.name, tc.byteIdx, rep[tc.byteIdx], tc.mask)
+		}
+	}
+
+	const (
+		up    uint32 = 1 << 11
+		down  uint32 = 1 << 12
+		left  uint32 = 1 << 13
+		right uint32 = 1 << 14
+	)
+	dpadCases := []struct {
+		name    string
+		buttons uint32
+		want    uint8
+	}{
+		{"Neutral", 0, DPadNeutral},
+		{"Up", up, DPadUp},
+		{"UpRight", up | right, DPadUpRight},
+		{"Right", right, DPadRight},
+		{"DownRight", down | right, DPadDownRight},
+		{"Down", down, DPadDown},
+		{"DownLeft", down | left, DPadDownLeft},
+		{"Left", left, DPadLeft},
+		{"UpLeft", up | left, DPadUpLeft},
+		{"Up+Down cancel", up | down, DPadNeutral},
+		{"Left+Right cancel", left | right, DPadNeutral},
+	}
+	for _, tc := range dpadCases {
+		rep := EncodeInputReport01(model.InputState{Buttons: tc.buttons}, 0)
+		if got := rep[8] & 0x0f; got != tc.want {
+			t.Errorf("dpad %s: got %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestParseOutputReport02(t *testing.T) {
+	// DualSense v2 rumble (valid_flag0=0x02, valid_flag2=0x04 at data[39]).
+	pkt := make([]byte, 48)
+	pkt[0] = 0x02
+	pkt[1] = 0x02
+	pkt[3] = 64  // motor_right (weak)
+	pkt[4] = 192 // motor_left (strong)
+	pkt[39] = 0x04
+
+	out, err := ParseOutputReport02(pkt)
+	if err != nil {
+		t.Fatalf("ParseOutputReport02: %v", err)
+	}
+	if !out.HasRumble || out.MotorLeft != 192 || out.MotorRight != 64 {
+		t.Fatalf("unexpected v2 rumble parse: %+v", out)
+	}
+
+	// Legacy valid_flag0=0x01 also accepted.
+	pkt[1] = 0x01
+	pkt[39] = 0x00
+	out, err = ParseOutputReport02(pkt)
+	if err != nil || !out.HasRumble {
+		t.Fatalf("expected HasRumble=true for valid_flag0=0x01, got %+v err=%v", out, err)
+	}
+
+	// Lightbar + Player LEDs without rumble flags.
+	pkt[1] = 0x00
+	pkt[2] = 0x14 // valid_flag1: 0x04 lightbar | 0x10 player LEDs
+	pkt[3] = 0
+	pkt[4] = 0
+	pkt[44] = 0x24
+	pkt[45], pkt[46], pkt[47] = 0x00, 0xff, 0xff
+	out, err = ParseOutputReport02(pkt)
+	if err != nil {
+		t.Fatalf("ParseOutputReport02 lightbar: %v", err)
+	}
+	if out.HasRumble || !out.HasLightbar || !out.HasPlayerLEDs {
+		t.Fatalf("unexpected lightbar/led parse: %+v", out)
+	}
+	if out.Lightbar != ([3]uint8{0x00, 0xff, 0xff}) || out.PlayerLEDs != 0x24 {
+		t.Fatalf("lightbar=%x led=0x%02x", out.Lightbar, out.PlayerLEDs)
+	}
+
+	// Errors on short or wrong report ID.
+	if _, err := ParseOutputReport02(make([]byte, 47)); err == nil {
+		t.Fatal("expected error for 47-byte report")
+	}
+	bad := make([]byte, 48)
+	bad[0] = 0x05
+	if _, err := ParseOutputReport02(bad); err == nil {
+		t.Fatal("expected error for wrong report ID")
+	}
+}
