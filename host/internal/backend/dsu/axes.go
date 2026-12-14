@@ -11,9 +11,9 @@ const (
 	radToDeg        = 180.0 / math.Pi
 )
 
-// dsuMotion holds motion values in Cemuhook DSU units and coordinate space:
-//   - accel in g (+X right, +Y up, +Z out of screen toward user)
-//   - gyro in deg/s (pitch around +X, yaw around +Y, roll around +Z)
+// dsuMotion holds motion values in Cemuhook DSU (DS4 / Yuzu / Dolphin) units and coordinate space:
+//   - accel in g (+X left, -Y down -> -1g flat face-up, +Z forward)
+//   - gyro in deg/s (pitch around +X [+ = up], yaw around -Z [+ = CW/right], roll around +Y [+ = CW/right])
 type dsuMotion struct {
 	timestampUs uint64
 	accelX      float32
@@ -49,11 +49,11 @@ func convertMotion(m model.Motion) dsuMotion {
 
 	return dsuMotion{
 		timestampUs: m.TimestampUs,
-		accelX:      ax / standardGravity,
-		accelY:      ay / standardGravity,
-		accelZ:      m.Accel[2] / standardGravity,
+		accelX:      -ax / standardGravity,
+		accelY:      -m.Accel[2] / standardGravity,
+		accelZ:      ay / standardGravity,
 		gyroPitch:   float32(float64(gx) * radToDeg),
-		gyroYaw:     float32(float64(gy) * radToDeg),
-		gyroRoll:    float32(float64(m.Gyro[2]) * radToDeg),
+		gyroYaw:     float32(-float64(m.Gyro[2]) * radToDeg),
+		gyroRoll:    float32(float64(gy) * radToDeg),
 	}
 }

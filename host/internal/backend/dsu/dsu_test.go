@@ -71,10 +71,10 @@ func TestAxisConversionAllRotations(t *testing.T) {
 		rot                          uint8
 		ax, ay, az, pitch, yaw, roll float32
 	}{
-		{rot: 0, ax: 1, ay: 2, az: 3, pitch: 90, yaw: 180, roll: -90},
-		{rot: 1, ax: -2, ay: 1, az: 3, pitch: -180, yaw: 90, roll: -90},
-		{rot: 2, ax: -1, ay: -2, az: 3, pitch: -90, yaw: -180, roll: -90},
-		{rot: 3, ax: 2, ay: -1, az: 3, pitch: 180, yaw: -90, roll: -90},
+		{rot: 0, ax: -1, ay: -3, az: 2, pitch: 90, yaw: 90, roll: 180},
+		{rot: 1, ax: 2, ay: -3, az: 1, pitch: -180, yaw: 90, roll: 90},
+		{rot: 2, ax: 1, ay: -3, az: -2, pitch: -90, yaw: 90, roll: -180},
+		{rot: 3, ax: -2, ay: -3, az: -1, pitch: 180, yaw: 90, roll: -90},
 	}
 
 	for _, tc := range cases {
@@ -246,10 +246,10 @@ func TestServerDataSubscriptionPushAndExpiry(t *testing.T) {
 	if ts != 7777 {
 		t.Fatalf("motionTimestampUs = %d, want 7777", ts)
 	}
-	az := math.Float32frombits(binary.LittleEndian.Uint32(buf[84:88]))
+	ay := math.Float32frombits(binary.LittleEndian.Uint32(buf[80:84]))
 	pitch := math.Float32frombits(binary.LittleEndian.Uint32(buf[88:92]))
-	if math.Abs(float64(az-1.0)) > 1e-3 || math.Abs(float64(pitch-90.0)) > 1e-3 {
-		t.Fatalf("accelZ=%v gyroPitch=%v, want 1.0 and 90.0", az, pitch)
+	if math.Abs(float64(ay+1.0)) > 1e-3 || math.Abs(float64(pitch-90.0)) > 1e-3 {
+		t.Fatalf("accelY=%v gyroPitch=%v, want -1.0 and 90.0", ay, pitch)
 	}
 
 	// Advance clock past 5s timeout -> subscription expires, no packet pushed
