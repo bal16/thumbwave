@@ -3,6 +3,7 @@ package dev.thumbwave.android.net
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -165,6 +166,36 @@ class UdpCodecTest {
             )
             assertArrayEquals(expected, UdpCodec.encode(msg))
             assertEquals(msg, UdpCodec.decode(UdpMsgType.PONG, expected))
+        }
+    }
+
+    @Test
+    fun touchpadVectorsEncodeDecodeAndRejectInvalid() {
+        assertEquals(10, UdpMsgType.expectedPayloadSize(UdpMsgType.TOUCHPAD))
+        val v = loadVectors()
+        for (item in v.getValue("touchpads").jsonArray) {
+            val obj = item.jsonObject
+            val expected = obj.getValue("hex").jsonPrimitive.content.hexToBytes()
+            val contacts = obj.getValue("contacts").jsonArray.map { c ->
+                val co = c.jsonObject
+                TouchpadContact(
+                    active = co.getValue("active").jsonPrimitive.boolean,
+                    trackingId = co.getValue("tracking_id").jsonPrimitive.int.toUByte(),
+                    x = co.getValue("x").jsonPrimitive.int.toUShort(),
+                    y = co.getValue("y").jsonPrimitive.int.toUShort(),
+                )
+            }
+            val msg = UdpMessage.Touchpad(finger0 = contacts[0], finger1 = contacts[1])
+            assertArrayEquals(expected, UdpCodec.encode(msg))
+            assertEquals(msg, UdpCodec.decode(UdpMsgType.TOUCHPAD, expected))
+        }
+
+        for (item in v.getValue("invalid_touchpads").jsonArray) {
+            val obj = item.jsonObject
+            val bad = obj.getValue("hex").jsonPrimitive.content.hexToBytes()
+            assertThrows(obj.getValue("name").jsonPrimitive.content, ProtocolException::class.java) {
+                UdpCodec.decode(UdpMsgType.TOUCHPAD, bad)
+            }
         }
     }
 }

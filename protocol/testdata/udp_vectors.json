@@ -74,6 +74,39 @@
       "hex": "1080ff04"
     }
   ],
+  "touchpads": [
+    {
+      "name": "neutral_all_up",
+      "contacts": [
+        { "active": false, "tracking_id": 0, "x": 0, "y": 0 },
+        { "active": false, "tracking_id": 0, "x": 0, "y": 0 }
+      ],
+      "hex": "00000000000000000000"
+    },
+    {
+      "name": "single_finger_center",
+      "contacts": [
+        { "active": true, "tracking_id": 5, "x": 960, "y": 540 },
+        { "active": false, "tracking_id": 0, "x": 0, "y": 0 }
+      ],
+      "hex": "85c0031c020000000000"
+    },
+    {
+      "name": "two_fingers_max_bounds",
+      "contacts": [
+        { "active": true, "tracking_id": 0, "x": 0, "y": 0 },
+        { "active": true, "tracking_id": 127, "x": 1919, "y": 1079 }
+      ],
+      "hex": "8000000000ff7f073704"
+    }
+  ],
+  "invalid_touchpads": [
+    { "name": "short_9_bytes", "hex": "800000000000000000" },
+    { "name": "x_out_of_range", "hex": "80800700000000000000" },
+    { "name": "y_out_of_range", "hex": "80000038040000000000" },
+    { "name": "inactive_nonzero_tracking_id", "hex": "01000000000000000000" },
+    { "name": "inactive_nonzero_coords", "hex": "000a0000000000000000" }
+  ],
   "pings": [
     {
       "name": "standard_ping",

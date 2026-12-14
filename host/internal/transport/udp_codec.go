@@ -18,11 +18,15 @@ const (
 	MaxDatagramSize   = 512
 	InputStateSize    = 16
 	MotionSize        = 33
+	TouchpadSize      = 10
 	RumbleSize        = 13
 	LightbarSize      = 4
 	PingSize          = 12
 	PongSize          = 20
 	MaxMotionRotation = 3
+	MaxTouchpadX      = 1919
+	MaxTouchpadY      = 1079
+	MaxTouchpadID     = 127
 )
 
 // UDP data channel message types (docs/PROTOCOL.md Section 3.2).
@@ -52,6 +56,7 @@ var (
 	ErrNonFiniteFloat     = errors.New("non-finite float in motion payload")
 	ErrInvalidRotation    = errors.New("invalid screen rotation")
 	ErrInvalidRumbleOp    = errors.New("invalid rumble operation")
+	ErrInvalidTouchpad    = errors.New("invalid touchpad contact")
 )
 
 type DatagramHeader struct {
@@ -77,6 +82,17 @@ type MotionPacket struct {
 	Accel       [3]float32
 	Gyro        [3]float32
 	Rotation    uint8
+}
+
+type TouchpadContact struct {
+	Active     bool
+	TrackingID uint8
+	X          uint16
+	Y          uint16
+}
+
+type TouchpadPacket struct {
+	Contacts [2]TouchpadContact
 }
 
 type RumblePacket struct {
@@ -114,6 +130,8 @@ func ExpectedPayloadLen(msgType uint8) (int, bool) {
 		return InputStateSize, true
 	case MsgMotion:
 		return MotionSize, true
+	case MsgTouchpad:
+		return TouchpadSize, true
 	case MsgRumble:
 		return RumbleSize, true
 	case MsgLightbar:
@@ -245,6 +263,55 @@ func DecodeMotion(b []byte) (MotionPacket, error) {
 	}
 	if err := validateMotion(p); err != nil {
 		return MotionPacket{}, fmt.Errorf("decode motion: %w", err)
+	}
+	return p, nil
+}
+
+func EncodeTouchpad(p TouchpadPacket) ([TouchpadSize]byte, error) {
+	var buf [TouchpadSize]byte
+	for i, c := range p.Contacts {
+		off := i * 5
+		if !c.Active {
+			// Inactive slot MUST zero tracking_id, x, and y per docs/PROTOCOL.md.
+			continue
+		}
+		if c.TrackingID > MaxTouchpadID || c.X > MaxTouchpadX || c.Y > MaxTouchpadY {
+			return buf, fmt.Errorf("encode touchpad slot %d: %w", i, ErrInvalidTouchpad)
+		}
+		buf[off] = 0x80 | (c.TrackingID & 0x7f)
+		binary.LittleEndian.PutUint16(buf[off+1:off+3], c.X)
+		binary.LittleEndian.PutUint16(buf[off+3:off+5], c.Y)
+	}
+	return buf, nil
+}
+
+func DecodeTouchpad(b []byte) (TouchpadPacket, error) {
+	if len(b) != TouchpadSize {
+		return TouchpadPacket{}, fmt.Errorf("decode touchpad: %w: got %d, want %d", ErrInvalidLength, len(b), TouchpadSize)
+	}
+	var p TouchpadPacket
+	for i := range 2 {
+		off := i * 5
+		flagsID := b[off]
+		active := flagsID&0x80 != 0
+		tid := flagsID & 0x7f
+		x := binary.LittleEndian.Uint16(b[off+1 : off+3])
+		y := binary.LittleEndian.Uint16(b[off+3 : off+5])
+		if !active {
+			if tid != 0 || x != 0 || y != 0 {
+				return TouchpadPacket{}, fmt.Errorf("decode touchpad slot %d: %w: inactive slot not zero", i, ErrInvalidTouchpad)
+			}
+			continue
+		}
+		if x > MaxTouchpadX || y > MaxTouchpadY {
+			return TouchpadPacket{}, fmt.Errorf("decode touchpad slot %d: %w: (%d,%d) out of range", i, ErrInvalidTouchpad, x, y)
+		}
+		p.Contacts[i] = TouchpadContact{
+			Active:     true,
+			TrackingID: tid,
+			X:          x,
+			Y:          y,
+		}
 	}
 	return p, nil
 }

@@ -72,6 +72,20 @@ type udpVectors struct {
 		PlayerLED uint8  `json:"player_led"`
 		Hex       string `json:"hex"`
 	} `json:"lightbars"`
+	Touchpads []struct {
+		Name     string `json:"name"`
+		Contacts []struct {
+			Active     bool   `json:"active"`
+			TrackingID uint8  `json:"tracking_id"`
+			X          uint16 `json:"x"`
+			Y          uint16 `json:"y"`
+		} `json:"contacts"`
+		Hex string `json:"hex"`
+	} `json:"touchpads"`
+	InvalidTouchpads []struct {
+		Name string `json:"name"`
+		Hex  string `json:"hex"`
+	} `json:"invalid_touchpads"`
 	Pings []struct {
 		Name  string `json:"name"`
 		Token uint32 `json:"token"`
@@ -299,6 +313,46 @@ func TestUDPCodecsFromVectors(t *testing.T) {
 			}
 		})
 	}
+
+	for _, tc := range v.Touchpads {
+		t.Run("touchpad/"+tc.Name, func(t *testing.T) {
+			want := mustHex(t, tc.Hex)
+			if len(tc.Contacts) != 2 {
+				t.Fatalf("expected 2 contacts, got %d", len(tc.Contacts))
+			}
+			var p transport.TouchpadPacket
+			for i := range 2 {
+				p.Contacts[i] = transport.TouchpadContact{
+					Active:     tc.Contacts[i].Active,
+					TrackingID: tc.Contacts[i].TrackingID,
+					X:          tc.Contacts[i].X,
+					Y:          tc.Contacts[i].Y,
+				}
+			}
+			got, err := transport.EncodeTouchpad(p)
+			if err != nil {
+				t.Fatalf("EncodeTouchpad: %v", err)
+			}
+			if !bytes.Equal(got[:], want) {
+				t.Fatalf("EncodeTouchpad got %x, want %x", got[:], want)
+			}
+			dec, err := transport.DecodeTouchpad(want)
+			if err != nil {
+				t.Fatalf("DecodeTouchpad: %v", err)
+			}
+			if dec != p {
+				t.Fatalf("DecodeTouchpad got %+v, want %+v", dec, p)
+			}
+		})
+	}
+
+	for _, tc := range v.InvalidTouchpads {
+		t.Run("invalid_touchpad/"+tc.Name, func(t *testing.T) {
+			if _, err := transport.DecodeTouchpad(mustHex(t, tc.Hex)); err == nil {
+				t.Fatalf("DecodeTouchpad(%s): expected error, got nil", tc.Name)
+			}
+		})
+	}
 }
 
 func TestExpectedPayloadLenAndSeqAfter(t *testing.T) {
@@ -309,6 +363,7 @@ func TestExpectedPayloadLenAndSeqAfter(t *testing.T) {
 	}{
 		{transport.MsgInputState, 16, true},
 		{transport.MsgMotion, 33, true},
+		{transport.MsgTouchpad, 10, true},
 		{transport.MsgRumble, 13, true},
 		{transport.MsgLightbar, 4, true},
 		{transport.MsgPing, 12, true},

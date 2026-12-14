@@ -14,6 +14,7 @@ object RumbleOp {
 object UdpMsgType {
     const val INPUT_STATE: UByte = 0x01u
     const val MOTION: UByte = 0x02u
+    const val TOUCHPAD: UByte = 0x03u
     const val RUMBLE: UByte = 0x10u
     const val LIGHTBAR: UByte = 0x11u
     const val PING: UByte = 0x20u
@@ -22,6 +23,7 @@ object UdpMsgType {
     fun expectedPayloadSize(type: UByte): Int? = when (type) {
         INPUT_STATE -> UdpCodec.INPUT_STATE_SIZE
         MOTION -> UdpCodec.MOTION_SIZE
+        TOUCHPAD -> UdpCodec.TOUCHPAD_SIZE
         RUMBLE -> UdpCodec.RUMBLE_SIZE
         LIGHTBAR -> UdpCodec.LIGHTBAR_SIZE
         PING -> UdpCodec.PING_SIZE
@@ -31,6 +33,17 @@ object UdpMsgType {
 }
 
 data class UdpHeader(val version: UByte, val type: UByte, val sessionId: UInt, val counter: ULong)
+
+data class TouchpadContact(
+    val active: Boolean = false,
+    val trackingId: UByte = 0u,
+    val x: UShort = 0u,
+    val y: UShort = 0u,
+) {
+    companion object {
+        val INACTIVE = TouchpadContact()
+    }
+}
 
 sealed interface UdpMessage {
     val msgType: UByte
@@ -59,6 +72,13 @@ sealed interface UdpMessage {
         val rotation: UByte,
     ) : UdpMessage {
         override val msgType: UByte get() = UdpMsgType.MOTION
+    }
+
+    data class Touchpad(
+        val finger0: TouchpadContact = TouchpadContact.INACTIVE,
+        val finger1: TouchpadContact = TouchpadContact.INACTIVE,
+    ) : UdpMessage {
+        override val msgType: UByte get() = UdpMsgType.TOUCHPAD
     }
 
     data class Rumble(
@@ -93,6 +113,10 @@ object UdpCodec {
     const val HEADER_SIZE = 16
     const val INPUT_STATE_SIZE = 16
     const val MOTION_SIZE = 33
+    const val TOUCHPAD_SIZE = 10
+    const val MAX_TOUCHPAD_X = 1919
+    const val MAX_TOUCHPAD_Y = 1079
+    const val MAX_TOUCHPAD_TRACKING_ID = 127
     const val RUMBLE_SIZE = 13
     const val LIGHTBAR_SIZE = 4
     const val PING_SIZE = 12
@@ -151,6 +175,13 @@ object UdpCodec {
                 putFloat(msg.gyroZ)
                 put(msg.rotation.toByte())
             }.array()
+        }
+
+        is UdpMessage.Touchpad -> {
+            val buf = ByteBuffer.allocate(TOUCHPAD_SIZE).order(ByteOrder.LITTLE_ENDIAN)
+            encodeTouchpadContact(buf, msg.finger0)
+            encodeTouchpadContact(buf, msg.finger1)
+            buf.array()
         }
 
         is UdpMessage.Rumble -> {
@@ -218,6 +249,15 @@ object UdpCodec {
             )
             validateMotion(msg)
             msg
+        }
+
+        UdpMsgType.TOUCHPAD -> {
+            requireLen(payload, TOUCHPAD_SIZE, "TOUCHPAD")
+            val buf = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN)
+            UdpMessage.Touchpad(
+                finger0 = decodeTouchpadContact(buf, 0),
+                finger1 = decodeTouchpadContact(buf, 1),
+            )
         }
 
         UdpMsgType.RUMBLE -> {
@@ -289,5 +329,46 @@ object UdpCodec {
         if (msg.rotation > 3u) {
             throw ProtocolException("Invalid MOTION rotation: ${msg.rotation}")
         }
+    }
+
+    private fun encodeTouchpadContact(buf: ByteBuffer, c: TouchpadContact) {
+        if (!c.active) {
+            buf.put(0)
+            buf.putShort(0)
+            buf.putShort(0)
+            return
+        }
+        val tid = c.trackingId.toInt()
+        val x = c.x.toInt()
+        val y = c.y.toInt()
+        if (tid > MAX_TOUCHPAD_TRACKING_ID || x > MAX_TOUCHPAD_X || y > MAX_TOUCHPAD_Y) {
+            throw ProtocolException("Invalid TOUCHPAD contact: tid=$tid x=$x y=$y")
+        }
+        buf.put((0x80 or tid).toByte())
+        buf.putShort(c.x.toShort())
+        buf.putShort(c.y.toShort())
+    }
+
+    private fun decodeTouchpadContact(buf: ByteBuffer, slot: Int): TouchpadContact {
+        val flagsId = buf.get().toInt() and 0xff
+        val active = (flagsId and 0x80) != 0
+        val tid = flagsId and 0x7f
+        val x = buf.short.toUShort()
+        val y = buf.short.toUShort()
+        if (!active) {
+            if (tid != 0 || x.toInt() != 0 || y.toInt() != 0) {
+                throw ProtocolException("Inactive TOUCHPAD slot $slot is not zero")
+            }
+            return TouchpadContact.INACTIVE
+        }
+        if (x.toInt() > MAX_TOUCHPAD_X || y.toInt() > MAX_TOUCHPAD_Y) {
+            throw ProtocolException("TOUCHPAD slot $slot out of range: ($x, $y)")
+        }
+        return TouchpadContact(
+            active = true,
+            trackingId = tid.toUByte(),
+            x = x,
+            y = y,
+        )
     }
 }

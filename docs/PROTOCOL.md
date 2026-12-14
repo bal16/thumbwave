@@ -81,7 +81,7 @@ thumbwave://pair?v=0&host=<ip:port>&pk=<host_static_pk_base64url>&tok=<one_time_
 |---|---|---|---|
 | 0x01 | `INPUT_STATE` | client → host | 16 bytes |
 | 0x02 | `MOTION` | client → host | 33 bytes |
-| 0x03 | `TOUCHPAD` | client → host (P2) | TBD |
+| 0x03 | `TOUCHPAD` | client → host (P2) | 10 bytes |
 | 0x10 | `RUMBLE` | host → client | 13 bytes |
 | 0x11 | `LIGHTBAR` | host → client (P2) | 4 bytes |
 | 0x12 | `TRIGGER_FX` | host → client (P2, reserved) | TBD |
@@ -111,6 +111,19 @@ The client sends the **full** state periodically *(proposed: 60–120 Hz)* and *
 | `rotation` | u8 | Screen rotation: 0, 1, 2, 3 (multiples of 90°) |
 
 Axes follow the Android sensor coordinate system; remapping to backend conventions (DSU/DualSense) is performed on the host and tested per emulator. Receivers must drop packets containing non-finite floats (`NaN`, `±Inf`) and drop `MOTION` packets whose UDP `counter` is lower than the last applied `MOTION` packet.
+
+### 3.4a `TOUCHPAD` (0x03) — 10 bytes
+
+Fixed 2-finger contact payload (`2 × 5` bytes, slot `0` then slot `1`):
+
+| Field (per slot) | Type | Description |
+|---|---|---|
+| `flags_id` | u8 | Bit 7 (`0x80`) = `active` (`1` = touching, `0` = released); bits 0..6 (`0x7f`) = `tracking_id` (`0..127`) |
+| `x` | u16 | Touchpad X coordinate (`0..1919`, LE) |
+| `y` | u16 | Touchpad Y coordinate (`0..1079`, LE) |
+
+- When `active == 0`, the sender **must** zero `tracking_id`, `x`, and `y`.
+- Receivers **must** reject packets with `x > 1919` or `y > 1079`, reject inactive slots with non-zero `tracking_id`/`x`/`y`, and drop `TOUCHPAD` packets whose UDP `counter` is `<=` the last applied `TOUCHPAD` packet (unsigned wrap-safe, matching `MOTION`).
 
 ### 3.5 `RUMBLE` (0x10) — 13 bytes
 
