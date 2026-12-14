@@ -16,10 +16,10 @@ const (
 	feedbackBufferSize = 32
 	uhidEIO            = 5
 
-	// Adaptive trigger rising-edge pulse constants (T3.4).
+	// Adaptive trigger rising-edge pulse constants (T3.4, tuned to 85ms in T3.6).
 	TriggerEffectIDLeft  uint16 = 0xFF01
 	TriggerEffectIDRight uint16 = 0xFF02
-	TriggerPulseDuration        = 45 * time.Millisecond
+	TriggerPulseDuration        = 85 * time.Millisecond
 	TriggerPulseStrong   uint16 = 0x5000
 	TriggerPulseWeak     uint16 = 0x9000
 
