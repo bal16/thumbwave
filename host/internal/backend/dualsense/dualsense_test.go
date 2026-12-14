@@ -231,11 +231,11 @@ func TestBackendCreateHandlesSynchronousGetReportsAndApplyInput(t *testing.T) {
 			inputWrites = append(inputWrites, w)
 		}
 	}
-	if len(inputWrites) != 2 {
-		t.Fatalf("len(inputWrites) = %d, want 2", len(inputWrites))
+	if len(inputWrites) != 3 {
+		t.Fatalf("len(inputWrites) = %d, want 3", len(inputWrites))
 	}
-	if inputWrites[0][6+7] != 0 || inputWrites[1][6+7] != 1 {
-		t.Fatalf("input report seq = [%d %d], want [0 1]", inputWrites[0][6+7], inputWrites[1][6+7])
+	if inputWrites[1][6+7] != 1 || inputWrites[2][6+7] != 2 {
+		t.Fatalf("input report seq = [%d %d], want [1 2]", inputWrites[1][6+7], inputWrites[2][6+7])
 	}
 }
 
@@ -261,12 +261,15 @@ func TestBackendOutput02RumbleAndEdenSteamStopSemantics(t *testing.T) {
 		t.Fatalf("strong/weak = %d/%d, want %d/%d", fb.Rumble.Strong, fb.Rumble.Weak, uint16(192)*257, uint16(64)*257)
 	}
 
-	// 2. Lightbar/PlayerLED update (flags=(00,14,00), L=0, R=0) while active must NOT stop rumble.
+	// 2. Lightbar/PlayerLED update (flags=(00,14,00), L=0, R=0) while active emits Lightbar/LED without stopping rumble.
 	rw.pushEvent(makeOutput02Event(0x00, 0x14, 0x00, 0, 0))
 	select {
-	case unexpected := <-be.Feedback():
-		t.Fatalf("lightbar-only packet should not emit rumble stop, got %+v", unexpected)
-	case <-time.After(25 * time.Millisecond):
+	case lbFb := <-be.Feedback():
+		if lbFb.Rumble != nil {
+			t.Fatalf("lightbar-only packet should not emit rumble stop, got %+v", lbFb.Rumble)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for lightbar feedback")
 	}
 
 	// 3. Eden/Steam rumble stop: flags=(00,00,00), L=0, R=0 while active -> RumbleStop.
@@ -321,5 +324,100 @@ func TestBackendOutput02RumbleAndEdenSteamStopSemantics(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for Feedback channel close")
+	}
+}
+
+func makeLightbarOutput02Event(valid1, playerLED, r, g, b uint8) []byte {
+	var raw [uhidEventSize]byte
+	binary.LittleEndian.PutUint32(raw[0:4], uhidOutput)
+	raw[4] = 0x02
+	raw[6] = valid1
+	raw[4+44] = playerLED
+	raw[4+45] = r
+	raw[4+46] = g
+	raw[4+47] = b
+	binary.LittleEndian.PutUint16(raw[4100:4102], 48)
+	raw[4102] = uhidOutputReport
+	return raw[:]
+}
+
+func TestBackendApplyMotionAndTouchpadAndLightbarFeedback(t *testing.T) {
+	rw := newFakeUHIDRW()
+	be := newWithOpener(func() (io.ReadWriteCloser, error) { return rw, nil })
+	if err := be.Create(0, model.ClientCaps{}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	defer func() { _ = be.Close() }()
+
+	// Verify TouchpadSink interface satisfaction.
+	var tpSink backend.TouchpadSink = be
+
+	// 1. ApplyMotion writes IMU into UHID_INPUT2; non-finite float is rejected.
+	if err := be.ApplyMotion(model.Motion{
+		TimestampUs: 100,
+		Accel:       [3]float32{0, 0, 9.80665},
+		Gyro:        [3]float32{9.424778, 0, 0},
+	}); err != nil {
+		t.Fatalf("ApplyMotion: %v", err)
+	}
+	if err := be.ApplyTouchpad(model.TouchpadState{
+		Contacts: [2]model.TouchpadContact{
+			{Active: true, TrackingID: 2, X: 500, Y: 300},
+		},
+	}); err != nil {
+		t.Fatalf("ApplyTouchpad: %v", err)
+	}
+	if err := tpSink.ApplyTouchpad(model.NeutralTouchpadState()); err != nil {
+		t.Fatalf("ApplyTouchpad neutral: %v", err)
+	}
+
+	var inputWrites [][]byte
+	for _, w := range rw.writtenCopies() {
+		if binary.LittleEndian.Uint32(w[0:4]) == uhidInput2 {
+			inputWrites = append(inputWrites, w)
+		}
+	}
+	if len(inputWrites) != 3 {
+		t.Fatalf("len(inputWrites) = %d, want 3", len(inputWrites))
+	}
+	// 2nd write preserves motion from 1st write while setting touch0 active.
+	if inputWrites[1][6+33] != 0x02 {
+		t.Fatalf("2nd write touch0 flags = 0x%02x, want 0x02", inputWrites[1][6+33])
+	}
+	// 3rd write resets touch0 to inactive (0x80).
+	if inputWrites[2][6+33] != 0x80 {
+		t.Fatalf("3rd write touch0 flags = 0x%02x, want 0x80", inputWrites[2][6+33])
+	}
+
+	// 2. Lightbar + Player LED validity-gated & change-only feedback.
+	// Without valid_flag1 bits, must NOT emit.
+	rw.pushEvent(makeLightbarOutput02Event(0x00, 0x04, 10, 20, 30))
+	select {
+	case fb := <-be.Feedback():
+		t.Fatalf("unexpected feedback without valid_flag1: %+v", fb)
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	// With valid_flag1 = 0x14 (0x04 lightbar | 0x10 player LED), emits once.
+	rw.pushEvent(makeLightbarOutput02Event(0x14, 0x25, 10, 20, 30))
+	var fb model.Feedback
+	select {
+	case fb = <-be.Feedback():
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for Lightbar/PlayerLED feedback")
+	}
+	if fb.Lightbar == nil || *fb.Lightbar != ([3]uint8{10, 20, 30}) {
+		t.Fatalf("Lightbar = %v, want [10 20 30]", fb.Lightbar)
+	}
+	if fb.PlayerLED == nil || *fb.PlayerLED != 0x05 { // masked to 5 bits (& 0x1f)
+		t.Fatalf("PlayerLED = %v, want 0x05", fb.PlayerLED)
+	}
+
+	// Duplicate identical packet must NOT re-emit.
+	rw.pushEvent(makeLightbarOutput02Event(0x14, 0x25, 10, 20, 30))
+	select {
+	case dup := <-be.Feedback():
+		t.Fatalf("duplicate lightbar/led packet should not emit, got %+v", dup)
+	case <-time.After(20 * time.Millisecond):
 	}
 }

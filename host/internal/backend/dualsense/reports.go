@@ -3,8 +3,16 @@ package dualsense
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 
 	"github.com/bal16/thumbwave/host/internal/model"
+)
+
+const (
+	standardGravity = 9.80665
+	// Calibration 0x05 sets gyro_plus=1024, speed_plus=540 deg/s (9.424778 rad/s) and acc_plus=8192 (1g).
+	dualsenseGyroScale  = 1024.0 / (540.0 * math.Pi / 180.0)
+	dualsenseAccelScale = 8192.0 / standardGravity
 )
 
 const (
@@ -112,6 +120,11 @@ func BuildFeatureFirmwareInfo20() []byte {
 
 // EncodeInputReport01 encodes model.InputState into a 64-byte DualSense USB input report (0x01).
 func EncodeInputReport01(s model.InputState, seq uint8) []byte {
+	return EncodeInputReport01Full(s, model.Motion{}, model.NeutralTouchpadState(), seq, 0)
+}
+
+// EncodeInputReport01Full encodes input, IMU motion, and 2-finger touchpad into a 64-byte DualSense report (0x01).
+func EncodeInputReport01Full(s model.InputState, m model.Motion, tp model.TouchpadState, seq, touchSeq uint8) []byte {
 	buf := make([]byte, 64)
 	buf[0] = 0x01
 	buf[1] = axisToUint8(s.LX)
@@ -173,13 +186,73 @@ func EncodeInputReport01(s model.InputState, seq uint8) []byte {
 	}
 	buf[10] = b2
 
-	// Mark both touchpad contacts inactive (bit 7 = 1); T3.3 wires touchpad coordinates.
-	buf[33] = 0x80
-	buf[37] = 0x80
+	// Encode IMU gyro (bytes 16..21), accel (bytes 22..27), and 3 MHz sensor timestamp (bytes 28..31).
+	gyro, accel := convertMotionToDualSense(m)
+	for i := range 3 {
+		binary.LittleEndian.PutUint16(buf[16+i*2:18+i*2], uint16(gyro[i]))
+		binary.LittleEndian.PutUint16(buf[22+i*2:24+i*2], uint16(accel[i]))
+	}
+	binary.LittleEndian.PutUint32(buf[28:32], uint32(m.TimestampUs*3))
+
+	// Encode 2-finger touchpad contacts (bytes 33..40) and touchpad sequence (byte 41).
+	encodeTouchSlot(buf[33:37], tp.Contacts[0])
+	encodeTouchSlot(buf[37:41], tp.Contacts[1])
+	buf[41] = touchSeq
 
 	// USB charging/full battery status (status=0x2, level=10 -> 100%).
 	buf[53] = 0x2a
 	return buf
+}
+
+func rotateScreen2D(x, y float32, rotation uint8) (float32, float32) {
+	switch rotation {
+	case 1:
+		return -y, x
+	case 2:
+		return -x, -y
+	case 3:
+		return y, -x
+	default:
+		return x, y
+	}
+}
+
+func convertMotionToDualSense(m model.Motion) (gyro, accel [3]int16) {
+	ax, ay := rotateScreen2D(m.Accel[0], m.Accel[1], m.Rotation)
+	gx, gy := rotateScreen2D(m.Gyro[0], m.Gyro[1], m.Rotation)
+
+	gyro[0] = clampInt16(float64(gx) * dualsenseGyroScale)
+	gyro[1] = clampInt16(float64(m.Gyro[2]) * dualsenseGyroScale)
+	gyro[2] = clampInt16(float64(gy) * dualsenseGyroScale)
+
+	accel[0] = clampInt16(float64(-ax) * dualsenseAccelScale)
+	accel[1] = clampInt16(float64(m.Accel[2]) * dualsenseAccelScale)
+	accel[2] = clampInt16(float64(ay) * dualsenseAccelScale)
+	return gyro, accel
+}
+
+func clampInt16(v float64) int16 {
+	if math.IsNaN(v) {
+		return 0
+	}
+	if v >= math.MaxInt16 {
+		return math.MaxInt16
+	}
+	if v <= math.MinInt16 {
+		return math.MinInt16
+	}
+	return int16(math.Round(v))
+}
+
+func encodeTouchSlot(dst []byte, c model.TouchpadContact) {
+	if !c.Active {
+		dst[0] = 0x80
+		return
+	}
+	dst[0] = c.TrackingID & 0x7f
+	dst[1] = uint8(c.X & 0xff)
+	dst[2] = uint8((c.X>>8)&0x0f) | uint8((c.Y&0x0f)<<4)
+	dst[3] = uint8((c.Y >> 4) & 0xff)
 }
 
 func axisToUint8(v int16) uint8 {

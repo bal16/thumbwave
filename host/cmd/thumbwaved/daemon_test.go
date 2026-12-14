@@ -635,7 +635,7 @@ func TestDaemonAttachesDualSenseFromActiveProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("attach SetMotionConfig read: %v", err)
 	}
-	if mc, ok := attachMC.(transport.SetMotionConfig); !ok || mc.Enabled {
-		t.Fatalf("dualsense attach SetMotionConfig = %#v, want Enabled=false", attachMC)
+	if mc, ok := attachMC.(transport.SetMotionConfig); !ok || !mc.Enabled || mc.TargetHz != 100 {
+		t.Fatalf("dualsense attach SetMotionConfig = %#v, want Enabled=true TargetHz=100", attachMC)
 	}
 }

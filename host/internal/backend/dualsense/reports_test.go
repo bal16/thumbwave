@@ -219,3 +219,69 @@ func TestParseOutputReport02(t *testing.T) {
 		t.Fatal("expected error for wrong report ID")
 	}
 }
+
+func TestEncodeInputReport01WithIMUAndTouchpad(t *testing.T) {
+	// Flat face-up: accel=(0, 0, +9.80665), gyro=(9.424778 rad/s = 540 deg/s, 0, 0), ts=1000 us.
+	m := model.Motion{
+		TimestampUs: 1000,
+		Accel:       [3]float32{0, 0, 9.80665},
+		Gyro:        [3]float32{9.424778, 0, 0},
+		Rotation:    0,
+	}
+	tp := model.TouchpadState{
+		Contacts: [2]model.TouchpadContact{
+			{Active: true, TrackingID: 5, X: 960, Y: 540},
+			{Active: true, TrackingID: 12, X: 1919, Y: 1079},
+		},
+	}
+	rep := EncodeInputReport01Full(model.NeutralInputState(0), m, tp, 3, 9)
+
+	gyro0 := int16(binary.LittleEndian.Uint16(rep[16:18]))
+	if gyro0 < 1023 || gyro0 > 1025 {
+		t.Fatalf("gyro[0] = %d, want ~1024 for 540 deg/s", gyro0)
+	}
+	accelX := int16(binary.LittleEndian.Uint16(rep[22:24]))
+	accelY := int16(binary.LittleEndian.Uint16(rep[24:26]))
+	accelZ := int16(binary.LittleEndian.Uint16(rep[26:28]))
+	if accelX != 0 || accelY < 8191 || accelY > 8193 || accelZ != 0 {
+		t.Fatalf("accel = (%d, %d, %d), want (0, 8192, 0)", accelX, accelY, accelZ)
+	}
+	ts := binary.LittleEndian.Uint32(rep[28:32])
+	if ts != 3000 {
+		t.Fatalf("sensor timestamp = %d, want 3000 (ts_us*3)", ts)
+	}
+
+	// Screen rotation 1 (90 deg CCW): accel (9.80665, 0, 0) rotates to ay=+9.80665.
+	mRot := model.Motion{
+		Accel:    [3]float32{9.80665, 0, 0},
+		Rotation: 1,
+	}
+	repRot := EncodeInputReport01Full(model.NeutralInputState(0), mRot, model.NeutralTouchpadState(), 0, 0)
+	rotAccelZ := int16(binary.LittleEndian.Uint16(repRot[26:28]))
+	if rotAccelZ < 8191 || rotAccelZ > 8193 {
+		t.Fatalf("rotated accelZ = %d, want ~8192", rotAccelZ)
+	}
+
+	// Touchpad finger 0: active=true (bit7=0), id=5, x=960, y=540.
+	if rep[33] != 0x05 {
+		t.Fatalf("touch0 flags_id = 0x%02x, want 0x05", rep[33])
+	}
+	gotX0 := uint16(rep[34]) | (uint16(rep[35]&0x0f) << 8)
+	gotY0 := (uint16(rep[35]&0xf0) >> 4) | (uint16(rep[36]) << 4)
+	if gotX0 != 960 || gotY0 != 540 {
+		t.Fatalf("touch0 coords = (%d, %d), want (960, 540)", gotX0, gotY0)
+	}
+
+	// Touchpad finger 1: active=true, id=12, x=1919, y=1079.
+	if rep[37] != 12 {
+		t.Fatalf("touch1 flags_id = 0x%02x, want 12", rep[37])
+	}
+	gotX1 := uint16(rep[38]) | (uint16(rep[39]&0x0f) << 8)
+	gotY1 := (uint16(rep[39]&0xf0) >> 4) | (uint16(rep[40]) << 4)
+	if gotX1 != 1919 || gotY1 != 1079 {
+		t.Fatalf("touch1 coords = (%d, %d), want (1919, 1079)", gotX1, gotY1)
+	}
+	if rep[41] != 9 {
+		t.Fatalf("touchSeq = %d, want 9", rep[41])
+	}
+}

@@ -998,7 +998,7 @@ func TestDualSenseSessionModePinnedAndDSUGated(t *testing.T) {
 	}
 
 	// ApplyProfile with "generic_dsu" on a dualsense session must stay pinned to "dualsense",
-	// emit SetMotionConfig{Enabled: false}, and keep MotionSink disconnected.
+	// emit SetMotionConfig{Enabled: true, TargetHz: 100} (native IMU), and keep MotionSink disconnected.
 	syncRaw := json.RawMessage(`{"active":{"id":"eden-motion"}}`)
 	go func() {
 		_ = dsSess.ApplyProfile("generic_dsu", true, 100, syncRaw)
@@ -1007,8 +1007,8 @@ func TestDualSenseSessionModePinnedAndDSUGated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadControl SetMotionConfig: %v", err)
 	}
-	if mc, ok := msg1.(transport.SetMotionConfig); !ok || mc.Enabled {
-		t.Fatalf("dualsense SetMotionConfig = %#v, want Enabled=false", msg1)
+	if mc, ok := msg1.(transport.SetMotionConfig); !ok || !mc.Enabled || mc.TargetHz != 100 {
+		t.Fatalf("dualsense SetMotionConfig = %#v, want Enabled=true TargetHz=100", msg1)
 	}
 	if _, _, err := dsCli.nc.ReadControl(); err != nil {
 		t.Fatalf("ReadControl ProfileSync: %v", err)
@@ -1057,5 +1057,88 @@ func TestDualSenseSessionModePinnedAndDSUGated(t *testing.T) {
 	}
 	if mc, ok := reply2.(transport.ModeChanged); !ok || mc.ActiveMode != "generic" || mc.Switching {
 		t.Fatalf("generic ModeChanged = %#v, want ActiveMode=generic Switching=false", reply2)
+	}
+}
+
+func TestSessionTouchpadCounterFilterNeutralResetAndLightbarCache(t *testing.T) {
+	hostKey, _ := transport.GenerateStaticKeypair(nil)
+	clientKey, _ := transport.GenerateStaticKeypair(nil)
+	fakeBe := backend.NewFake("dualsense", 16)
+	demuxer, srvUDP := newTestUDPServer(t)
+
+	mgr, err := NewManager(Config{
+		BackendFactory: func(string) backend.Backend { return fakeBe },
+		Demuxer:        demuxer,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Close()
+
+	sess, cli := attachTestClientWithMode(t, mgr, srvUDP, hostKey, clientKey, "dualsense")
+
+	// 1. Emit LIGHTBAR feedback BEFORE RemoteAddr() binds -> cached and flushed on first UDP packet.
+	lbColor := [3]uint8{0x00, 0xff, 0xaa}
+	led := uint8(0x05)
+	fakeBe.EmitFeedback(model.Feedback{Lightbar: &lbColor, PlayerLED: &led})
+	time.Sleep(20 * time.Millisecond)
+
+	// Send first UDP packet (Touchpad) -> binds RemoteAddr, applies touchpad, and flushes cached LIGHTBAR.
+	tp5, err := transport.EncodeTouchpad(transport.TouchpadPacket{
+		Contacts: [2]transport.TouchpadContact{
+			{Active: true, TrackingID: 3, X: 400, Y: 250},
+		},
+	})
+	if err != nil {
+		t.Fatalf("EncodeTouchpad: %v", err)
+	}
+	pkt5, err := cli.cipher.Seal(transport.MsgTouchpad, tp5[:])
+	if err != nil {
+		t.Fatalf("Seal touchpad 1: %v", err)
+	}
+	if _, err := cli.udpConn.WriteToUDP(pkt5, cli.srvUDP); err != nil {
+		t.Fatalf("WriteToUDP touchpad 1: %v", err)
+	}
+
+	// Client must receive the flushed LIGHTBAR packet (skipping any watchdog MsgPing).
+	var gotLB transport.LightbarPacket
+	for {
+		hdr, pt := cli.readUDP(t, time.Second)
+		if hdr.Type == transport.MsgPing {
+			continue
+		}
+		if hdr.Type != transport.MsgLightbar {
+			t.Fatalf("expected flushed MsgLightbar, got 0x%02x", hdr.Type)
+		}
+		gotLB, err = transport.DecodeLightbar(pt)
+		break
+	}
+	if err != nil || gotLB.R != 0x00 || gotLB.G != 0xff || gotLB.B != 0xaa || gotLB.PlayerLED != 0x05 {
+		t.Fatalf("DecodeLightbar = %+v, err=%v", gotLB, err)
+	}
+
+	// Verify touchpad 1 applied, then send newer touchpad packet, then close -> neutral reset.
+	waitUntil(t, func() bool { return len(fakeBe.Touchpads()) == 1 }, "touchpad 1 applied")
+
+	tp6, _ := transport.EncodeTouchpad(transport.TouchpadPacket{
+		Contacts: [2]transport.TouchpadContact{
+			{Active: true, TrackingID: 3, X: 800, Y: 500},
+		},
+	})
+	pkt6, err := cli.cipher.Seal(transport.MsgTouchpad, tp6[:])
+	if err != nil {
+		t.Fatalf("Seal touchpad 2: %v", err)
+	}
+	if _, err := cli.udpConn.WriteToUDP(pkt6, cli.srvUDP); err != nil {
+		t.Fatalf("WriteToUDP touchpad 2: %v", err)
+	}
+	waitUntil(t, func() bool { return len(fakeBe.Touchpads()) == 2 }, "touchpad 2 applied")
+
+	if err := sess.Close(); err != nil {
+		t.Fatalf("sess.Close: %v", err)
+	}
+	tps := fakeBe.Touchpads()
+	if len(tps) < 3 || tps[len(tps)-1] != model.NeutralTouchpadState() {
+		t.Fatalf("expected final touchpad state to be neutral on Close, got %+v", tps)
 	}
 }

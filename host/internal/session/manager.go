@@ -207,8 +207,19 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 		startedAt:       time.Now(),
 		inputCh:         make(chan model.InputState, 1),
 		motionCh:        make(chan model.Motion, 1),
+		touchpadCh:      make(chan model.TouchpadState, 1),
 		stopCh:          make(chan struct{}),
 		done:            make(chan struct{}),
+	}
+	if superseded != nil {
+		superseded.lightbarMu.Lock()
+		if superseded.hasLightbar {
+			sess.hasLightbar = true
+			sess.lightbarPending = true
+			sess.lightbar = superseded.lightbar
+			sess.playerLED = superseded.playerLED
+		}
+		superseded.lightbarMu.Unlock()
 	}
 
 	// Hold sess.mu across publication until goroutines start so concurrent Close/supersede

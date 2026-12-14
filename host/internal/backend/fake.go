@@ -14,14 +14,15 @@ type Fake struct {
 	name      string
 	CreateErr error
 
-	mu       sync.Mutex
-	created  bool
-	closed   bool
-	slot     int
-	caps     model.ClientCaps
-	inputs   []model.InputState
-	motions  []model.Motion
-	feedback chan model.Feedback
+	mu        sync.Mutex
+	created   bool
+	closed    bool
+	slot      int
+	caps      model.ClientCaps
+	inputs    []model.InputState
+	motions   []model.Motion
+	touchpads []model.TouchpadState
+	feedback  chan model.Feedback
 }
 
 // NewFake returns a Fake Backend adapter with a buffered Feedback channel.
@@ -151,4 +152,23 @@ func (f *Fake) Motions() []model.Motion {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]model.Motion(nil), f.motions...)
+}
+
+func (f *Fake) ApplyTouchpad(t model.TouchpadState) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return fmt.Errorf("fake backend apply touchpad: %w", ErrClosed)
+	}
+	if !f.created {
+		return fmt.Errorf("fake backend apply touchpad: %w", ErrNotCreated)
+	}
+	f.touchpads = append(f.touchpads, t)
+	return nil
+}
+
+func (f *Fake) Touchpads() []model.TouchpadState {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]model.TouchpadState(nil), f.touchpads...)
 }

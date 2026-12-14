@@ -20,13 +20,17 @@ const (
 type Backend struct {
 	openDevice func() (io.ReadWriteCloser, error)
 
-	mu       sync.Mutex
-	writeMu  sync.Mutex
-	created  bool
-	closed   bool
-	dev      io.ReadWriteCloser
-	mac      [6]byte
-	inputSeq uint8
+	mu           sync.Mutex
+	writeMu      sync.Mutex
+	created      bool
+	closed       bool
+	dev          io.ReadWriteCloser
+	mac          [6]byte
+	inputSeq     uint8
+	touchSeq     uint8
+	lastInput    model.InputState
+	lastMotion   model.Motion
+	lastTouchpad model.TouchpadState
 
 	feedback  chan model.Feedback
 	done      chan struct{}
@@ -115,31 +119,56 @@ func (b *Backend) ApplyInput(s model.InputState) error {
 		b.mu.Unlock()
 		return fmt.Errorf("dualsense backend apply input: %w", backend.ErrNotCreated)
 	}
-	dev := b.dev
-	seq := b.inputSeq
-	b.inputSeq++
-	b.mu.Unlock()
-
-	report := EncodeInputReport01(s, seq)
-	ev, err := encodeInput2(report)
-	if err != nil {
-		return fmt.Errorf("dualsense backend apply input: %w", err)
-	}
-	if err := b.writeEvent(dev, ev[:]); err != nil {
-		return fmt.Errorf("dualsense backend apply input: %w", err)
-	}
-	return nil
+	b.lastInput = s
+	return b.sendReport01Locked("apply input")
 }
 
-func (b *Backend) ApplyMotion(_ model.Motion) error {
+func (b *Backend) ApplyMotion(m model.Motion) error {
+	if err := m.Validate(); err != nil {
+		return fmt.Errorf("dualsense backend apply motion: %w", err)
+	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
-
 	if b.closed {
+		b.mu.Unlock()
 		return fmt.Errorf("dualsense backend apply motion: %w", backend.ErrClosed)
 	}
 	if !b.created {
+		b.mu.Unlock()
 		return fmt.Errorf("dualsense backend apply motion: %w", backend.ErrNotCreated)
+	}
+	b.lastMotion = m
+	return b.sendReport01Locked("apply motion")
+}
+
+// ApplyTouchpad implements backend.TouchpadSink.
+func (b *Backend) ApplyTouchpad(t model.TouchpadState) error {
+	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return fmt.Errorf("dualsense backend apply touchpad: %w", backend.ErrClosed)
+	}
+	if !b.created {
+		b.mu.Unlock()
+		return fmt.Errorf("dualsense backend apply touchpad: %w", backend.ErrNotCreated)
+	}
+	b.lastTouchpad = t
+	b.touchSeq++
+	return b.sendReport01Locked("apply touchpad")
+}
+
+func (b *Backend) sendReport01Locked(op string) error {
+	dev := b.dev
+	seq := b.inputSeq
+	b.inputSeq++
+	report := EncodeInputReport01Full(b.lastInput, b.lastMotion, b.lastTouchpad, seq, b.touchSeq)
+	b.mu.Unlock()
+
+	ev, err := encodeInput2(report)
+	if err != nil {
+		return fmt.Errorf("dualsense backend %s: %w", op, err)
+	}
+	if err := b.writeEvent(dev, ev[:]); err != nil {
+		return fmt.Errorf("dualsense backend %s: %w", op, err)
 	}
 	return nil
 }
@@ -188,14 +217,9 @@ func (b *Backend) readLoop(dev io.ReadWriteCloser, mac [6]byte) {
 	defer b.wg.Done()
 
 	var (
-		buf          [uhidEventSize]byte
-		rumbleActive bool
-		rumbleSeq    uint16
+		buf   [uhidEventSize]byte
+		state output02State
 	)
-	nextSeq := func() uint16 {
-		rumbleSeq++
-		return rumbleSeq
-	}
 
 	for {
 		n, err := dev.Read(buf[:])
@@ -217,11 +241,25 @@ func (b *Backend) readLoop(dev io.ReadWriteCloser, mac [6]byte) {
 		if err != nil {
 			continue
 		}
-		b.handleEvent(dev, mac, ev, &rumbleActive, nextSeq)
+		b.handleEvent(dev, mac, ev, &state)
 	}
 }
 
-func (b *Backend) handleEvent(dev io.ReadWriteCloser, mac [6]byte, ev uhidEvent, rumbleActive *bool, nextSeq func() uint16) {
+type output02State struct {
+	rumbleActive bool
+	rumbleSeq    uint16
+	hasLightbar  bool
+	lightbar     [3]uint8
+	hasPlayerLED bool
+	playerLED    uint8
+}
+
+func (s *output02State) nextSeq() uint16 {
+	s.rumbleSeq++
+	return s.rumbleSeq
+}
+
+func (b *Backend) handleEvent(dev io.ReadWriteCloser, mac [6]byte, ev uhidEvent, st *output02State) {
 	switch ev.Type {
 	case uhidGetReport:
 		var data []byte
@@ -252,48 +290,70 @@ func (b *Backend) handleEvent(dev io.ReadWriteCloser, mac [6]byte, ev uhidEvent,
 		if err != nil {
 			return
 		}
-		b.handleOutput02(out, rumbleActive, nextSeq)
+		b.handleOutput02(out, st)
 	}
 }
 
-func (b *Backend) handleOutput02(out OutputReport02, rumbleActive *bool, nextSeq func() uint16) {
+func (b *Backend) handleOutput02(out OutputReport02, st *output02State) {
 	if out.HasRumble {
 		if out.MotorLeft == 0 && out.MotorRight == 0 {
-			if *rumbleActive {
-				*rumbleActive = false
+			if st.rumbleActive {
+				st.rumbleActive = false
 				b.emitFeedback(model.Feedback{
 					Rumble: &model.RumbleEffect{
-						Seq: nextSeq(),
+						Seq: st.nextSeq(),
 						ID:  0,
 						Op:  model.RumbleStop,
 					},
 				})
 			}
-			return
+		} else {
+			st.rumbleActive = true
+			b.emitFeedback(model.Feedback{
+				Rumble: &model.RumbleEffect{
+					Seq:    st.nextSeq(),
+					ID:     0,
+					Op:     model.RumblePlay,
+					Strong: uint16(out.MotorLeft) * 257,
+					Weak:   uint16(out.MotorRight) * 257,
+				},
+			})
 		}
-		*rumbleActive = true
-		b.emitFeedback(model.Feedback{
-			Rumble: &model.RumbleEffect{
-				Seq:    nextSeq(),
-				ID:     0,
-				Op:     model.RumblePlay,
-				Strong: uint16(out.MotorLeft) * 257,
-				Weak:   uint16(out.MotorRight) * 257,
-			},
-		})
-		return
-	}
-
-	// Eden and Steam stop rumble by sending 0x02 with all valid flags cleared and L=0, R=0.
-	if *rumbleActive && out.ValidFlag0 == 0 && out.ValidFlag1 == 0 && out.ValidFlag2 == 0 &&
+	} else if st.rumbleActive && out.ValidFlag0 == 0 && out.ValidFlag1 == 0 && out.ValidFlag2 == 0 &&
 		out.MotorLeft == 0 && out.MotorRight == 0 {
-		*rumbleActive = false
+		// Eden and Steam stop rumble by sending 0x02 with all valid flags cleared and L=0, R=0.
+		st.rumbleActive = false
 		b.emitFeedback(model.Feedback{
 			Rumble: &model.RumbleEffect{
-				Seq: nextSeq(),
+				Seq: st.nextSeq(),
 				ID:  0,
 				Op:  model.RumbleStop,
 			},
+		})
+	}
+
+	var (
+		lbPtr  *[3]uint8
+		ledPtr *uint8
+	)
+	if out.HasLightbar && (!st.hasLightbar || st.lightbar != out.Lightbar) {
+		st.hasLightbar = true
+		st.lightbar = out.Lightbar
+		lb := out.Lightbar
+		lbPtr = &lb
+	}
+	if out.HasPlayerLEDs {
+		masked := out.PlayerLEDs & 0x1f
+		if !st.hasPlayerLED || st.playerLED != masked {
+			st.hasPlayerLED = true
+			st.playerLED = masked
+			ledPtr = &masked
+		}
+	}
+	if lbPtr != nil || ledPtr != nil {
+		b.emitFeedback(model.Feedback{
+			Lightbar:  lbPtr,
+			PlayerLED: ledPtr,
 		})
 	}
 }

@@ -50,6 +50,21 @@ type Motion struct {
 	Rotation    uint8      // screen rotation 0..3
 }
 
+type TouchpadContact struct {
+	Active     bool
+	TrackingID uint8
+	X          uint16
+	Y          uint16
+}
+
+type TouchpadState struct {
+	Contacts [2]TouchpadContact
+}
+
+func NeutralTouchpadState() TouchpadState {
+	return TouchpadState{}
+}
+
 func (m Motion) Validate() error {
 	for _, v := range m.Accel {
 		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {

@@ -31,3 +31,8 @@ type MotionSink interface {
 	ApplyMotion(slot int, m model.Motion) error
 	ApplyInput(slot int, s model.InputState) error
 }
+
+// TouchpadSink is optionally implemented by backends with a 2-finger touchpad (e.g., DualSense).
+type TouchpadSink interface {
+	ApplyTouchpad(t model.TouchpadState) error
+}

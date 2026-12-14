@@ -37,25 +37,30 @@ type Session struct {
 	pingInterval    time.Duration
 	startedAt       time.Time
 
-	inputCh  chan model.InputState
-	motionCh chan model.Motion
-	stopCh   chan struct{}
-	done     chan struct{}
-	wg       sync.WaitGroup
+	inputCh    chan model.InputState
+	motionCh   chan model.Motion
+	touchpadCh chan model.TouchpadState
+	stopCh     chan struct{}
+	done       chan struct{}
+	wg         sync.WaitGroup
 
 	lastSeenNs atomic.Int64 // monotonic nanoseconds elapsed since startedAt
 	rumbleSeq  atomic.Uint32
 	pingToken  atomic.Uint32
 
-	inputMu    sync.Mutex
-	hasInput   bool
-	lastSeq    uint16
-	hasMotion  bool
-	lastMotion uint64
+	inputMu      sync.Mutex
+	hasInput     bool
+	lastSeq      uint16
+	hasMotion    bool
+	lastMotion   uint64
+	hasTouchpad  bool
+	lastTouchpad uint64
 
-	lightbarMu sync.Mutex
-	lightbar   [3]uint8
-	playerLED  uint8
+	lightbarMu      sync.Mutex
+	hasLightbar     bool
+	lightbarPending bool
+	lightbar        [3]uint8
+	playerLED       uint8
 
 	modeMu sync.RWMutex
 	mode   string
@@ -104,7 +109,7 @@ func (s *Session) ApplyProfile(mode string, motionEnabled bool, targetHz uint16,
 	}
 	s.SetMode(effectiveMode)
 
-	enabled := motionEnabled && effectiveMode == dsuSessionMode
+	enabled := motionEnabled && (effectiveMode == dsuSessionMode || effectiveMode == dualsenseSessionMode)
 	if err := writeControlBounded(s.nc, transport.SetMotionConfig{
 		Enabled:  enabled,
 		TargetHz: targetHz,
@@ -157,6 +162,7 @@ func (s *Session) finishSuperseded() {
 	s.wg.Wait()
 	s.setMotionSlotConnected(false)
 	_ = s.backend.ApplyInput(model.NeutralInputState(0))
+	s.resetTouchpadNeutral()
 	close(s.done)
 }
 
@@ -196,6 +202,7 @@ func (s *Session) Close() error {
 
 	s.setMotionSlotConnected(false)
 	_ = s.backend.ApplyInput(model.NeutralInputState(0))
+	s.resetTouchpadNeutral()
 	_ = s.backend.Close()
 	s.mgr.releaseSession(s)
 	close(s.done)
@@ -219,11 +226,17 @@ func (s *Session) monotonicMicros() uint64 {
 }
 
 func (s *Session) handleUDP(pkt []byte, from net.Addr) {
+	wasUnbound := s.udpCipher.RemoteAddr() == nil
 	hdr, pt, err := s.udpCipher.Open(pkt, from)
 	if err != nil {
 		return
 	}
 	s.touchLiveness()
+	if wasUnbound {
+		if boundAddr := s.udpCipher.RemoteAddr(); boundAddr != nil {
+			s.flushCachedLightbar(boundAddr)
+		}
+	}
 
 	switch hdr.Type {
 	case transport.MsgPing:
@@ -273,6 +286,52 @@ func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 			Gyro:        mp.Gyro,
 			Rotation:    mp.Rotation,
 		})
+
+	case transport.MsgTouchpad:
+		tp, err := transport.DecodeTouchpad(pt)
+		if err != nil {
+			return
+		}
+		var state model.TouchpadState
+		for i := range 2 {
+			state.Contacts[i] = model.TouchpadContact{
+				Active:     tp.Contacts[i].Active,
+				TrackingID: tp.Contacts[i].TrackingID,
+				X:          tp.Contacts[i].X,
+				Y:          tp.Contacts[i].Y,
+			}
+		}
+		s.enqueueTouchpad(hdr.Counter, state)
+	}
+}
+
+func (s *Session) enqueueTouchpad(counter uint64, tp model.TouchpadState) {
+	s.inputMu.Lock()
+	if s.hasTouchpad && counter <= s.lastTouchpad {
+		s.inputMu.Unlock()
+		return
+	}
+	s.hasTouchpad = true
+	s.lastTouchpad = counter
+	s.inputMu.Unlock()
+
+	select {
+	case s.touchpadCh <- tp:
+	default:
+		select {
+		case <-s.touchpadCh:
+		default:
+		}
+		select {
+		case s.touchpadCh <- tp:
+		default:
+		}
+	}
+}
+
+func (s *Session) resetTouchpadNeutral() {
+	if sink, ok := s.backend.(backend.TouchpadSink); ok {
+		_ = sink.ApplyTouchpad(model.NeutralTouchpadState())
 	}
 }
 
@@ -381,6 +440,10 @@ func (s *Session) inputApplier() {
 			if s.motionSink != nil && s.Mode() == dsuSessionMode {
 				_ = s.motionSink.ApplyMotion(s.slot, m)
 			}
+		case tp := <-s.touchpadCh:
+			if sink, ok := s.backend.(backend.TouchpadSink); ok {
+				_ = sink.ApplyTouchpad(tp)
+			}
 		}
 	}
 }
@@ -402,15 +465,9 @@ func (s *Session) feedbackWriter() {
 }
 
 func (s *Session) sendFeedback(fb model.Feedback) {
-	if s.demuxer == nil {
-		return
-	}
 	addr := s.udpCipher.RemoteAddr()
-	if addr == nil {
-		return
-	}
 
-	if fb.Rumble != nil {
+	if fb.Rumble != nil && addr != nil && s.demuxer != nil {
 		rbuf, err := transport.EncodeRumble(transport.RumblePacket{
 			RumbleSeq:  s.nextRumbleSeq(),
 			EffectID:   fb.Rumble.ID,
@@ -429,6 +486,7 @@ func (s *Session) sendFeedback(fb model.Feedback) {
 
 	if fb.Lightbar != nil || fb.PlayerLED != nil {
 		s.lightbarMu.Lock()
+		s.hasLightbar = true
 		if fb.Lightbar != nil {
 			s.lightbar = *fb.Lightbar
 		}
@@ -441,11 +499,40 @@ func (s *Session) sendFeedback(fb model.Feedback) {
 			B:         s.lightbar[2],
 			PlayerLED: s.playerLED,
 		})
+		if addr == nil || s.demuxer == nil {
+			s.lightbarPending = true
+			s.lightbarMu.Unlock()
+			return
+		}
+		s.lightbarPending = false
 		s.lightbarMu.Unlock()
 
 		if pkt, err := s.udpCipher.Seal(transport.MsgLightbar, lb[:]); err == nil {
 			_ = s.demuxer.SendTo(pkt, addr)
 		}
+	}
+}
+
+func (s *Session) flushCachedLightbar(addr net.Addr) {
+	if s.demuxer == nil || addr == nil {
+		return
+	}
+	s.lightbarMu.Lock()
+	if !s.hasLightbar || !s.lightbarPending {
+		s.lightbarMu.Unlock()
+		return
+	}
+	s.lightbarPending = false
+	lb := transport.EncodeLightbar(transport.LightbarPacket{
+		R:         s.lightbar[0],
+		G:         s.lightbar[1],
+		B:         s.lightbar[2],
+		PlayerLED: s.playerLED,
+	})
+	s.lightbarMu.Unlock()
+
+	if pkt, err := s.udpCipher.Seal(transport.MsgLightbar, lb[:]); err == nil {
+		_ = s.demuxer.SendTo(pkt, addr)
 	}
 }
 
@@ -465,6 +552,7 @@ func (s *Session) watchdog() {
 			return
 		case now := <-ticker.C:
 			if time.Duration(int64(time.Since(s.startedAt))-s.lastSeenNs.Load()) >= s.watchdogTimeout {
+				s.resetTouchpadNeutral()
 				go func() { _ = s.Close() }()
 				return
 			}
