@@ -34,7 +34,7 @@ Core principles:
 | ADR-004 | Controller backends behind a **pluggable interface** | Accepted | Adding controller modes requires implementing a new backend without touching session or protocol logic | Monolithic uinput handler |
 | ADR-005 | **Local** UI haptics, **host-driven** game haptics | Accepted | Buttons remain responsive regardless of network latency or jitter | Host-echoed button haptics |
 | ADR-006 | Daemon runs as a **user service**, not root | Accepted | Access to `/dev/uinput` and `/dev/uhid` is granted cleanly via udev rules (`uaccess` or `input` group); verified non-root in `T0.1`/`T0.2`/`T0.7` | Running as root (discouraged) |
-| ADR-007 | DualSense backend path decided in Phase 3: custom Go + `/dev/uhid` vs **companion process** using `inputtino` | Open | No mature Go equivalent to `inputtino` exists | cgo bindings to C++ |
+| ADR-007 | DualSense backend written in **pure Go directly against `/dev/uhid`** (`CGO_ENABLED=0`, zero external deps) emulating Sony DualSense USB (`BUS_USB 0x054c:0x0ce6`) | Accepted | Proven in `spikes/t31-uhid-dualsense` (non-root `/dev/uhid`, Linux `hid-playstation` binds with zero `dmesg` calibration/CRC errors and exposes gamepad, IMU, touchpad, lightbar, and Player LEDs; verified controller detection, lightbar, and output report `0x02` rumble in both Steam Input and Eden `0.2.1-3`); preserves single static `CGO_ENABLED=0` binary without companion-process lifecycle complexity | Companion process using C++ `inputtino`; cgo bindings to C++ |
 | ADR-008 | Control channel (TCP) uses **UTF-8 JSON** inside Noise frames | Accepted | Low-frequency control messages (~12 types); avoids `protoc` + Gradle codegen overhead; easy to debug; high-rate data stays custom binary over UDP | Protobuf, CBOR |
 | ADR-009 | Local host API uses **HTTP/JSON over Unix domain socket** | Accepted | Built into Go `net/http` (zero extra deps), testable via `curl --unix-socket`, reusable for future local web UI (`T4.4`) | JSON-RPC, NDJSON |
 | ADR-010 | Host Go core libraries: thin stdlib/unix `ioctl` for `uinput` FF, `flynn/noise v1.1.0`, `x/crypto`, `grandcat/zeroconf` | Accepted | Zero CGO (`CGO_ENABLED=0`), verified in `T0.1`/`T0.2`/`T0.6`/`T0.7`; `grandcat/zeroconf` supports LAN/USB interface filtering for `_thumbwave._tcp` | Third-party Go `uinput` forks; `hashicorp/mdns` |
@@ -49,7 +49,7 @@ All candidates require **[VERIFY]** (maintenance status, license, feature covera
 | Need | Selected Library / Approach |
 |---|---|
 | `uinput` + force feedback (Generic) | Thin pure-Go `ioctl` wrapper (`CGO_ENABLED=0`, zero external deps; proven in `T0.1`/`T0.2`/`T0.7`) |
-| `uhid` (DualSense, Phase 3) | `psanford/uhid` or `inputtino` companion process **[VERIFY Phase 3]** |
+| `uhid` (DualSense, Phase 3) | Thin pure-Go `/dev/uhid` driver (`CGO_ENABLED=0`, zero external deps; proven in `T3.1` / `ADR-007`) |
 | Noise Protocol (TCP control) | `github.com/flynn/noise v1.1.0` (verified in `T0.6`) |
 | Control & local API JSON | Go stdlib `encoding/json` (v1, `go 1.26.0` compatible; low-frequency control plane only — option post-MVP to bump `host/go.mod` to Go `1.27+` and migrate to stdlib `encoding/json/v2`) |
 | UDP AEAD & key derivation | `golang.org/x/crypto/chacha20poly1305` and `golang.org/x/crypto/hkdf` (verified in `T0.6`) |
