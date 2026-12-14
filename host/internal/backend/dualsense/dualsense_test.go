@@ -421,3 +421,178 @@ func TestBackendApplyMotionAndTouchpadAndLightbarFeedback(t *testing.T) {
 	case <-time.After(20 * time.Millisecond):
 	}
 }
+
+func makeTriggerOutput02Event(valid0, rtMode, ltMode uint8) []byte {
+	var raw [uhidEventSize]byte
+	binary.LittleEndian.PutUint32(raw[0:4], uhidOutput)
+	raw[4] = 0x02
+	raw[5] = valid0
+	raw[4+11] = rtMode
+	raw[4+22] = ltMode
+	binary.LittleEndian.PutUint16(raw[4100:4102], 48)
+	raw[4102] = uhidOutputReport
+	return raw[:]
+}
+
+func TestBackendAdaptiveTriggerRumblePulses(t *testing.T) {
+	rw := newFakeUHIDRW()
+	be := newWithOpener(func() (io.ReadWriteCloser, error) { return rw, nil })
+	if err := be.Create(0, model.ClientCaps{}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	defer func() { _ = be.Close() }()
+
+	var syncCounter uint8 = 1
+	syncReadLoop := func() {
+		t.Helper()
+		syncCounter++
+		rw.pushEvent(makeLightbarOutput02Event(0x04, 0, 0, 0, syncCounter))
+		select {
+		case fb := <-be.Feedback():
+			if fb.Lightbar == nil || fb.Lightbar[2] != syncCounter {
+				t.Fatalf("expected lightbar sync %d, got %+v", syncCounter, fb)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("timed out syncing readLoop")
+		}
+	}
+
+	expectNoFeedback := func() {
+		t.Helper()
+		select {
+		case fb := <-be.Feedback():
+			t.Fatalf("unexpected feedback: %+v", fb)
+		case <-time.After(15 * time.Millisecond):
+		}
+	}
+
+	expectPulse := func(wantID uint16, prevSeq uint16) uint16 {
+		t.Helper()
+		select {
+		case fb := <-be.Feedback():
+			if fb.Rumble == nil {
+				t.Fatalf("expected rumble feedback, got %+v", fb)
+			}
+			r := fb.Rumble
+			if r.ID != wantID || r.Op != model.RumblePlay ||
+				r.Strong != TriggerPulseStrong || r.Weak != TriggerPulseWeak ||
+				r.Duration != TriggerPulseDuration {
+				t.Fatalf("rumble = %+v, want ID=0x%04x Op=Play Strong=0x%04x Weak=0x%04x Dur=%v",
+					r, wantID, TriggerPulseStrong, TriggerPulseWeak, TriggerPulseDuration)
+			}
+			if prevSeq != 0 && int16(r.Seq-prevSeq) <= 0 {
+				t.Fatalf("seq %d not strictly newer than %d", r.Seq, prevSeq)
+			}
+			return r.Seq
+		case <-time.After(time.Second):
+			t.Fatalf("timed out waiting for trigger pulse 0x%04x", wantID)
+			return 0
+		}
+	}
+
+	// 1. No trigger effect configured -> pulling LT/RT emits nothing.
+	for _, v := range []uint8{0, 200, 0} {
+		if err := be.ApplyInput(model.InputState{LT: v, RT: v}); err != nil {
+			t.Fatalf("ApplyInput: %v", err)
+		}
+	}
+	expectNoFeedback()
+
+	// 2. Mode 0x00 (Off) and 0x05 (No Resistance) -> no pulse.
+	rw.pushEvent(makeTriggerOutput02Event(0x0c, 0x05, 0x00))
+	syncReadLoop()
+	if err := be.ApplyInput(model.InputState{LT: 200, RT: 200}); err != nil {
+		t.Fatalf("ApplyInput: %v", err)
+	}
+	expectNoFeedback()
+	if err := be.ApplyInput(model.InputState{LT: 0, RT: 0}); err != nil {
+		t.Fatalf("ApplyInput reset: %v", err)
+	}
+
+	// 3. Activate LT (0x01) and RT (0x02).
+	rw.pushEvent(makeTriggerOutput02Event(0x0c, 0x02, 0x01))
+	syncReadLoop()
+
+	// Gradual LT pull: 0 -> 15 -> 20 -> 32 fires once at 32.
+	for _, lt := range []uint8{0, 15, 20} {
+		if err := be.ApplyInput(model.InputState{LT: lt}); err != nil {
+			t.Fatalf("ApplyInput LT=%d: %v", lt, err)
+		}
+	}
+	expectNoFeedback()
+	if err := be.ApplyInput(model.InputState{LT: 32}); err != nil {
+		t.Fatalf("ApplyInput LT=32: %v", err)
+	}
+	seq := expectPulse(TriggerEffectIDLeft, 0)
+
+	// Holding / bouncing >= 16 must NOT re-arm or fire again.
+	for _, lt := range []uint8{200, 20, 100, 16, 50} {
+		if err := be.ApplyInput(model.InputState{LT: lt}); err != nil {
+			t.Fatalf("ApplyInput LT=%d: %v", lt, err)
+		}
+	}
+	expectNoFeedback()
+
+	// Releasing < 16 (15) re-arms; pulling >= 32 (40) fires again with newer Seq.
+	if err := be.ApplyInput(model.InputState{LT: 15}); err != nil {
+		t.Fatalf("ApplyInput LT=15: %v", err)
+	}
+	if err := be.ApplyInput(model.InputState{LT: 40}); err != nil {
+		t.Fatalf("ApplyInput LT=40: %v", err)
+	}
+	seq = expectPulse(TriggerEffectIDLeft, seq)
+
+	// RT fires independently on 0xFF02.
+	if err := be.ApplyInput(model.InputState{LT: 40, RT: 32}); err != nil {
+		t.Fatalf("ApplyInput RT=32: %v", err)
+	}
+	seq = expectPulse(TriggerEffectIDRight, seq)
+
+	// Unrelated 0x02 report (lightbar only, valid0=0) preserves active trigger states.
+	syncReadLoop()
+	if err := be.ApplyInput(model.InputState{LT: 0, RT: 0}); err != nil {
+		t.Fatalf("ApplyInput release both: %v", err)
+	}
+	if err := be.ApplyInput(model.InputState{LT: 32}); err != nil {
+		t.Fatalf("ApplyInput LT after unrelated 0x02: %v", err)
+	}
+	seq = expectPulse(TriggerEffectIDLeft, seq)
+
+	// Clear LT only via valid0=0x08, mode=0x05; RT remains active.
+	rw.pushEvent(makeTriggerOutput02Event(0x08, 0x00, 0x05))
+	syncReadLoop()
+	if err := be.ApplyInput(model.InputState{LT: 0, RT: 0}); err != nil {
+		t.Fatalf("ApplyInput release both: %v", err)
+	}
+	if err := be.ApplyInput(model.InputState{LT: 50, RT: 50}); err != nil {
+		t.Fatalf("ApplyInput LT+RT after LT cleared: %v", err)
+	}
+	seq = expectPulse(TriggerEffectIDRight, seq)
+	expectNoFeedback()
+
+	// Coexistence with main rumble ID=0x0000: Seq stays strictly monotonic.
+	rw.pushEvent(makeOutput02Event(0x03, 0x00, 0x00, 100, 50))
+	select {
+	case fb := <-be.Feedback():
+		if fb.Rumble == nil || fb.Rumble.ID != 0 || int16(fb.Rumble.Seq-seq) <= 0 {
+			t.Fatalf("main rumble = %+v, want ID=0 Seq > %d", fb.Rumble, seq)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for main rumble")
+	}
+
+	// Concurrent ApplyInput + Close must be race-free.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 20 {
+			lt := uint8(0)
+			if i%2 == 1 {
+				lt = 40
+			}
+			_ = be.ApplyInput(model.InputState{LT: lt, RT: lt})
+		}
+	}()
+	_ = be.Close()
+	<-done
+}

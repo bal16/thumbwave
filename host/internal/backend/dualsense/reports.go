@@ -54,16 +54,28 @@ var USBDescriptor = []byte{
 
 // OutputReport02 holds the decoded DualSense USB output report 0x02 fields.
 type OutputReport02 struct {
-	ValidFlag0    uint8
-	ValidFlag1    uint8
-	ValidFlag2    uint8
-	HasRumble     bool
-	MotorLeft     uint8
-	MotorRight    uint8
-	HasLightbar   bool
-	Lightbar      [3]uint8
-	HasPlayerLEDs bool
-	PlayerLEDs    uint8
+	ValidFlag0         uint8
+	ValidFlag1         uint8
+	ValidFlag2         uint8
+	HasRumble          bool
+	MotorLeft          uint8
+	MotorRight         uint8
+	HasRightTrigger    bool
+	RightTriggerMode   uint8
+	RightTriggerParams [10]uint8
+	HasLeftTrigger     bool
+	LeftTriggerMode    uint8
+	LeftTriggerParams  [10]uint8
+	HasLightbar        bool
+	Lightbar           [3]uint8
+	HasPlayerLEDs      bool
+	PlayerLEDs         uint8
+}
+
+// IsActiveTriggerMode reports whether a DualSense adaptive trigger effect mode
+// represents an active resistance/feedback effect (not Off 0x00 or No Resistance 0x05).
+func IsActiveTriggerMode(mode uint8) bool {
+	return mode != 0x00 && mode != 0x05
 }
 
 // SlotMAC derives a deterministic, unique locally-administered MAC per Player Slot.
@@ -305,7 +317,7 @@ func ParseOutputReport02(data []byte) (OutputReport02, error) {
 	valid0 := data[1]
 	valid1 := data[2]
 	valid2 := data[39]
-	return OutputReport02{
+	out := OutputReport02{
 		ValidFlag0:    valid0,
 		ValidFlag1:    valid1,
 		ValidFlag2:    valid2,
@@ -316,5 +328,16 @@ func ParseOutputReport02(data []byte) (OutputReport02, error) {
 		PlayerLEDs:    data[44],
 		HasLightbar:   valid1&0x04 != 0,
 		Lightbar:      [3]uint8{data[45], data[46], data[47]},
-	}, nil
+	}
+	if valid0&0x04 != 0 {
+		out.HasRightTrigger = true
+		out.RightTriggerMode = data[11]
+		copy(out.RightTriggerParams[:], data[12:22])
+	}
+	if valid0&0x08 != 0 {
+		out.HasLeftTrigger = true
+		out.LeftTriggerMode = data[22]
+		copy(out.LeftTriggerParams[:], data[23:33])
+	}
+	return out, nil
 }

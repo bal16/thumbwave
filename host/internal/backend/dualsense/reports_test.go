@@ -285,3 +285,91 @@ func TestEncodeInputReport01WithIMUAndTouchpad(t *testing.T) {
 		t.Fatalf("touchSeq = %d, want 9", rep[41])
 	}
 }
+
+func TestParseOutputReport02AdaptiveTriggers(t *testing.T) {
+	base := make([]byte, 48)
+	base[0] = 0x02
+	base[11] = 0x02 // RT mode
+	for i := range 10 {
+		base[12+i] = uint8(0x10 + i)
+	}
+	base[22] = 0x21 // LT mode
+	for i := range 10 {
+		base[23+i] = uint8(0x30 + i)
+	}
+
+	// valid_flag0 = 0x04 -> Right trigger only.
+	rtOnly := append([]byte(nil), base...)
+	rtOnly[1] = 0x04
+	outRT, err := ParseOutputReport02(rtOnly)
+	if err != nil {
+		t.Fatalf("ParseOutputReport02(rtOnly) error = %v", err)
+	}
+	wantRTParams := [10]uint8{0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19}
+	if !outRT.HasRightTrigger || outRT.RightTriggerMode != 0x02 || outRT.RightTriggerParams != wantRTParams {
+		t.Fatalf("rtOnly RT = (%v, 0x%02x, %x), want (true, 0x02, %x)",
+			outRT.HasRightTrigger, outRT.RightTriggerMode, outRT.RightTriggerParams, wantRTParams)
+	}
+	if outRT.HasLeftTrigger || outRT.LeftTriggerMode != 0 || outRT.LeftTriggerParams != ([10]uint8{}) {
+		t.Fatalf("rtOnly LT = (%v, 0x%02x, %x), want zeroed", outRT.HasLeftTrigger, outRT.LeftTriggerMode, outRT.LeftTriggerParams)
+	}
+
+	// valid_flag0 = 0x08 -> Left trigger only.
+	ltOnly := append([]byte(nil), base...)
+	ltOnly[1] = 0x08
+	outLT, err := ParseOutputReport02(ltOnly)
+	if err != nil {
+		t.Fatalf("ParseOutputReport02(ltOnly) error = %v", err)
+	}
+	wantLTParams := [10]uint8{0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39}
+	if !outLT.HasLeftTrigger || outLT.LeftTriggerMode != 0x21 || outLT.LeftTriggerParams != wantLTParams {
+		t.Fatalf("ltOnly LT = (%v, 0x%02x, %x), want (true, 0x21, %x)",
+			outLT.HasLeftTrigger, outLT.LeftTriggerMode, outLT.LeftTriggerParams, wantLTParams)
+	}
+	if outLT.HasRightTrigger || outLT.RightTriggerMode != 0 || outLT.RightTriggerParams != ([10]uint8{}) {
+		t.Fatalf("ltOnly RT = (%v, 0x%02x, %x), want zeroed", outLT.HasRightTrigger, outLT.RightTriggerMode, outLT.RightTriggerParams)
+	}
+
+	// valid_flag0 = 0x0c -> Both triggers.
+	both := append([]byte(nil), base...)
+	both[1] = 0x0c
+	outBoth, err := ParseOutputReport02(both)
+	if err != nil {
+		t.Fatalf("ParseOutputReport02(both) error = %v", err)
+	}
+	if !outBoth.HasRightTrigger || outBoth.RightTriggerMode != 0x02 || outBoth.RightTriggerParams != wantRTParams ||
+		!outBoth.HasLeftTrigger || outBoth.LeftTriggerMode != 0x21 || outBoth.LeftTriggerParams != wantLTParams {
+		t.Fatalf("both = %+v, want both triggers populated", outBoth)
+	}
+
+	// valid_flag0 = 0x00 with non-zero trigger bytes -> both false, zeroed fields.
+	none := append([]byte(nil), base...)
+	none[1] = 0x00
+	outNone, err := ParseOutputReport02(none)
+	if err != nil {
+		t.Fatalf("ParseOutputReport02(none) error = %v", err)
+	}
+	if outNone.HasLeftTrigger || outNone.HasRightTrigger ||
+		outNone.LeftTriggerMode != 0 || outNone.RightTriggerMode != 0 ||
+		outNone.LeftTriggerParams != ([10]uint8{}) || outNone.RightTriggerParams != ([10]uint8{}) {
+		t.Fatalf("none = %+v, want both triggers false and zeroed", outNone)
+	}
+
+	// IsActiveTriggerMode checks.
+	for _, tc := range []struct {
+		mode uint8
+		want bool
+	}{
+		{0x00, false},
+		{0x05, false},
+		{0x01, true},
+		{0x02, true},
+		{0x06, true},
+		{0x21, true},
+		{0x26, true},
+	} {
+		if got := IsActiveTriggerMode(tc.mode); got != tc.want {
+			t.Fatalf("IsActiveTriggerMode(0x%02x) = %v, want %v", tc.mode, got, tc.want)
+		}
+	}
+}
