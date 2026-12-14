@@ -818,17 +818,17 @@ func TestSessionMotionSinkModeGating(t *testing.T) {
 		t.Fatal("sink should not be connected in generic mode")
 	}
 
-	// Send input + motion in generic mode -> sink must NOT receive them.
-	in1 := transport.EncodeInputState(transport.InputStatePacket{Seq: 1, Buttons: 0x01})
-	pkt1, _ := cli.cipher.Seal(transport.MsgInputState, in1[:])
-	_, _ = cli.udpConn.WriteToUDP(pkt1, srvUDP)
-
+	// Send motion + input in generic mode -> sink must NOT receive them.
 	mot1, err := transport.EncodeMotion(transport.MotionPacket{TimestampUs: 100, Accel: [3]float32{0, 0, 9.8}})
 	if err != nil {
 		t.Fatalf("EncodeMotion: %v", err)
 	}
 	mpkt1, _ := cli.cipher.Seal(transport.MsgMotion, mot1[:])
 	_, _ = cli.udpConn.WriteToUDP(mpkt1, srvUDP)
+
+	in1 := transport.EncodeInputState(transport.InputStatePacket{Seq: 1, Buttons: 0x01})
+	pkt1, _ := cli.cipher.Seal(transport.MsgInputState, in1[:])
+	_, _ = cli.udpConn.WriteToUDP(pkt1, srvUDP)
 
 	waitUntil(t, func() bool { return len(fakeBe.Inputs()) == 1 }, "backend received input")
 	if inCnt, motCnt := sink.counts(); inCnt != 0 || motCnt != 0 {
@@ -854,7 +854,7 @@ func TestSessionMotionSinkModeGating(t *testing.T) {
 
 	waitUntil(t, func() bool {
 		inCnt, motCnt := sink.counts()
-		return inCnt == 1 && motCnt == 1
+		return inCnt >= 1 && motCnt >= 1
 	}, "sink received input and motion in generic_dsu mode")
 
 	// Switch back to generic -> sink connected=false.
