@@ -19,6 +19,7 @@ const (
 	defaultSessionMode   = "generic"
 	dsuSessionMode       = "generic_dsu"
 	dualsenseSessionMode = "dualsense"
+	controlWriteTimeout  = 2 * time.Second
 )
 
 // Session represents one active client connection bound to a Player Slot and Backend.
@@ -27,8 +28,14 @@ type Session struct {
 	id              uint32
 	slot            int
 	clientKey       string
+	caps            model.ClientCaps
 	nc              *transport.NoiseConn
+	backendMu       sync.RWMutex
 	backend         backend.Backend
+	fbClosed        bool
+	fbDrainedCh     chan struct{}
+	fbSwapCh        chan fbSwapReq
+	switchMu        sync.Mutex
 	motionSink      backend.MotionSink
 	onProfileSelect func(selectID string)
 	udpCipher       *transport.UDPCipher
@@ -70,6 +77,33 @@ type Session struct {
 	superseded bool
 }
 
+type fbSwapReq struct {
+	ch  <-chan model.Feedback
+	ack chan struct{}
+}
+
+func (s *Session) currentBackend() backend.Backend {
+	s.backendMu.RLock()
+	be := s.backend
+	s.backendMu.RUnlock()
+	return be
+}
+
+func (s *Session) currentBackendName() string {
+	be := s.currentBackend()
+	if be == nil {
+		return ""
+	}
+	return be.Name()
+}
+
+func (s *Session) isClosing() bool {
+	s.mu.Lock()
+	c := s.closing
+	s.mu.Unlock()
+	return c
+}
+
 func (s *Session) ID() uint32            { return s.id }
 func (s *Session) Slot() int             { return s.slot }
 func (s *Session) ActiveMode() string    { return s.Mode() }
@@ -82,7 +116,7 @@ func (s *Session) Mode() string {
 	m := s.mode
 	s.modeMu.RUnlock()
 	if m == "" {
-		return s.backend.Name()
+		return s.currentBackendName()
 	}
 	return m
 }
@@ -95,33 +129,191 @@ func (s *Session) SetMode(mode string) {
 	s.setMotionSlotConnected(mode == dsuSessionMode)
 }
 
-// ApplyProfile switches mode/MotionSink state and emits SetMotionConfig + ProfileSync
-// on the active control channel without dropping the session.
-func (s *Session) ApplyProfile(mode string, motionEnabled bool, targetHz uint16, syncPayload json.RawMessage) error {
-	activeBackend := s.backend.Name()
-	effectiveMode := activeBackend
+func clampModeToBackend(desired, activeBackend string, hasMotionSink bool) string {
 	if activeBackend == defaultSessionMode {
-		if mode == dsuSessionMode && s.motionSink != nil {
-			effectiveMode = dsuSessionMode
-		} else {
-			effectiveMode = defaultSessionMode
+		if desired == dsuSessionMode && hasMotionSink {
+			return dsuSessionMode
+		}
+		return defaultSessionMode
+	}
+	return activeBackend
+}
+
+// SyncProfile clamps the profile's mode to the currently active backend without swapping
+// virtual devices, updates DSU slot state, and sends SetMotionConfig + ProfileSync.
+func (s *Session) SyncProfile(mode string, motionEnabled bool, targetHz uint16, syncPayload json.RawMessage) error {
+	effectiveMode := clampModeToBackend(mode, s.currentBackendName(), s.motionSink != nil)
+	prevMode := s.Mode()
+	s.SetMode(effectiveMode)
+	if prevMode != effectiveMode {
+		if err := writeControlBounded(s.nc, transport.ModeChanged{
+			ActiveMode: effectiveMode,
+			Switching:  false,
+		}); err != nil {
+			return fmt.Errorf("write ModeChanged: %w", err)
 		}
 	}
-	s.SetMode(effectiveMode)
+	return s.writeMotionAndProfileSync(effectiveMode, motionEnabled, targetHz, syncPayload)
+}
 
+func (s *Session) writeMotionAndProfileSync(effectiveMode string, motionEnabled bool, targetHz uint16, syncPayload json.RawMessage) error {
 	enabled := motionEnabled && (effectiveMode == dsuSessionMode || effectiveMode == dualsenseSessionMode)
 	if err := writeControlBounded(s.nc, transport.SetMotionConfig{
 		Enabled:  enabled,
 		TargetHz: targetHz,
-	}, 2*time.Second); err != nil {
+	}); err != nil {
 		return fmt.Errorf("write SetMotionConfig: %w", err)
 	}
 	if len(syncPayload) > 0 {
-		if err := writeControlBounded(s.nc, transport.ProfileSync{Profile: syncPayload}, 2*time.Second); err != nil {
+		if err := writeControlBounded(s.nc, transport.ProfileSync{Profile: syncPayload}); err != nil {
 			return fmt.Errorf("write ProfileSync: %w", err)
 		}
 	}
 	return nil
+}
+
+// SwitchMode switches the session to targetMode (recreating the virtual backend when
+// crossing between generic and dualsense, or toggling DSU in-place), with automatic
+// DualSense -> Generic fallback and root-cause reporting.
+func (s *Session) SwitchMode(targetMode string) error {
+	if targetMode == "" {
+		targetMode = defaultSessionMode
+	}
+
+	s.switchMu.Lock()
+	defer s.switchMu.Unlock()
+
+	if s.isClosing() {
+		return nil
+	}
+
+	curBackend := s.currentBackendName()
+	if targetMode != defaultSessionMode && targetMode != dsuSessionMode && targetMode != dualsenseSessionMode {
+		return writeControlBounded(s.nc, transport.ModeChanged{
+			ActiveMode: s.Mode(),
+			Switching:  false,
+		})
+	}
+	if targetMode == dsuSessionMode && s.motionSink == nil && curBackend == defaultSessionMode {
+		return writeControlBounded(s.nc, transport.ModeChanged{
+			ActiveMode: s.Mode(),
+			Switching:  false,
+		})
+	}
+
+	wantBackend := defaultSessionMode
+	if targetMode == dualsenseSessionMode {
+		wantBackend = dualsenseSessionMode
+	}
+	if wantBackend == curBackend {
+		effective := clampModeToBackend(targetMode, curBackend, s.motionSink != nil)
+		s.SetMode(effective)
+		return writeControlBounded(s.nc, transport.ModeChanged{
+			ActiveMode: effective,
+			Switching:  false,
+		})
+	}
+
+	// Cross-backend switch (docs/ARCHITECTURE.md Section 6).
+	s.sendStopAllBestEffort()
+	s.setMotionSlotConnected(false)
+
+	s.backendMu.Lock()
+	oldBe := s.backend
+	drained := make(chan struct{})
+	if oldBe == nil || s.fbClosed {
+		close(drained)
+	} else {
+		s.fbDrainedCh = drained
+	}
+	s.backend = nil
+	s.backendMu.Unlock()
+
+	s.resetBackendNeutral(oldBe)
+	if err := writeControlBounded(s.nc, transport.ModeChanged{
+		ActiveMode: s.Mode(),
+		Switching:  true,
+	}); err != nil {
+		if oldBe != nil {
+			_ = oldBe.Close()
+		}
+		return fmt.Errorf("write ModeChanged(switching=true): %w", err)
+	}
+
+	if oldBe != nil {
+		_ = oldBe.Close()
+		select {
+		case <-drained:
+		case <-s.stopCh:
+			return nil
+		}
+	}
+
+	newBe, fallbackReason, err := s.mgr.createBackendWithFallback(s.slot, s.caps, targetMode)
+	if err != nil {
+		bestEffortWriteControl(s.nc, transport.ControlError{
+			Code:    transport.ErrCodeBackendUnavailable,
+			Name:    "backend_unavailable",
+			Message: err.Error(),
+		})
+		go func() { _ = s.Close() }()
+		return fmt.Errorf("switch backend: %w", err)
+	}
+
+	s.backendMu.Lock()
+	s.backend = newBe
+	s.backendMu.Unlock()
+
+	ack := make(chan struct{})
+	select {
+	case s.fbSwapCh <- fbSwapReq{ch: newBe.Feedback(), ack: ack}:
+		select {
+		case <-ack:
+		case <-s.stopCh:
+			return nil
+		}
+	case <-s.stopCh:
+		return nil
+	}
+
+	effective := clampModeToBackend(targetMode, newBe.Name(), s.motionSink != nil)
+	s.SetMode(effective)
+	if effective == dualsenseSessionMode {
+		if addr := s.udpCipher.RemoteAddr(); addr != nil {
+			s.flushCachedLightbar(addr)
+		}
+	}
+	return writeControlBounded(s.nc, transport.ModeChanged{
+		ActiveMode:     effective,
+		Switching:      false,
+		FallbackReason: fallbackReason,
+	})
+}
+
+func (s *Session) sendStopAllBestEffort() {
+	seq := s.nextRumbleSeq()
+	if addr := s.udpCipher.RemoteAddr(); addr != nil && s.demuxer != nil {
+		if rbuf, err := transport.EncodeRumble(transport.RumblePacket{
+			RumbleSeq: seq,
+			Op:        transport.RumbleOpStopAll,
+		}); err == nil {
+			if pkt, err := s.udpCipher.Seal(transport.MsgRumble, rbuf[:]); err == nil {
+				_ = s.demuxer.SendTo(pkt, addr)
+			}
+		}
+	}
+	bestEffortWriteControl(s.nc, transport.StopAll{RumbleSeq: seq})
+}
+
+// ApplyProfile switches mode/backend if needed and emits SetMotionConfig + ProfileSync
+// on the active control channel without dropping the session.
+func (s *Session) ApplyProfile(mode string, motionEnabled bool, targetHz uint16, syncPayload json.RawMessage) error {
+	if mode != s.Mode() {
+		if err := s.SwitchMode(mode); err != nil {
+			return err
+		}
+	}
+	return s.writeMotionAndProfileSync(s.Mode(), motionEnabled, targetHz, syncPayload)
 }
 
 func (s *Session) setMotionSlotConnected(connected bool) {
@@ -152,7 +344,7 @@ func (s *Session) trySupersede() bool {
 	return true
 }
 
-func (s *Session) finishSuperseded() {
+func (s *Session) finishSuperseded() (backend.Backend, string) {
 	if s.demuxer != nil {
 		s.demuxer.Unregister(s.id)
 	}
@@ -160,10 +352,14 @@ func (s *Session) finishSuperseded() {
 	close(s.stopCh)
 	_ = s.nc.Close()
 	s.wg.Wait()
+	s.switchMu.Lock()
+	defer s.switchMu.Unlock()
 	s.setMotionSlotConnected(false)
-	_ = s.backend.ApplyInput(model.NeutralInputState(0))
-	s.resetTouchpadNeutral()
+	s.resetBackendNeutral(s.currentBackend())
+	be := s.currentBackend()
+	mode := s.Mode()
 	close(s.done)
+	return be, mode
 }
 
 // Close terminates the session (if not already closing/superseded), sends StopAll,
@@ -201,9 +397,13 @@ func (s *Session) Close() error {
 	s.wg.Wait()
 
 	s.setMotionSlotConnected(false)
-	_ = s.backend.ApplyInput(model.NeutralInputState(0))
-	s.resetTouchpadNeutral()
-	_ = s.backend.Close()
+	s.switchMu.Lock()
+	be := s.currentBackend()
+	s.resetBackendNeutral(be)
+	if be != nil {
+		_ = be.Close()
+	}
+	s.switchMu.Unlock()
 	s.mgr.releaseSession(s)
 	close(s.done)
 	return nil
@@ -329,8 +529,18 @@ func (s *Session) enqueueTouchpad(counter uint64, tp model.TouchpadState) {
 	}
 }
 
+func (s *Session) resetBackendNeutral(be backend.Backend) {
+	if be == nil {
+		return
+	}
+	_ = be.ApplyInput(model.NeutralInputState(0))
+	if sink, ok := be.(backend.TouchpadSink); ok {
+		_ = sink.ApplyTouchpad(model.NeutralTouchpadState())
+	}
+}
+
 func (s *Session) resetTouchpadNeutral() {
-	if sink, ok := s.backend.(backend.TouchpadSink); ok {
+	if sink, ok := s.currentBackend().(backend.TouchpadSink); ok {
 		_ = sink.ApplyTouchpad(model.NeutralTouchpadState())
 	}
 }
@@ -402,15 +612,9 @@ func (s *Session) controlReader() {
 			go func() { _ = s.Close() }()
 			return
 		case transport.CtrlSetMode:
-			if req, ok := msg.(transport.SetMode); ok && s.backend.Name() == defaultSessionMode {
-				if req.Mode == defaultSessionMode || (req.Mode == dsuSessionMode && s.motionSink != nil) {
-					s.SetMode(req.Mode)
-				}
+			if req, ok := msg.(transport.SetMode); ok {
+				go func() { _ = s.SwitchMode(req.Mode) }()
 			}
-			_ = s.nc.WriteControl(transport.ModeChanged{
-				ActiveMode: s.Mode(),
-				Switching:  false,
-			})
 		case transport.CtrlProfileSync:
 			if req, ok := msg.(transport.ProfileSync); ok && s.onProfileSelect != nil {
 				var sel struct {
@@ -431,17 +635,21 @@ func (s *Session) inputApplier() {
 		case <-s.stopCh:
 			return
 		case state := <-s.inputCh:
-			_ = s.backend.ApplyInput(state)
+			if be := s.currentBackend(); be != nil {
+				_ = be.ApplyInput(state)
+			}
 			if s.motionSink != nil && s.Mode() == dsuSessionMode {
 				_ = s.motionSink.ApplyInput(s.slot, state)
 			}
 		case m := <-s.motionCh:
-			_ = s.backend.ApplyMotion(m)
+			if be := s.currentBackend(); be != nil {
+				_ = be.ApplyMotion(m)
+			}
 			if s.motionSink != nil && s.Mode() == dsuSessionMode {
 				_ = s.motionSink.ApplyMotion(s.slot, m)
 			}
 		case tp := <-s.touchpadCh:
-			if sink, ok := s.backend.(backend.TouchpadSink); ok {
+			if sink, ok := s.currentBackend().(backend.TouchpadSink); ok {
 				_ = sink.ApplyTouchpad(tp)
 			}
 		}
@@ -450,17 +658,39 @@ func (s *Session) inputApplier() {
 
 func (s *Session) feedbackWriter() {
 	defer s.wg.Done()
-	fbCh := s.backend.Feedback()
+	var fbCh <-chan model.Feedback
+	if be := s.currentBackend(); be != nil {
+		fbCh = be.Feedback()
+	}
 	for {
 		select {
 		case <-s.stopCh:
 			return
+		case req := <-s.fbSwapCh:
+			fbCh = req.ch
+			s.backendMu.Lock()
+			s.fbClosed = req.ch == nil
+			s.backendMu.Unlock()
+			close(req.ack)
 		case fb, ok := <-fbCh:
 			if !ok {
-				return
+				fbCh = nil
+				s.notifyFeedbackDrained()
+				continue
 			}
 			s.sendFeedback(fb)
 		}
+	}
+}
+
+func (s *Session) notifyFeedbackDrained() {
+	s.backendMu.Lock()
+	s.fbClosed = true
+	ch := s.fbDrainedCh
+	s.fbDrainedCh = nil
+	s.backendMu.Unlock()
+	if ch != nil {
+		close(ch)
 	}
 }
 
@@ -588,7 +818,7 @@ func clampDurationMs(d time.Duration) uint16 {
 	return uint16(ms)
 }
 
-func writeControlBounded(nc *transport.NoiseConn, msg transport.ControlMessage, timeout time.Duration) error {
+func writeControlBounded(nc *transport.NoiseConn, msg transport.ControlMessage) error {
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- nc.WriteControl(msg)
@@ -596,7 +826,7 @@ func writeControlBounded(nc *transport.NoiseConn, msg transport.ControlMessage, 
 	select {
 	case err := <-errCh:
 		return err
-	case <-time.After(timeout):
+	case <-time.After(controlWriteTimeout):
 		_ = nc.Close()
 		<-errCh
 		return errors.New("control write timeout")

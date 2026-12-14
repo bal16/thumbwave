@@ -116,10 +116,11 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 	keyStr := string(clientKey)
 
 	var (
-		slot       = -1
-		be         backend.Backend
-		sessionID  uint32
-		superseded *Session
+		slot           = -1
+		be             backend.Backend
+		sessionID      uint32
+		superseded     *Session
+		fallbackReason string
 	)
 
 	for {
@@ -139,7 +140,6 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 		if existing := m.byClient[keyStr]; existing != nil {
 			if existing.trySupersede() {
 				slot = existing.slot
-				be = existing.backend
 				superseded = existing
 				break
 			}
@@ -167,8 +167,8 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 			return nil, fmt.Errorf("attach session: %w", ErrSlotUnavailable)
 		}
 
-		be = m.backendFactory(mode)
-		if err := be.Create(slot, caps); err != nil {
+		be, fallbackReason, err = m.createBackendWithFallback(slot, caps, mode)
+		if err != nil {
 			m.mu.Unlock()
 			bestEffortWriteControl(nc, transport.ControlError{
 				Code:    transport.ErrCodeBackendUnavailable,
@@ -195,11 +195,12 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 		id:              sessionID,
 		slot:            slot,
 		clientKey:       keyStr,
+		caps:            caps,
 		nc:              nc,
 		backend:         be,
+		fbSwapCh:        make(chan fbSwapReq),
 		motionSink:      m.motionSink,
 		onProfileSelect: m.onProfileSelect,
-		mode:            be.Name(),
 		udpCipher:       udpCipher,
 		demuxer:         m.demuxer,
 		watchdogTimeout: m.watchdogTimeout,
@@ -234,9 +235,19 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 	m.mu.Unlock()
 
 	// Stop the superseded session's goroutines before starting the new session on the same backend.
+	var activeMode string
 	if superseded != nil {
-		superseded.finishSuperseded()
+		var prevMode string
+		be, prevMode = superseded.finishSuperseded()
+		sess.backendMu.Lock()
+		sess.backend = be
+		sess.backendMu.Unlock()
+		activeMode = prevMode
 	}
+	if activeMode == "" && be != nil {
+		activeMode = clampModeToBackend(mode, be.Name(), m.motionSink != nil)
+	}
+	sess.SetMode(activeMode)
 
 	// Register UDP handler and start goroutines under sess.mu, then unlock BEFORE
 	// network I/O (WriteControl) so Manager.Close()/supersede can never deadlock on a stalled peer.
@@ -248,7 +259,7 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 
 	err = nc.WriteControl(transport.SlotAssigned{
 		SlotIndex:       uint8(slot),
-		ActiveMode:      be.Name(),
+		ActiveMode:      activeMode,
 		SessionID:       sessionID,
 		UDPMasterSecret: base64.RawURLEncoding.EncodeToString(secret[:]),
 	})
@@ -256,7 +267,32 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 		_ = sess.Close()
 		return nil, fmt.Errorf("attach session: write slot_assigned: %w", err)
 	}
+	if fallbackReason != "" {
+		if err := nc.WriteControl(transport.ModeChanged{
+			ActiveMode:     activeMode,
+			Switching:      false,
+			FallbackReason: fallbackReason,
+		}); err != nil {
+			_ = sess.Close()
+			return nil, fmt.Errorf("attach session: write fallback mode_changed: %w", err)
+		}
+	}
 	return sess, nil
+}
+
+func (m *Manager) createBackendWithFallback(slot int, caps model.ClientCaps, desiredMode string) (backend.Backend, string, error) {
+	be := m.backendFactory(desiredMode)
+	if err := be.Create(slot, caps); err == nil {
+		return be, "", nil
+	} else if desiredMode != dualsenseSessionMode {
+		return nil, "", err
+	} else {
+		fallbackBe := m.backendFactory(defaultSessionMode)
+		if err2 := fallbackBe.Create(slot, caps); err2 != nil {
+			return nil, "", fmt.Errorf("dualsense failed (%w); generic fallback failed (%v)", err, err2)
+		}
+		return fallbackBe, err.Error(), nil
+	}
 }
 
 func (m *Manager) allocSessionIDLocked() (uint32, error) {

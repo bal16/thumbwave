@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -926,6 +929,14 @@ func TestSessionApplyProfileAndClientProfileSelect(t *testing.T) {
 	syncRaw := json.RawMessage(`{"active":{"id":"eden-motion"},"profiles":[{"id":"eden-motion"}]}`)
 	go mgr.BroadcastProfile("generic_dsu", true, 120, syncRaw)
 
+	_, msg0, err := cli.nc.ReadControl()
+	if err != nil {
+		t.Fatalf("ReadControl 0: %v", err)
+	}
+	if modeMsg, ok := msg0.(transport.ModeChanged); !ok || modeMsg.ActiveMode != "generic_dsu" || modeMsg.Switching {
+		t.Fatalf("msg0 = %#v, want ModeChanged{ActiveMode:generic_dsu, Switching:false}", msg0)
+	}
+
 	_, msg1, err := cli.nc.ReadControl()
 	if err != nil {
 		t.Fatalf("ReadControl 1: %v", err)
@@ -964,7 +975,7 @@ func TestSessionApplyProfileAndClientProfileSelect(t *testing.T) {
 	}
 }
 
-func TestDualSenseSessionModePinnedAndDSUGated(t *testing.T) {
+func TestDualSenseSyncProfileAndDSUGated(t *testing.T) {
 	hostKey, _ := transport.GenerateStaticKeypair(nil)
 	dsKey, _ := transport.GenerateStaticKeypair(nil)
 	genKey, _ := transport.GenerateStaticKeypair(nil)
@@ -997,11 +1008,11 @@ func TestDualSenseSessionModePinnedAndDSUGated(t *testing.T) {
 		t.Fatalf("gotFactoryModes = %v, want [dualsense]", gotFactoryModes)
 	}
 
-	// ApplyProfile with "generic_dsu" on a dualsense session must stay pinned to "dualsense",
-	// emit SetMotionConfig{Enabled: true, TargetHz: 100} (native IMU), and keep MotionSink disconnected.
+	// SyncProfile with "generic_dsu" on a dualsense session stays on "dualsense",
+	// emits SetMotionConfig{Enabled: true, TargetHz: 100} (native IMU), and keeps MotionSink disconnected.
 	syncRaw := json.RawMessage(`{"active":{"id":"eden-motion"}}`)
 	go func() {
-		_ = dsSess.ApplyProfile("generic_dsu", true, 100, syncRaw)
+		_ = dsSess.SyncProfile("generic_dsu", true, 100, syncRaw)
 	}()
 	_, msg1, err := dsCli.nc.ReadControl()
 	if err != nil {
@@ -1017,22 +1028,10 @@ func TestDualSenseSessionModePinnedAndDSUGated(t *testing.T) {
 		t.Fatalf("mode=%q dsuConnected=%v, want dualsense and false", dsSess.Mode(), sink.isConnected(dsSess.Slot()))
 	}
 
-	// CtrlSetMode "generic" on dualsense session must be rejected (pinned until T3.5).
-	if err := dsCli.nc.WriteControl(transport.SetMode{Mode: "generic"}); err != nil {
-		t.Fatalf("WriteControl SetMode: %v", err)
-	}
-	_, reply, err := dsCli.nc.ReadControl()
-	if err != nil {
-		t.Fatalf("ReadControl ModeChanged: %v", err)
-	}
-	if mc, ok := reply.(transport.ModeChanged); !ok || mc.ActiveMode != "dualsense" || mc.Switching {
-		t.Fatalf("ModeChanged = %#v, want ActiveMode=dualsense Switching=false", reply)
-	}
-
-	// 2. Attach with "generic" -> cross-backend ApplyProfile("dualsense") and CtrlSetMode("dualsense") stay "generic".
+	// 2. Attach with "generic" -> SyncProfile("dualsense") clamps to "generic".
 	genSess, genCli := attachTestClientWithMode(t, mgr, srvUDP, hostKey, genKey, "generic")
 	go func() {
-		_ = genSess.ApplyProfile("dualsense", true, 100, syncRaw)
+		_ = genSess.SyncProfile("dualsense", true, 100, syncRaw)
 	}()
 	_, msg2, err := genCli.nc.ReadControl()
 	if err != nil {
@@ -1046,17 +1045,6 @@ func TestDualSenseSessionModePinnedAndDSUGated(t *testing.T) {
 	}
 	if genSess.Mode() != "generic" {
 		t.Fatalf("genSess.Mode() = %q, want generic", genSess.Mode())
-	}
-
-	if err := genCli.nc.WriteControl(transport.SetMode{Mode: "dualsense"}); err != nil {
-		t.Fatalf("WriteControl SetMode(dualsense): %v", err)
-	}
-	_, reply2, err := genCli.nc.ReadControl()
-	if err != nil {
-		t.Fatalf("ReadControl generic ModeChanged: %v", err)
-	}
-	if mc, ok := reply2.(transport.ModeChanged); !ok || mc.ActiveMode != "generic" || mc.Switching {
-		t.Fatalf("generic ModeChanged = %#v, want ActiveMode=generic Switching=false", reply2)
 	}
 }
 
@@ -1141,4 +1129,380 @@ func TestSessionTouchpadCounterFilterNeutralResetAndLightbarCache(t *testing.T) 
 	if len(tps) < 3 || tps[len(tps)-1] != model.NeutralTouchpadState() {
 		t.Fatalf("expected final touchpad state to be neutral on Close, got %+v", tps)
 	}
+}
+
+func TestAttachDualSenseFallbackToGeneric(t *testing.T) {
+	hostKey, _ := transport.GenerateStaticKeypair(nil)
+	clientKey, _ := transport.GenerateStaticKeypair(nil)
+	sink := newFakeMotionSink()
+	demuxer, _ := newTestUDPServer(t)
+
+	dsCreateCalls := 0
+	genCreateCalls := 0
+	mgr, err := NewManager(Config{
+		BackendFactory: func(mode string) backend.Backend {
+			if mode == "dualsense" {
+				dsCreateCalls++
+				be := backend.NewFake("dualsense", 16)
+				be.CreateErr = errors.New("/dev/uhid: permission denied")
+				return be
+			}
+			genCreateCalls++
+			return backend.NewFake("generic", 16)
+		},
+		Demuxer:    demuxer,
+		MotionSink: sink,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Close()
+
+	hostNC, cliNC := dialTestNoisePair(t, hostKey, clientKey)
+	type attachMsgs struct {
+		slot transport.SlotAssigned
+		mc   transport.ModeChanged
+		err  error
+	}
+	msgCh := make(chan attachMsgs, 1)
+	go func() {
+		mt1, m1, err := cliNC.ReadControl()
+		if err != nil {
+			msgCh <- attachMsgs{err: err}
+			return
+		}
+		if mt1 != transport.CtrlSlotAssigned {
+			msgCh <- attachMsgs{err: fmt.Errorf("msg1 = 0x%02x, want SlotAssigned", mt1)}
+			return
+		}
+		mt2, m2, err := cliNC.ReadControl()
+		if err != nil {
+			msgCh <- attachMsgs{err: err}
+			return
+		}
+		if mt2 != transport.CtrlModeChanged {
+			msgCh <- attachMsgs{err: fmt.Errorf("msg2 = 0x%02x, want ModeChanged", mt2)}
+			return
+		}
+		msgCh <- attachMsgs{slot: m1.(transport.SlotAssigned), mc: m2.(transport.ModeChanged)}
+	}()
+
+	sess, err := mgr.Attach(hostNC, clientKey.Public, model.ClientCaps{HasVibrator: true}, "dualsense")
+	if err != nil {
+		t.Fatalf("Attach fallback error = %v", err)
+	}
+	msgs := <-msgCh
+	if msgs.err != nil {
+		t.Fatalf("client ReadControl: %v", msgs.err)
+	}
+	if msgs.slot.ActiveMode != "generic" {
+		t.Fatalf("SlotAssigned.ActiveMode = %q, want generic", msgs.slot.ActiveMode)
+	}
+	if msgs.mc.ActiveMode != "generic" || msgs.mc.Switching || !strings.Contains(msgs.mc.FallbackReason, "/dev/uhid: permission denied") {
+		t.Fatalf("ModeChanged = %+v, want generic + !Switching + fallback_reason", msgs.mc)
+	}
+	if sess.Mode() != "generic" {
+		t.Fatalf("sess.Mode() = %q, want generic", sess.Mode())
+	}
+
+	// SyncProfile("dualsense", motionEnabled=true) must clamp to active fallback "generic"
+	// without retrying dualsense.Create() or enabling motion.
+	syncRaw := json.RawMessage(`{"active":{"id":"dualsense","mode":"dualsense"}}`)
+	go func() {
+		_ = sess.SyncProfile("dualsense", true, 100, syncRaw)
+	}()
+	_, sm1, err := cliNC.ReadControl()
+	if err != nil {
+		t.Fatalf("ReadControl SetMotionConfig: %v", err)
+	}
+	if mc, ok := sm1.(transport.SetMotionConfig); !ok || mc.Enabled {
+		t.Fatalf("SetMotionConfig = %#v, want Enabled=false", sm1)
+	}
+	if _, _, err := cliNC.ReadControl(); err != nil {
+		t.Fatalf("ReadControl ProfileSync: %v", err)
+	}
+	if dsCreateCalls != 1 || genCreateCalls != 1 {
+		t.Fatalf("create calls ds=%d gen=%d, want 1 and 1", dsCreateCalls, genCreateCalls)
+	}
+
+	// Superseding reconnect reuses the existing fallback generic backend without recreating.
+	hostNC2, cliNC2 := dialTestNoisePair(t, hostKey, clientKey)
+	slot2Ch := make(chan transport.SlotAssigned, 1)
+	go func() {
+		_, m, err := cliNC2.ReadControl()
+		if err == nil {
+			slot2Ch <- m.(transport.SlotAssigned)
+		}
+	}()
+	sess2, err := mgr.Attach(hostNC2, clientKey.Public, model.ClientCaps{HasVibrator: true}, "dualsense")
+	if err != nil {
+		t.Fatalf("superseding Attach: %v", err)
+	}
+	slot2 := <-slot2Ch
+	if slot2.ActiveMode != "generic" || sess2.Mode() != "generic" {
+		t.Fatalf("superseded mode = (%q, %q), want generic", slot2.ActiveMode, sess2.Mode())
+	}
+	if dsCreateCalls != 1 || genCreateCalls != 1 {
+		t.Fatalf("after supersede create calls ds=%d gen=%d, want 1 and 1", dsCreateCalls, genCreateCalls)
+	}
+}
+
+func TestAttachDualSenseAndGenericBothFailEmitsBackendUnavailable(t *testing.T) {
+	hostKey, _ := transport.GenerateStaticKeypair(nil)
+	clientKey, _ := transport.GenerateStaticKeypair(nil)
+	demuxer, _ := newTestUDPServer(t)
+
+	mgr, err := NewManager(Config{
+		BackendFactory: func(mode string) backend.Backend {
+			be := backend.NewFake(mode, 16)
+			be.CreateErr = fmt.Errorf("%s unavailable", mode)
+			return be
+		},
+		Demuxer: demuxer,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Close()
+
+	hostNC, cliNC := dialTestNoisePair(t, hostKey, clientKey)
+	errCh := make(chan transport.ControlError, 1)
+	go func() {
+		mt, m, err := cliNC.ReadControl()
+		if err == nil && mt == transport.CtrlError {
+			errCh <- m.(transport.ControlError)
+		}
+	}()
+
+	if _, err := mgr.Attach(hostNC, clientKey.Public, model.ClientCaps{}, "dualsense"); err == nil {
+		t.Fatal("expected Attach error when both dualsense and generic fail")
+	}
+	select {
+	case ce := <-errCh:
+		if ce.Name != "backend_unavailable" {
+			t.Fatalf("ControlError.Name = %q, want backend_unavailable", ce.Name)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for backend_unavailable ControlError")
+	}
+}
+
+func TestLiveBackendSwitchingAndFallback(t *testing.T) {
+	hostKey, _ := transport.GenerateStaticKeypair(nil)
+	clientKey, _ := transport.GenerateStaticKeypair(nil)
+	sink := newFakeMotionSink()
+	demuxer, srvUDP := newTestUDPServer(t)
+
+	var (
+		mu             sync.Mutex
+		failDualSense  bool
+		failGeneric    bool
+		createdGeneric []*backend.Fake
+		createdDS      []*backend.Fake
+	)
+	mgr, err := NewManager(Config{
+		BackendFactory: func(mode string) backend.Backend {
+			mu.Lock()
+			defer mu.Unlock()
+			if mode == "dualsense" {
+				be := backend.NewFake("dualsense", 16)
+				if failDualSense {
+					be.CreateErr = errors.New("/dev/uhid: permission denied")
+				}
+				createdDS = append(createdDS, be)
+				return be
+			}
+			be := backend.NewFake("generic", 16)
+			if failGeneric {
+				be.CreateErr = errors.New("/dev/uinput: permission denied")
+			}
+			createdGeneric = append(createdGeneric, be)
+			return be
+		},
+		Demuxer:    demuxer,
+		MotionSink: sink,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Close()
+
+	sess, cli := attachTestClientWithMode(t, mgr, srvUDP, hostKey, clientKey, "generic")
+
+	// Bind UDP remote address by sending a PING.
+	pingBuf := transport.EncodePing(transport.PingPacket{Token: 1, TimestampUs: 100})
+	pingPkt, err := cli.cipher.Seal(transport.MsgPing, pingBuf[:])
+	if err != nil {
+		t.Fatalf("Seal ping: %v", err)
+	}
+	if _, err := cli.udpConn.WriteToUDP(pingPkt, cli.srvUDP); err != nil {
+		t.Fatalf("WriteToUDP ping: %v", err)
+	}
+	waitUntil(t, func() bool { return sess.RemoteAddr() != nil }, "UDP bound")
+
+	// 1. Live switch generic -> dualsense via ApplyProfile.
+	syncDS := json.RawMessage(`{"active":{"id":"dualsense","mode":"dualsense"}}`)
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- sess.ApplyProfile("dualsense", true, 100, syncDS)
+	}()
+
+	expectCtrl := func(wantType uint8) transport.ControlMessage {
+		t.Helper()
+		mt, m, err := cli.nc.ReadControl()
+		if err != nil {
+			t.Fatalf("ReadControl(0x%02x): %v", wantType, err)
+		}
+		if mt != wantType {
+			t.Fatalf("got ctrl 0x%02x (%#v), want 0x%02x", mt, m, wantType)
+		}
+		return m
+	}
+
+	_ = expectCtrl(transport.CtrlStopAll)
+	mcStart := expectCtrl(transport.CtrlModeChanged).(transport.ModeChanged)
+	if !mcStart.Switching {
+		t.Fatalf("expected Switching=true, got %+v", mcStart)
+	}
+	mcDone := expectCtrl(transport.CtrlModeChanged).(transport.ModeChanged)
+	if mcDone.ActiveMode != "dualsense" || mcDone.Switching || mcDone.FallbackReason != "" {
+		t.Fatalf("expected dualsense !Switching, got %+v", mcDone)
+	}
+	motionCfg := expectCtrl(transport.CtrlSetMotionConfig).(transport.SetMotionConfig)
+	if !motionCfg.Enabled || motionCfg.TargetHz != 100 {
+		t.Fatalf("SetMotionConfig = %+v, want Enabled=true TargetHz=100", motionCfg)
+	}
+	_ = expectCtrl(transport.CtrlProfileSync)
+	if err := <-errCh; err != nil {
+		t.Fatalf("ApplyProfile dualsense: %v", err)
+	}
+
+	mu.Lock()
+	gen0 := createdGeneric[0]
+	ds0 := createdDS[0]
+	mu.Unlock()
+	if !gen0.Closed() || len(gen0.Inputs()) == 0 {
+		t.Fatalf("old generic closed=%v inputs=%d, want closed and neutral reset", gen0.Closed(), len(gen0.Inputs()))
+	}
+
+	// Verify feedbackWriter now reads from the new dualsense backend.
+	ds0.EmitFeedback(model.Feedback{
+		Rumble: &model.RumbleEffect{Seq: 1, ID: 0, Op: model.RumblePlay, Strong: 0x4000, Weak: 0x2000, Duration: 50 * time.Millisecond},
+	})
+	_ = cli.udpConn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	buf := make([]byte, 256)
+	var gotRumble bool
+	for range 4 {
+		n, _, err := cli.udpConn.ReadFromUDP(buf)
+		if err != nil {
+			t.Fatalf("ReadFromUDP rumble: %v", err)
+		}
+		hdr, _, err := cli.cipher.Open(buf[:n], nil)
+		if err != nil {
+			t.Fatalf("Open UDP: %v", err)
+		}
+		if hdr.Type == transport.MsgRumble {
+			gotRumble = true
+			break
+		}
+	}
+	if !gotRumble {
+		t.Fatal("expected MsgRumble from newly switched dualsense backend")
+	}
+
+	// 2. Live switch dualsense -> generic_dsu via ApplyProfile.
+	syncDSU := json.RawMessage(`{"active":{"id":"eden-motion","mode":"generic_dsu"}}`)
+	go func() {
+		errCh <- sess.ApplyProfile("generic_dsu", true, 120, syncDSU)
+	}()
+	_ = expectCtrl(transport.CtrlStopAll)
+	_ = expectCtrl(transport.CtrlModeChanged) // switching=true
+	mcDSU := expectCtrl(transport.CtrlModeChanged).(transport.ModeChanged)
+	if mcDSU.ActiveMode != "generic_dsu" || mcDSU.Switching {
+		t.Fatalf("expected generic_dsu !Switching, got %+v", mcDSU)
+	}
+	motionDSU := expectCtrl(transport.CtrlSetMotionConfig).(transport.SetMotionConfig)
+	if !motionDSU.Enabled || motionDSU.TargetHz != 120 {
+		t.Fatalf("DSU SetMotionConfig = %+v, want Enabled=true TargetHz=120", motionDSU)
+	}
+	_ = expectCtrl(transport.CtrlProfileSync)
+	if err := <-errCh; err != nil {
+		t.Fatalf("ApplyProfile generic_dsu: %v", err)
+	}
+	if !ds0.Closed() || len(ds0.Touchpads()) == 0 || !sink.isConnected(sess.Slot()) {
+		t.Fatalf("ds0 closed=%v touchpads=%d dsu=%v", ds0.Closed(), len(ds0.Touchpads()), sink.isConnected(sess.Slot()))
+	}
+
+	// 3. Same-backend switch generic_dsu -> generic via CtrlSetMode (no backend recreation).
+	if err := cli.nc.WriteControl(transport.SetMode{Mode: "generic"}); err != nil {
+		t.Fatalf("WriteControl SetMode(generic): %v", err)
+	}
+	mcGen := expectCtrl(transport.CtrlModeChanged).(transport.ModeChanged)
+	if mcGen.ActiveMode != "generic" || mcGen.Switching || sink.isConnected(sess.Slot()) {
+		t.Fatalf("same-backend switch = %+v dsu=%v, want generic !Switching !dsu", mcGen, sink.isConnected(sess.Slot()))
+	}
+	mu.Lock()
+	genCountBeforeFail := len(createdGeneric)
+	mu.Unlock()
+	if genCountBeforeFail != 2 {
+		t.Fatalf("expected 2 generic backends so far, got %d", genCountBeforeFail)
+	}
+
+	// 4. Live switch generic -> dualsense where dualsense.Create fails -> fallback to generic.
+	mu.Lock()
+	failDualSense = true
+	mu.Unlock()
+	go func() {
+		errCh <- sess.ApplyProfile("dualsense", true, 100, syncDS)
+	}()
+	_ = expectCtrl(transport.CtrlStopAll)
+	_ = expectCtrl(transport.CtrlModeChanged) // switching=true
+	mcFallback := expectCtrl(transport.CtrlModeChanged).(transport.ModeChanged)
+	if mcFallback.ActiveMode != "generic" || mcFallback.Switching || !strings.Contains(mcFallback.FallbackReason, "/dev/uhid: permission denied") {
+		t.Fatalf("fallback ModeChanged = %+v, want generic + fallback_reason", mcFallback)
+	}
+	motionFB := expectCtrl(transport.CtrlSetMotionConfig).(transport.SetMotionConfig)
+	if motionFB.Enabled {
+		t.Fatalf("fallback SetMotionConfig.Enabled = true, want false")
+	}
+	_ = expectCtrl(transport.CtrlProfileSync)
+	if err := <-errCh; err != nil {
+		t.Fatalf("ApplyProfile fallback: %v", err)
+	}
+
+	// 5. Concurrent input traffic during SwitchMode passes -race.
+	stopInput := make(chan struct{})
+	var inputWG sync.WaitGroup
+	inputWG.Add(1)
+	go func() {
+		defer inputWG.Done()
+		var seq uint16
+		for {
+			select {
+			case <-stopInput:
+				return
+			default:
+				seq++
+				sess.enqueueInput(model.InputState{Seq: seq, Buttons: 1})
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}()
+
+	// 6. Live switch where BOTH dualsense and generic fail -> Error(backend_unavailable) + Close.
+	mu.Lock()
+	failGeneric = true
+	mu.Unlock()
+	go func() {
+		_ = sess.SwitchMode("dualsense")
+	}()
+	_ = expectCtrl(transport.CtrlStopAll)
+	_ = expectCtrl(transport.CtrlModeChanged) // switching=true
+	ce := expectCtrl(transport.CtrlError).(transport.ControlError)
+	if ce.Name != "backend_unavailable" {
+		t.Fatalf("ControlError.Name = %q, want backend_unavailable", ce.Name)
+	}
+	<-sess.Done()
+	close(stopInput)
+	inputWG.Wait()
 }

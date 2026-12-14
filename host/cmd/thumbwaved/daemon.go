@@ -445,7 +445,7 @@ func (d *Daemon) applyActiveProfileToSession(sess *session.Session) {
 	if err != nil {
 		return
 	}
-	_ = sess.ApplyProfile(p.Mode, p.Motion.Enabled, p.Motion.TargetHz, syncRaw)
+	_ = sess.SyncProfile(p.Mode, p.Motion.Enabled, p.Motion.TargetHz, syncRaw)
 }
 
 func (d *Daemon) mdnsWatchLoop() {

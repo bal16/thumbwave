@@ -527,9 +527,16 @@ func TestDaemonProfileAttachAndLiveSwitch(t *testing.T) {
 		t.Fatalf("expected ProfileSync, got %T", attachPS)
 	}
 
-	// Live switch via control API -> emits SetMotionConfig{Enabled:true} + ProfileSync without dropping session.
+	// Live switch via control API -> emits ModeChanged + SetMotionConfig{Enabled:true} + ProfileSync without dropping session.
 	if _, err := ctl.UseProfile(context.Background(), "eden-motion"); err != nil {
 		t.Fatalf("UseProfile(eden-motion): %v", err)
+	}
+	_, liveMode, err := nc.ReadControl()
+	if err != nil {
+		t.Fatalf("live ModeChanged read: %v", err)
+	}
+	if mc, ok := liveMode.(transport.ModeChanged); !ok || mc.ActiveMode != "generic_dsu" || mc.Switching {
+		t.Fatalf("live ModeChanged = %#v, want ActiveMode=generic_dsu Switching=false", liveMode)
 	}
 	_, liveMC, err := nc.ReadControl()
 	if err != nil {
