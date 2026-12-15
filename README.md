@@ -10,7 +10,7 @@
   <a href="https://github.com/bal16/thumbwave/actions/workflows/ci.yml">
     <img src="https://shieldcn.dev/github/ci/bal16/thumbwave.svg?workflow=ci.yml&branch=main&variant=outline&animate=pulse&font=geist-mono" alt="Host CI" />
   </a>
-  <!-- Update these static release badges manually when publishing new host-v* or android-v* tags -->
+  <!-- Updated by `just release-host <version>` / `just release-android <version>` -->
   <a href="https://github.com/bal16/thumbwave/releases/tag/host-v0.1.0">
     <img src="https://shieldcn.dev/badge/host%20release-v0.1.0-06B6D4.svg?logo=linux&variant=outline&font=geist-mono" alt="Host Release v0.1.0" />
   </a>

@@ -99,3 +99,13 @@ clean:
 # Package host binaries, udev rules, install.sh, README, and debug APK into dist/
 package-test: host-build android-build
     ./scripts/package-test.sh
+
+# --- Release ---
+
+# Bump host version (PKGBUILD + README badge), commit, and tag host-v<version> (flags: --dry-run, --push)
+release-host version *flags:
+    ./scripts/release.sh host {{version}} {{flags}}
+
+# Bump Android version (build.gradle.kts + README badge), commit, and tag android-v<version> (flags: --dry-run, --push)
+release-android version *flags:
+    ./scripts/release.sh android {{version}} {{flags}}
