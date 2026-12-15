@@ -16,11 +16,12 @@ import (
 )
 
 const (
-	defaultSessionMode   = "generic"
-	dsuSessionMode       = "generic_dsu"
-	dualsenseSessionMode = "dualsense"
-	controlWriteTimeout  = 2 * time.Second
+	defaultSessionMode  = backend.ModeGeneric
+	controlWriteTimeout = 2 * time.Second
 )
+
+// fallbackModeRegistry serves sessions constructed without a Manager.
+var fallbackModeRegistry = backend.DefaultModeRegistry()
 
 // Session represents one active client connection bound to a Player Slot and Backend.
 type Session struct {
@@ -36,6 +37,7 @@ type Session struct {
 	fbDrainedCh     chan struct{}
 	fbSwapCh        chan fbSwapReq
 	switchMu        sync.Mutex
+	registry        *backend.Registry
 	motionSink      backend.MotionSink
 	onProfileSelect func(selectID string)
 	udpCipher       *transport.UDPCipher
@@ -89,6 +91,25 @@ func (s *Session) currentBackend() backend.Backend {
 	return be
 }
 
+func (s *Session) modeRegistry() *backend.Registry {
+	if s.registry != nil {
+		return s.registry
+	}
+	if s.mgr != nil && s.mgr.registry != nil {
+		return s.mgr.registry
+	}
+	return fallbackModeRegistry
+}
+
+func (s *Session) specForMode(mode string) (backend.ModeSpec, bool) {
+	return s.modeRegistry().Spec(mode)
+}
+
+func (s *Session) usesDSU() bool {
+	spec, ok := s.specForMode(s.Mode())
+	return ok && spec.UsesDSU
+}
+
 func (s *Session) currentBackendName() string {
 	be := s.currentBackend()
 	if be == nil {
@@ -126,23 +147,14 @@ func (s *Session) SetMode(mode string) {
 	s.modeMu.Lock()
 	s.mode = mode
 	s.modeMu.Unlock()
-	s.setMotionSlotConnected(mode == dsuSessionMode)
-}
-
-func clampModeToBackend(desired, activeBackend string, hasMotionSink bool) string {
-	if activeBackend == defaultSessionMode {
-		if desired == dsuSessionMode && hasMotionSink {
-			return dsuSessionMode
-		}
-		return defaultSessionMode
-	}
-	return activeBackend
+	spec, ok := s.specForMode(mode)
+	s.setMotionSlotConnected(ok && spec.UsesDSU)
 }
 
 // SyncProfile clamps the profile's mode to the currently active backend without swapping
 // virtual devices, updates DSU slot state, and sends SetMotionConfig + ProfileSync.
 func (s *Session) SyncProfile(mode string, motionEnabled bool, targetHz uint16, syncPayload json.RawMessage) error {
-	effectiveMode := clampModeToBackend(mode, s.currentBackendName(), s.motionSink != nil)
+	effectiveMode := s.modeRegistry().ClampMode(mode, s.currentBackendName(), s.motionSink != nil)
 	prevMode := s.Mode()
 	s.SetMode(effectiveMode)
 	if prevMode != effectiveMode {
@@ -157,7 +169,8 @@ func (s *Session) SyncProfile(mode string, motionEnabled bool, targetHz uint16, 
 }
 
 func (s *Session) writeMotionAndProfileSync(effectiveMode string, motionEnabled bool, targetHz uint16, syncPayload json.RawMessage) error {
-	enabled := motionEnabled && (effectiveMode == dsuSessionMode || effectiveMode == dualsenseSessionMode)
+	spec, ok := s.specForMode(effectiveMode)
+	enabled := ok && motionEnabled && spec.MotionEnabled
 	if err := writeControlBounded(s.nc, transport.SetMotionConfig{
 		Enabled:  enabled,
 		TargetHz: targetHz,
@@ -188,7 +201,8 @@ func (s *Session) SwitchMode(targetMode string) error {
 	}
 
 	curBackend := s.currentBackendName()
-	if targetMode != defaultSessionMode && targetMode != dsuSessionMode && targetMode != dualsenseSessionMode {
+	targetSpec, known := s.specForMode(targetMode)
+	if !known {
 		if err := writeControlBounded(s.nc, transport.ModeChanged{
 			ActiveMode: s.Mode(),
 			Switching:  false,
@@ -197,7 +211,7 @@ func (s *Session) SwitchMode(targetMode string) error {
 		}
 		return nil
 	}
-	if targetMode == dsuSessionMode && s.motionSink == nil && curBackend == defaultSessionMode {
+	if targetSpec.UsesDSU && s.motionSink == nil && curBackend == targetSpec.BackendName {
 		if err := writeControlBounded(s.nc, transport.ModeChanged{
 			ActiveMode: s.Mode(),
 			Switching:  false,
@@ -207,12 +221,9 @@ func (s *Session) SwitchMode(targetMode string) error {
 		return nil
 	}
 
-	wantBackend := defaultSessionMode
-	if targetMode == dualsenseSessionMode {
-		wantBackend = dualsenseSessionMode
-	}
+	wantBackend := targetSpec.BackendName
 	if wantBackend == curBackend {
-		effective := clampModeToBackend(targetMode, curBackend, s.motionSink != nil)
+		effective := s.modeRegistry().ClampMode(targetMode, curBackend, s.motionSink != nil)
 		s.SetMode(effective)
 		if err := writeControlBounded(s.nc, transport.ModeChanged{
 			ActiveMode: effective,
@@ -285,7 +296,7 @@ func (s *Session) SwitchMode(targetMode string) error {
 		return nil
 	}
 
-	effective := clampModeToBackend(targetMode, newBe.Name(), s.motionSink != nil)
+	effective := s.modeRegistry().ClampMode(targetMode, newBe.Name(), s.motionSink != nil)
 	s.SetMode(effective)
 	if err := writeControlBounded(s.nc, transport.ModeChanged{
 		ActiveMode:     effective,
@@ -294,7 +305,7 @@ func (s *Session) SwitchMode(targetMode string) error {
 	}); err != nil {
 		return fmt.Errorf("write ModeChanged(switching=false): %w", err)
 	}
-	if effective == dualsenseSessionMode {
+	if spec, ok := s.specForMode(effective); ok && spec.HasLightbar {
 		if addr := s.udpCipher.RemoteAddr(); addr != nil {
 			s.flushCachedLightbar(addr, true)
 		}
@@ -639,14 +650,14 @@ func (s *Session) inputApplier() {
 			if be := s.currentBackend(); be != nil {
 				_ = be.ApplyInput(state)
 			}
-			if s.motionSink != nil && s.Mode() == dsuSessionMode {
+			if s.motionSink != nil && s.usesDSU() {
 				_ = s.motionSink.ApplyInput(s.slot, state)
 			}
 		case m := <-s.motionCh:
 			if be := s.currentBackend(); be != nil {
 				_ = be.ApplyMotion(m)
 			}
-			if s.motionSink != nil && s.Mode() == dsuSessionMode {
+			if s.motionSink != nil && s.usesDSU() {
 				_ = s.motionSink.ApplyMotion(s.slot, m)
 			}
 		case tp := <-s.touchpadCh:

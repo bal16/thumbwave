@@ -85,7 +85,7 @@ func newWithOpener(opener func() (uinputDevice, error)) *Backend {
 	}
 }
 
-func (b *Backend) Name() string { return "generic" }
+func (b *Backend) Name() string { return backend.ModeGeneric }
 
 func (b *Backend) Create(slot int, caps model.ClientCaps) error {
 	b.mu.Lock()

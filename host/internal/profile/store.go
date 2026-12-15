@@ -9,12 +9,14 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/bal16/thumbwave/host/internal/backend"
 )
 
 const (
-	ModeGeneric    = "generic"
-	ModeGenericDSU = "generic_dsu"
-	ModeDualSense  = "dualsense"
+	ModeGeneric    = backend.ModeGeneric
+	ModeGenericDSU = backend.ModeGenericDSU
+	ModeDualSense  = backend.ModeDualSense
 
 	ActivationAlwaysOn = "always_on"
 	ActivationHoldLT   = "hold_lt"
@@ -27,6 +29,10 @@ const (
 	DefaultSensitivity = 1.0
 	DefaultDeadzone    = 0.02
 )
+
+// modeRegistry validates profile modes from pure metadata; it needs
+// no backend constructors, so OpenStore works standalone.
+var modeRegistry = backend.DefaultModeRegistry()
 
 var (
 	ErrNotFound         = errors.New("profile not found")
@@ -431,7 +437,7 @@ func normalizeCustomProfile(p Profile) (Profile, error) {
 	if p.Mode == "" {
 		p.Mode = ModeGeneric
 	}
-	if p.Mode != ModeGeneric && p.Mode != ModeGenericDSU && p.Mode != ModeDualSense {
+	if _, ok := modeRegistry.Spec(p.Mode); !ok {
 		return Profile{}, fmt.Errorf("%w: unsupported mode %q", ErrInvalidProfile, p.Mode)
 	}
 

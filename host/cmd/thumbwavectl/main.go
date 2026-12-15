@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
 
+	"github.com/bal16/thumbwave/host/internal/backend"
 	"github.com/bal16/thumbwave/host/internal/control"
 	"github.com/bal16/thumbwave/host/internal/doctor"
 	"github.com/bal16/thumbwave/host/internal/profile"
@@ -166,9 +168,14 @@ func runProfile(ctx context.Context, args []string, client *control.Client, stdo
 	case "create":
 		pfs := flag.NewFlagSet("profile create", flag.ContinueOnError)
 		pfs.SetOutput(stderr)
+		modes := backend.DefaultModeRegistry()
+		modeNames := make([]string, 0, len(modes.Modes()))
+		for _, spec := range modes.Modes() {
+			modeNames = append(modeNames, spec.Name)
+		}
 		id := pfs.String("id", "", "profile slug id")
 		name := pfs.String("name", "", "display name")
-		mode := pfs.String("mode", profile.ModeGeneric, "mode: generic, generic_dsu, or dualsense")
+		mode := pfs.String("mode", backend.ModeGeneric, "mode: "+strings.Join(modeNames, ", "))
 		motion := pfs.Bool("motion", false, "enable motion streaming")
 		hz := pfs.Int("hz", profile.DefaultMotionHz, "target motion Hz (1..200)")
 		activation := pfs.String("activation", "", "always_on, hold_lt, or off")
@@ -179,6 +186,10 @@ func runProfile(ctx context.Context, args []string, client *control.Client, stdo
 		}
 		if *hz < 1 || *hz > profile.MaxMotionHz {
 			_, _ = fmt.Fprintf(stderr, "error: hz must be 1..%d\n", profile.MaxMotionHz)
+			return 2
+		}
+		if _, ok := modes.Spec(*mode); !ok {
+			_, _ = fmt.Fprintf(stderr, "error: unsupported mode %q (want one of: %s)\n", *mode, strings.Join(modeNames, ", "))
 			return 2
 		}
 		created, err := client.CreateProfile(ctx, profile.Profile{

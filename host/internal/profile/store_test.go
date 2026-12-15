@@ -147,6 +147,9 @@ func TestStoreValidationAndImmutability(t *testing.T) {
 	if _, err := st.Create(profile.Profile{ID: "bad id!", Name: "Bad", Mode: profile.ModeGeneric}); !errors.Is(err, profile.ErrInvalidProfile) {
 		t.Fatalf("Create(bad id) err = %v, want ErrInvalidProfile", err)
 	}
+	if _, err := st.Create(profile.Profile{ID: "bad-mode", Name: "Bad Mode", Mode: "bogus"}); !errors.Is(err, profile.ErrInvalidProfile) {
+		t.Fatalf("Create(bad mode) err = %v, want ErrInvalidProfile", err)
+	}
 	if _, err := st.Create(profile.Profile{
 		ID:     "too-fast",
 		Name:   "Fast",

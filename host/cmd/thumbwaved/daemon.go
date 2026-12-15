@@ -39,16 +39,21 @@ const (
 )
 
 type DaemonConfig struct {
-	HostName       string
-	TCPAddr        string
-	UDPAddr        string
-	DSUAddr        string
-	SocketPath     string
-	StateDir       string
-	ProfilePath    string
-	DisableMDNS    bool
+	HostName    string
+	TCPAddr     string
+	UDPAddr     string
+	DSUAddr     string
+	SocketPath  string
+	StateDir    string
+	ProfilePath string
+	DisableMDNS bool
+	// BackendFactory optionally overrides Registry backend creation.
 	BackendFactory func(mode string) backend.Backend
-	Logger         *slog.Logger
+	// Registry supplies mode metadata and backend constructors.
+	// Nil defaults to backend.DefaultModeRegistry with the built-in
+	// generic and dualsense constructors registered.
+	Registry *backend.Registry
+	Logger   *slog.Logger
 }
 
 type mdnsServer interface {
@@ -57,6 +62,7 @@ type mdnsServer interface {
 
 type Daemon struct {
 	cfg      DaemonConfig
+	registry *backend.Registry
 	logger   *slog.Logger
 	hostKey  noise.DHKey
 	store    *session.DeviceStore
@@ -116,12 +122,22 @@ func NewDaemon(cfg DaemonConfig) (*Daemon, error) {
 	if cfg.StateDir == "" {
 		cfg.StateDir = defaultStateDir()
 	}
+	registry := cfg.Registry
+	if registry == nil {
+		registry = backend.DefaultModeRegistry()
+	}
 	if cfg.BackendFactory == nil {
-		cfg.BackendFactory = func(mode string) backend.Backend {
-			if mode == profile.ModeDualSense {
-				return dualsense.New()
+		constructors := []struct {
+			name string
+			fn   func() backend.Backend
+		}{
+			{backend.ModeGeneric, func() backend.Backend { return generic.New() }},
+			{backend.ModeDualSense, func() backend.Backend { return dualsense.New() }},
+		}
+		for _, c := range constructors {
+			if err := registry.RegisterBackend(c.name, c.fn); err != nil && !errors.Is(err, backend.ErrDuplicateBackend) {
+				return nil, fmt.Errorf("register %s backend: %w", c.name, err)
 			}
-			return generic.New()
 		}
 	}
 
@@ -155,6 +171,7 @@ func NewDaemon(cfg DaemonConfig) (*Daemon, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Daemon{
 		cfg:        cfg,
+		registry:   registry,
 		logger:     logger,
 		hostKey:    hostKey,
 		store:      store,
@@ -174,6 +191,13 @@ func NewDaemon(cfg DaemonConfig) (*Daemon, error) {
 		ctx:    ctx,
 		cancel: cancel,
 	}, nil
+}
+
+func (d *Daemon) modeRegistry() *backend.Registry {
+	if d.registry != nil {
+		return d.registry
+	}
+	return backend.DefaultModeRegistry()
 }
 
 func (d *Daemon) Start() (retErr error) {
@@ -216,6 +240,7 @@ func (d *Daemon) Start() (retErr error) {
 
 	mgr, err := session.NewManager(session.Config{
 		BackendFactory: d.cfg.BackendFactory,
+		Registry:       d.modeRegistry(),
 		Demuxer:        d.demuxer,
 		MotionSink:     motionSink,
 		OnProfileSelect: func(selectID string) {
@@ -626,11 +651,7 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 		return
 	}
 
-	supportedModes := []string{profile.ModeGeneric}
-	if d.dsuSrv != nil {
-		supportedModes = append(supportedModes, profile.ModeGenericDSU)
-	}
-	supportedModes = append(supportedModes, profile.ModeDualSense)
+	supportedModes := d.modeRegistry().SupportedModes(d.dsuSrv != nil)
 	if err := nc.WriteControl(transport.ServerHello{
 		ProtocolVersion: transport.ProtocolVersion,
 		HostName:        d.cfg.HostName,

@@ -69,7 +69,7 @@ func newWithOpener(opener func() (io.ReadWriteCloser, error)) *Backend {
 	}
 }
 
-func (b *Backend) Name() string { return "dualsense" }
+func (b *Backend) Name() string { return backend.ModeDualSense }
 
 func (b *Backend) Create(slot int, _ model.ClientCaps) error {
 	b.mu.Lock()

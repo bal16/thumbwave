@@ -221,3 +221,23 @@ func TestCLIProfileSubcommands(t *testing.T) {
 		t.Fatalf("active after delete = %q, want default-generic", store.Active().ID)
 	}
 }
+
+func TestProfileCreateModeValidationAndHelp(t *testing.T) {
+	var out, errBuf bytes.Buffer
+	code := run([]string{"profile", "create", "-id", "bad-mode", "-name", "Bad", "-mode", "bogus"}, &out, &errBuf, healthyProbe())
+	if code != 2 {
+		t.Fatalf("profile create -mode bogus exit = %d, want 2 (stderr=%s)", code, errBuf.String())
+	}
+	if !strings.Contains(errBuf.String(), "unsupported mode") {
+		t.Fatalf("stderr = %q, want unsupported mode error", errBuf.String())
+	}
+
+	errBuf.Reset()
+	code = run([]string{"profile", "create", "-h"}, &out, &errBuf, healthyProbe())
+	if code != 2 {
+		t.Fatalf("profile create -h exit = %d, want 2", code)
+	}
+	if !strings.Contains(errBuf.String(), "mode: generic, generic_dsu, dualsense") {
+		t.Fatalf("help stderr = %q, want mode list from registry", errBuf.String())
+	}
+}

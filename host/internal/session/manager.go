@@ -35,7 +35,12 @@ type SlotStateSink interface {
 
 // Config configures a session Manager.
 type Config struct {
-	BackendFactory  func(mode string) backend.Backend
+	// BackendFactory optionally overrides backend creation. It receives
+	// the requested mode and takes precedence over Registry constructors.
+	BackendFactory func(mode string) backend.Backend
+	// Registry supplies mode metadata and, when BackendFactory is nil,
+	// backend constructors. Nil defaults to backend.DefaultModeRegistry.
+	Registry        *backend.Registry
 	MaxSlots        int
 	WatchdogTimeout time.Duration
 	PingInterval    time.Duration
@@ -47,6 +52,7 @@ type Config struct {
 // Manager owns Player Slots, active client sessions, and session superseding.
 type Manager struct {
 	backendFactory  func(mode string) backend.Backend
+	registry        *backend.Registry
 	maxSlots        int
 	watchdogTimeout time.Duration
 	pingInterval    time.Duration
@@ -63,8 +69,12 @@ type Manager struct {
 
 // NewManager creates a Manager with validated configuration and defaults.
 func NewManager(cfg Config) (*Manager, error) {
-	if cfg.BackendFactory == nil {
+	if cfg.BackendFactory == nil && cfg.Registry == nil {
 		return nil, fmt.Errorf("new session manager: %w", ErrNilBackendFactory)
+	}
+	registry := cfg.Registry
+	if registry == nil {
+		registry = backend.DefaultModeRegistry()
 	}
 	maxSlots := cfg.MaxSlots
 	if maxSlots <= 0 {
@@ -81,6 +91,7 @@ func NewManager(cfg Config) (*Manager, error) {
 
 	return &Manager{
 		backendFactory:  cfg.BackendFactory,
+		registry:        registry,
 		maxSlots:        maxSlots,
 		watchdogTimeout: watchdogTimeout,
 		pingInterval:    pingInterval,
@@ -198,6 +209,7 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 		caps:            caps,
 		nc:              nc,
 		backend:         be,
+		registry:        m.registry,
 		fbSwapCh:        make(chan fbSwapReq),
 		motionSink:      m.motionSink,
 		onProfileSelect: m.onProfileSelect,
@@ -268,7 +280,7 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 				})
 				return nil, fmt.Errorf("attach session: recreate backend after supersede: %w", err)
 			}
-			activeMode = clampModeToBackend(targetMode, be.Name(), m.motionSink != nil)
+			activeMode = m.registry.ClampMode(targetMode, be.Name(), m.motionSink != nil)
 		} else {
 			activeMode = prevMode
 		}
@@ -277,7 +289,7 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 		sess.backendMu.Unlock()
 	}
 	if activeMode == "" && be != nil {
-		activeMode = clampModeToBackend(mode, be.Name(), m.motionSink != nil)
+		activeMode = m.registry.ClampMode(mode, be.Name(), m.motionSink != nil)
 	}
 	sess.SetMode(activeMode)
 
@@ -312,19 +324,58 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 	return sess, nil
 }
 
-func (m *Manager) createBackendWithFallback(slot int, caps model.ClientCaps, desiredMode string) (backend.Backend, string, error) {
-	be := m.backendFactory(desiredMode)
-	if err := be.Create(slot, caps); err == nil {
-		return be, "", nil
-	} else if desiredMode != dualsenseSessionMode {
-		return nil, "", err
-	} else {
-		fallbackBe := m.backendFactory(defaultSessionMode)
-		if err2 := fallbackBe.Create(slot, caps); err2 != nil {
-			return nil, "", fmt.Errorf("dualsense failed (%w); generic fallback failed (%v)", err, err2)
+// newBackend creates a backend for mode through the BackendFactory
+// override when set, falling back to Registry constructors.
+func (m *Manager) newBackend(mode string) (backend.Backend, error) {
+	if m.backendFactory != nil {
+		be := m.backendFactory(mode)
+		if be == nil {
+			return nil, fmt.Errorf("create backend for mode %q: %w", mode, ErrNilBackendFactory)
 		}
-		return fallbackBe, err.Error(), nil
+		return be, nil
 	}
+	return m.registry.NewBackend(mode)
+}
+
+func (m *Manager) createBackendWithFallback(slot int, caps model.ClientCaps, desiredMode string) (backend.Backend, string, error) {
+	be, err := m.newBackend(desiredMode)
+	if err == nil {
+		if cerr := be.Create(slot, caps); cerr == nil {
+			return be, "", nil
+		} else {
+			err = cerr
+		}
+	}
+
+	spec, ok := m.registry.Spec(desiredMode)
+	if !ok || spec.FallbackMode == "" {
+		return nil, "", err
+	}
+	visited := map[string]bool{desiredMode: true}
+	var lastErr error
+	fallbackMode := spec.FallbackMode
+	for cur := spec.FallbackMode; cur != ""; {
+		if visited[cur] {
+			return nil, "", fmt.Errorf("create backend for mode %q: fallback %q: %w", desiredMode, cur, backend.ErrFallbackCycle)
+		}
+		visited[cur] = true
+		fallbackMode = cur
+		fbSpec, ok := m.registry.Spec(cur)
+		if !ok {
+			return nil, "", fmt.Errorf("create backend for mode %q: fallback mode %q: %w", desiredMode, cur, backend.ErrUnknownMode)
+		}
+		fbBe, ferr := m.newBackend(cur)
+		if ferr == nil {
+			if cerr := fbBe.Create(slot, caps); cerr == nil {
+				return fbBe, err.Error(), nil
+			} else {
+				ferr = cerr
+			}
+		}
+		lastErr = ferr
+		cur = fbSpec.FallbackMode
+	}
+	return nil, "", fmt.Errorf("%s failed (%w); %s fallback failed (%v)", desiredMode, err, fallbackMode, lastErr)
 }
 
 func (m *Manager) allocSessionIDLocked() (uint32, error) {
