@@ -92,7 +92,7 @@ jobs:
         uses: orhun/git-cliff-action@v4
         with:
           config: cliff.toml
-          args: --latest --strip header --include-path "host/**" --tag-pattern "host-v[0-9].*"
+          args: --latest --tag "${{ github.ref_name }}" --strip header --include-path "host/**" --tag-pattern "host-v[0-9].*"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
