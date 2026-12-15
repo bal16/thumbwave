@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/bal16/thumbwave/host/internal/control"
 	"github.com/bal16/thumbwave/host/internal/doctor"
 	"github.com/bal16/thumbwave/host/internal/profile"
+	"github.com/bal16/thumbwave/host/internal/session"
 )
 
 func main() {
@@ -127,6 +129,53 @@ func run(args []string, stdout, stderr io.Writer, probe doctor.Probe) int {
 	}
 }
 
+// extractSlotFlag pulls -slot/--slot (either position, separate or
+// = value) out of args so `profile use <id> -slot 2` and
+// `profile use -slot 2 <id>` both work. A non-empty third return is a
+// usage error message ("help" for -h/--help).
+func extractSlotFlag(args []string) (rest []string, slot *int, errMsg string) {
+	rest = []string{}
+	parseSlot := func(raw string) (*int, string) {
+		n, err := strconv.Atoi(raw)
+		if err != nil {
+			return nil, fmt.Sprintf("invalid -slot value %q", raw)
+		}
+		return &n, ""
+	}
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "-h" || a == "--help" || a == "-help":
+			return nil, nil, "help"
+		case a == "-slot" || a == "--slot":
+			if i+1 >= len(args) {
+				return nil, nil, "missing value for -slot"
+			}
+			v, msg := parseSlot(args[i+1])
+			if msg != "" {
+				return nil, nil, msg
+			}
+			slot = v
+			i++
+		case strings.HasPrefix(a, "-slot="):
+			v, msg := parseSlot(strings.TrimPrefix(a, "-slot="))
+			if msg != "" {
+				return nil, nil, msg
+			}
+			slot = v
+		case strings.HasPrefix(a, "--slot="):
+			v, msg := parseSlot(strings.TrimPrefix(a, "--slot="))
+			if msg != "" {
+				return nil, nil, msg
+			}
+			slot = v
+		default:
+			rest = append(rest, a)
+		}
+	}
+	return rest, slot, ""
+}
+
 func runProfile(ctx context.Context, args []string, client *control.Client, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		_, _ = fmt.Fprintln(stderr, "Usage: thumbwavectl profile <list|use <id>|create ...|delete <id>>")
@@ -153,34 +202,20 @@ func runProfile(ctx context.Context, args []string, client *control.Client, stdo
 		return 0
 
 	case "use":
-		ufs := flag.NewFlagSet("profile use", flag.ContinueOnError)
-		ufs.SetOutput(stderr)
-		slotFlag := ufs.Int("slot", 0, "player slot 1..4 (omit: default for newly attaching sessions)")
-		ufs.Usage = func() {
-			_, _ = fmt.Fprintln(stderr, "Usage: thumbwavectl profile use [-slot 1..4] <id>")
-			ufs.PrintDefaults()
-		}
-		if err := ufs.Parse(args[1:]); err != nil {
-			return 2
-		}
-		slotProvided := false
-		ufs.Visit(func(f *flag.Flag) {
-			if f.Name == "slot" {
-				slotProvided = true
+		rest, slot, slotErr := extractSlotFlag(args[1:])
+		if slotErr != "" || len(rest) != 1 || rest[0] == "" {
+			if slotErr != "" && slotErr != "help" {
+				_, _ = fmt.Fprintf(stderr, "error: %s\n", slotErr)
 			}
-		})
-		rest := ufs.Args()
-		if len(rest) != 1 || rest[0] == "" {
-			ufs.Usage()
+			_, _ = fmt.Fprintln(stderr, "Usage: thumbwavectl profile use <id> [-slot 1..4]")
 			return 2
 		}
-		var slot *int
-		if slotProvided {
-			if *slotFlag < 1 || *slotFlag > 4 {
-				_, _ = fmt.Fprintf(stderr, "error: -slot must be 1..4, got %d\n", *slotFlag)
+		if slot != nil {
+			if *slot < 1 || *slot > session.DefaultMaxSlots {
+				_, _ = fmt.Fprintf(stderr, "error: -slot must be 1..%d, got %d\n", session.DefaultMaxSlots, *slot)
 				return 2
 			}
-			zeroBased := *slotFlag - 1
+			zeroBased := *slot - 1
 			slot = &zeroBased
 		}
 		p, err := client.UseProfile(ctx, rest[0], slot)

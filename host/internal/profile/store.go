@@ -309,7 +309,8 @@ func (s *Store) Delete(id string) error {
 }
 
 func (s *Store) SyncPayload() SyncPayload {
-	return s.SyncPayloadFor(s.activeID)
+	// Empty ID resolves to the global active profile under lock in SyncPayloadFor.
+	return s.SyncPayloadFor("")
 }
 
 // SyncPayloadFor encodes the profile with the given ID as the active

@@ -435,6 +435,13 @@ func (d *Daemon) ListProfiles() (string, []profile.Profile) {
 // sessions untouched.
 func (d *Daemon) UseProfile(id string, slot *int) (profile.Profile, error) {
 	if slot != nil {
+		maxSlots := d.cfg.MaxSlots
+		if maxSlots <= 0 {
+			maxSlots = session.DefaultMaxSlots
+		}
+		if *slot < 0 || *slot >= maxSlots {
+			return profile.Profile{}, fmt.Errorf("use profile %q: slot %d out of range 0..%d: %w", id, *slot, maxSlots-1, profile.ErrInvalidProfile)
+		}
 		p, ok := d.profiles.Get(id)
 		if !ok {
 			return profile.Profile{}, fmt.Errorf("use profile %q: %w", id, profile.ErrNotFound)
@@ -485,39 +492,54 @@ func (d *Daemon) useProfileForSession(sess *session.Session, id string) {
 		d.logger.Warn("profile select rejected", "profile_id", id, "slot", sess.Slot())
 		return
 	}
-	sess.SetProfileID(p.ID)
 	syncRaw, err := d.profiles.MarshalSyncPayloadFor(p.ID)
 	if err != nil {
-		d.logger.Warn("marshal profile sync failed", "profile_id", p.ID, "err", err)
+		d.logger.Warn("marshal profile sync failed", "profile_id", p.ID, "slot", sess.Slot(), "err", err)
 		return
 	}
-	if err := sess.ApplyProfile(p.Mode, p.Motion.Enabled, p.Motion.TargetHz, syncRaw); err != nil {
+	if err := sess.SelectProfile(p.ID, p.Mode, p.Motion.Enabled, p.Motion.TargetHz, syncRaw); err != nil {
 		d.logger.Warn("apply profile failed", "profile_id", p.ID, "slot", sess.Slot(), "err", err)
+	}
+}
+
+// resolveSessionProfile returns the profile for pid, falling back to
+// the global active profile when pid is empty or unknown.
+func (d *Daemon) resolveSessionProfile(profileID string) profile.Profile {
+	if p, ok := d.profiles.Get(profileID); ok {
+		return p
+	}
+	return d.profiles.Active()
+}
+
+// syncProfileToSession sends p's per-slot ProfileSync to sess without
+// switching its backend (mode is clamped to the active backend).
+func (d *Daemon) syncProfileToSession(sess *session.Session, p profile.Profile) {
+	syncRaw, err := d.profiles.MarshalSyncPayloadFor(p.ID)
+	if err != nil {
+		d.logger.Warn("marshal profile sync failed", "profile_id", p.ID, "slot", sess.Slot(), "err", err)
+		return
+	}
+	if err := sess.SyncProfile(p.Mode, p.Motion.Enabled, p.Motion.TargetHz, syncRaw); err != nil {
+		d.logger.Warn("sync profile failed", "profile_id", p.ID, "slot", sess.Slot(), "err", err)
 	}
 }
 
 // refreshSessionProfiles re-sends each session its own profile (with
 // an up-to-date profile list). Sessions whose profile was deleted
-// (deletedID) fall back to the default profile.
+// (deletedID) fall back to the default profile for real: SelectProfile
+// switches their backend back to the default profile's mode.
 func (d *Daemon) refreshSessionProfiles(deletedID string) {
 	if d.sessions == nil {
 		return
 	}
 	for _, sess := range d.sessions.Sessions() {
-		pid := sess.ProfileID()
-		if deletedID != "" && pid == deletedID {
-			pid = profile.DefaultProfileID
-		}
-		p, ok := d.profiles.Get(pid)
-		if !ok {
-			p = d.profiles.Active()
-		}
-		sess.SetProfileID(p.ID)
-		syncRaw, err := d.profiles.MarshalSyncPayloadFor(p.ID)
-		if err != nil {
+		if deletedID != "" && sess.ProfileID() == deletedID {
+			d.useProfileForSession(sess, profile.DefaultProfileID)
 			continue
 		}
-		_ = sess.SyncProfile(p.Mode, p.Motion.Enabled, p.Motion.TargetHz, syncRaw)
+		p := d.resolveSessionProfile(sess.ProfileID())
+		sess.SetProfileID(p.ID)
+		d.syncProfileToSession(sess, p)
 	}
 }
 
@@ -525,16 +547,9 @@ func (d *Daemon) refreshSessionProfiles(deletedID string) {
 // (falling back to the global active profile), preserving per-slot
 // selection across reconnects.
 func (d *Daemon) applyProfileToSession(sess *session.Session) {
-	p, ok := d.profiles.Get(sess.ProfileID())
-	if !ok {
-		p = d.profiles.Active()
-		sess.SetProfileID(p.ID)
-	}
-	syncRaw, err := d.profiles.MarshalSyncPayloadFor(p.ID)
-	if err != nil {
-		return
-	}
-	_ = sess.SyncProfile(p.Mode, p.Motion.Enabled, p.Motion.TargetHz, syncRaw)
+	p := d.resolveSessionProfile(sess.ProfileID())
+	sess.SetProfileID(p.ID)
+	d.syncProfileToSession(sess, p)
 }
 
 func (d *Daemon) mdnsWatchLoop() {

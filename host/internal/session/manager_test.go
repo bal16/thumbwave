@@ -1759,3 +1759,105 @@ func TestMultiSlotProfileSwitchIsolation(t *testing.T) {
 		t.Fatal("sessB backend was closed by slot A switch")
 	}
 }
+
+func TestMultiSlotFourClientsFillAndRumbleRouting(t *testing.T) {
+	hostKey, _ := transport.GenerateStaticKeypair(nil)
+	sink := newFakeMotionSink()
+	demuxer, srvUDP := newTestUDPServer(t)
+
+	mgr, err := NewManager(Config{
+		BackendFactory: func(mode string) backend.Backend {
+			if mode == "dualsense" {
+				return backend.NewFake("dualsense", 16)
+			}
+			return backend.NewFake("generic", 16)
+		},
+		Demuxer:         demuxer,
+		MotionSink:      sink,
+		WatchdogTimeout: 30 * time.Second,
+		PingInterval:    10 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Close()
+
+	keys := make([]noise.DHKey, 4)
+	for i := range keys {
+		keys[i], _ = transport.GenerateStaticKeypair(nil)
+	}
+	modes := []string{"generic", "dualsense", "generic_dsu", "generic"}
+	sessions := make([]*Session, 4)
+	clients := make([]*testClient, 4)
+	slots := map[int]bool{}
+	for i, mode := range modes {
+		sessions[i], clients[i] = attachTestClientWithMode(t, mgr, srvUDP, hostKey, keys[i], mode)
+		slots[sessions[i].Slot()] = true
+	}
+	for slot := range DefaultMaxSlots {
+		if !slots[slot] {
+			t.Fatalf("slot %d never assigned, assigned=%v", slot, slots)
+		}
+		if sessions[slot].Mode() != modes[slot] {
+			t.Fatalf("slot %d mode = %q, want %q", slot, sessions[slot].Mode(), modes[slot])
+		}
+	}
+	if mgr.ActiveSessions() != DefaultMaxSlots {
+		t.Fatalf("ActiveSessions = %d, want %d", mgr.ActiveSessions(), DefaultMaxSlots)
+	}
+
+	// 5th distinct client gets ErrSlotUnavailable when full.
+	k5, _ := transport.GenerateStaticKeypair(nil)
+	hostNC, cliNC := dialTestNoisePair(t, hostKey, k5)
+	errCh := make(chan uint16, 1)
+	go func() {
+		mt, msg, err := cliNC.ReadControl()
+		if err == nil && mt == transport.CtrlError {
+			errCh <- msg.(transport.ControlError).Code
+			return
+		}
+		errCh <- 0
+	}()
+	if _, err := mgr.Attach(hostNC, k5.Public, model.ClientCaps{HasVibrator: true}, "generic"); !errors.Is(err, ErrSlotUnavailable) {
+		t.Fatalf("5th Attach err = %v, want ErrSlotUnavailable", err)
+	}
+	if code := <-errCh; code != transport.ErrCodeSlotUnavailable {
+		t.Fatalf("5th client error code = %d, want %d", code, transport.ErrCodeSlotUnavailable)
+	}
+
+	// Bind A/B UDP addresses via ping (pong proves bind and drains it).
+	for i, cli := range clients[:2] {
+		cli.sendPing(t, uint32(i+1), 0)
+		hdr, _ := cli.readUDP(t, 2*time.Second)
+		if hdr.Type != transport.MsgPong {
+			t.Fatalf("client %d got msg type 0x%02x, want MsgPong", i, hdr.Type)
+		}
+	}
+
+	backendA := sessions[0].currentBackend().(*backend.Fake)
+	backendB := sessions[1].currentBackend().(*backend.Fake)
+	expectRumble := func(cli *testClient, backend *backend.Fake, id uint16, other *testClient) {
+		t.Helper()
+		if !backend.EmitFeedback(model.Feedback{Rumble: &model.RumbleEffect{ID: id, Op: model.RumblePlay, Strong: 40000, Duration: 100 * time.Millisecond}}) {
+			t.Fatalf("EmitFeedback(%d) returned false", id)
+		}
+		hdr, pt := cli.readUDP(t, 2*time.Second)
+		if hdr.Type != transport.MsgRumble {
+			t.Fatalf("got msg type 0x%02x, want MsgRumble", hdr.Type)
+		}
+		rp, err := transport.DecodeRumble(pt)
+		if err != nil {
+			t.Fatalf("DecodeRumble: %v", err)
+		}
+		if rp.EffectID != id {
+			t.Fatalf("rumble EffectID = %d, want %d (wrong slot's feedback)", rp.EffectID, id)
+		}
+		_ = other.udpConn.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
+		buf := make([]byte, transport.MaxDatagramSize)
+		if n, _, err := other.udpConn.ReadFromUDP(buf); err == nil {
+			t.Fatalf("other slot received unexpected %d bytes (rumble cross-talk)", n)
+		}
+	}
+	expectRumble(clients[1], backendB, 11, clients[0])
+	expectRumble(clients[0], backendA, 12, clients[1])
+}

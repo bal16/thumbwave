@@ -152,7 +152,7 @@ func (c *Client) doJSON(ctx context.Context, method, path string, body, out any)
 		if method == http.MethodDelete {
 			return fmt.Errorf("%s %s: %w", method, path, ErrBuiltInProfile)
 		}
-		if method == http.MethodPut {
+		if method == http.MethodPut && path == "/v1/profiles/active" {
 			return fmt.Errorf("%s %s: %w", method, path, ErrSlotUnavailable)
 		}
 		return fmt.Errorf("%s %s: %w", method, path, ErrProfileExists)

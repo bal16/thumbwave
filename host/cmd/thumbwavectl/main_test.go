@@ -292,4 +292,24 @@ func TestProfileUseSlotFlag(t *testing.T) {
 	if api.lastUseSlot != nil {
 		t.Fatalf("lastUseSlot = %v, want nil without --slot", *api.lastUseSlot)
 	}
+
+	// --slot after the positional id, and the -slot=N form, both work.
+	for _, args := range [][]string{
+		{"-socket", sock, "profile", "use", "eden-motion", "--slot", "2"},
+		{"-socket", sock, "profile", "use", "-slot=3", "eden-motion"},
+	} {
+		want := 1
+		if args[4] == "-slot=3" {
+			want = 2
+		}
+		out.Reset()
+		errBuf.Reset()
+		code = run(args, &out, &errBuf, healthyProbe())
+		if code != 0 {
+			t.Fatalf("profile use %v exit = %d, stderr=%s", args, code, errBuf.String())
+		}
+		if api.lastUseSlot == nil || *api.lastUseSlot != want {
+			t.Fatalf("profile use %v lastUseSlot = %v, want %d", args, api.lastUseSlot, want)
+		}
+	}
 }

@@ -201,12 +201,16 @@ func (s *Session) writeMotionAndProfileSync(effectiveMode string, motionEnabled 
 // crossing between generic and dualsense, or toggling DSU in-place), with automatic
 // DualSense -> Generic fallback and root-cause reporting.
 func (s *Session) SwitchMode(targetMode string) error {
+	s.switchMu.Lock()
+	defer s.switchMu.Unlock()
+	return s.switchModeLocked(targetMode)
+}
+
+// switchModeLocked requires s.switchMu to be held.
+func (s *Session) switchModeLocked(targetMode string) error {
 	if targetMode == "" {
 		targetMode = defaultSessionMode
 	}
-
-	s.switchMu.Lock()
-	defer s.switchMu.Unlock()
 
 	if s.isClosing() {
 		return nil
@@ -341,10 +345,30 @@ func (s *Session) sendStopAllBestEffort() {
 }
 
 // ApplyProfile switches mode/backend if needed and emits SetMotionConfig + ProfileSync
-// on the active control channel without dropping the session.
+// on the active control channel without dropping the session. Serialized with
+// SwitchMode and SelectProfile via switchMu.
 func (s *Session) ApplyProfile(mode string, motionEnabled bool, targetHz uint16, syncPayload json.RawMessage) error {
+	s.switchMu.Lock()
+	defer s.switchMu.Unlock()
+	return s.applyProfileLocked(s.ProfileID(), mode, motionEnabled, targetHz, syncPayload)
+}
+
+// SelectProfile atomically records profileID and applies that profile,
+// so profileID, backend mode, and the ProfileSync payload can never
+// disagree under concurrent selects on the same session.
+func (s *Session) SelectProfile(profileID, mode string, motionEnabled bool, targetHz uint16, syncPayload json.RawMessage) error {
+	s.switchMu.Lock()
+	defer s.switchMu.Unlock()
+	return s.applyProfileLocked(profileID, mode, motionEnabled, targetHz, syncPayload)
+}
+
+// applyProfileLocked requires s.switchMu to be held.
+func (s *Session) applyProfileLocked(profileID, mode string, motionEnabled bool, targetHz uint16, syncPayload json.RawMessage) error {
+	if profileID != "" {
+		s.SetProfileID(profileID)
+	}
 	if mode != s.Mode() {
-		if err := s.SwitchMode(mode); err != nil {
+		if err := s.switchModeLocked(mode); err != nil {
 			return err
 		}
 	}
