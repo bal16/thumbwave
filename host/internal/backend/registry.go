@@ -70,8 +70,8 @@ func DefaultModeRegistry() *Registry {
 		{Name: ModeGenericDSU, BackendName: ModeGeneric, UsesDSU: true, MotionEnabled: true, FallbackMode: ModeGeneric},
 		{Name: ModeDualSense, BackendName: ModeDualSense, NativeMotion: true, MotionEnabled: true, HasLightbar: true, HasTouchpad: true, FallbackMode: ModeGeneric},
 	} {
-		// Seeded specs are valid by construction; ignore the error.
-		_ = r.RegisterMode(spec)
+		r.modes[spec.Name] = spec
+		r.order = append(r.order, spec.Name)
 	}
 	return r
 }
@@ -180,6 +180,32 @@ func (r *Registry) NewBackend(mode string) (Backend, error) {
 		return nil, fmt.Errorf("create backend for mode %q: backend %q: %w", mode, spec.BackendName, ErrUnknownBackend)
 	}
 	return be, nil
+}
+
+// FallbackChain returns the specs to try, in order, when creating
+// mode's backend fails. Fallback targets may be registered after the
+// mode that references them; unknown targets and cycles are explicit
+// errors here rather than at registration time.
+func (r *Registry) FallbackChain(mode string) ([]ModeSpec, error) {
+	spec, ok := r.Spec(mode)
+	if !ok {
+		return nil, fmt.Errorf("fallback chain for mode %q: %w", mode, ErrUnknownMode)
+	}
+	visited := map[string]bool{mode: true}
+	var chain []ModeSpec
+	for cur := spec.FallbackMode; cur != ""; {
+		if visited[cur] {
+			return nil, fmt.Errorf("fallback chain for mode %q: fallback %q: %w", mode, cur, ErrFallbackCycle)
+		}
+		visited[cur] = true
+		next, ok := r.Spec(cur)
+		if !ok {
+			return nil, fmt.Errorf("fallback chain for mode %q: fallback mode %q: %w", mode, cur, ErrUnknownMode)
+		}
+		chain = append(chain, next)
+		cur = next.FallbackMode
+	}
+	return chain, nil
 }
 
 // ClampMode maps a requested mode onto the currently active backend.

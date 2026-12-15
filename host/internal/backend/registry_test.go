@@ -96,6 +96,36 @@ func TestRegistryRegisterBackendAndNewBackend(t *testing.T) {
 	}
 }
 
+func TestRegistryFallbackChain(t *testing.T) {
+	reg := DefaultModeRegistry()
+
+	chain, err := reg.FallbackChain("dualsense")
+	if err != nil {
+		t.Fatalf("FallbackChain(dualsense): %v", err)
+	}
+	wantGeneric, _ := reg.Spec("generic")
+	if len(chain) != 1 || chain[0] != wantGeneric {
+		t.Fatalf("FallbackChain(dualsense) = %+v, want [%+v]", chain, wantGeneric)
+	}
+
+	chain, err = reg.FallbackChain("generic")
+	if err != nil || len(chain) != 0 {
+		t.Fatalf("FallbackChain(generic) = %+v, %v; want empty, nil", chain, err)
+	}
+
+	if _, err := reg.FallbackChain("bogus"); !errors.Is(err, ErrUnknownMode) {
+		t.Fatalf("FallbackChain(bogus) err = %v, want ErrUnknownMode", err)
+	}
+
+	forward := NewRegistry()
+	if err := forward.RegisterMode(ModeSpec{Name: "a", BackendName: "a", FallbackMode: "missing"}); err != nil {
+		t.Fatalf("RegisterMode(a->missing): %v", err)
+	}
+	if _, err := forward.FallbackChain("a"); !errors.Is(err, ErrUnknownMode) {
+		t.Fatalf("FallbackChain(a->missing) err = %v, want ErrUnknownMode", err)
+	}
+}
+
 func TestRegistryClampMode(t *testing.T) {
 	reg := DefaultModeRegistry()
 	cases := []struct {

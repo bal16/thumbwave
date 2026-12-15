@@ -51,7 +51,9 @@ type DaemonConfig struct {
 	BackendFactory func(mode string) backend.Backend
 	// Registry supplies mode metadata and backend constructors.
 	// Nil defaults to backend.DefaultModeRegistry with the built-in
-	// generic and dualsense constructors registered.
+	// generic and dualsense constructors registered by the daemon.
+	// A caller-supplied Registry must carry its own constructors;
+	// profile mode validation always uses the built-in mode seed.
 	Registry *backend.Registry
 	Logger   *slog.Logger
 }
@@ -125,18 +127,20 @@ func NewDaemon(cfg DaemonConfig) (*Daemon, error) {
 	registry := cfg.Registry
 	if registry == nil {
 		registry = backend.DefaultModeRegistry()
-	}
-	if cfg.BackendFactory == nil {
-		constructors := []struct {
-			name string
-			fn   func() backend.Backend
-		}{
-			{backend.ModeGeneric, func() backend.Backend { return generic.New() }},
-			{backend.ModeDualSense, func() backend.Backend { return dualsense.New() }},
-		}
-		for _, c := range constructors {
-			if err := registry.RegisterBackend(c.name, c.fn); err != nil && !errors.Is(err, backend.ErrDuplicateBackend) {
-				return nil, fmt.Errorf("register %s backend: %w", c.name, err)
+		// The daemon owns constructor wiring for its default registry.
+		// A caller-supplied Registry must carry its own constructors.
+		if cfg.BackendFactory == nil {
+			constructors := []struct {
+				name string
+				fn   func() backend.Backend
+			}{
+				{backend.ModeGeneric, func() backend.Backend { return generic.New() }},
+				{backend.ModeDualSense, func() backend.Backend { return dualsense.New() }},
+			}
+			for _, c := range constructors {
+				if err := registry.RegisterBackend(c.name, c.fn); err != nil {
+					return nil, fmt.Errorf("register %s backend: %w", c.name, err)
+				}
 			}
 		}
 	}

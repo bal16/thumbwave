@@ -351,20 +351,15 @@ func (m *Manager) createBackendWithFallback(slot int, caps model.ClientCaps, des
 	if !ok || spec.FallbackMode == "" {
 		return nil, "", err
 	}
-	visited := map[string]bool{desiredMode: true}
+	chain, chainErr := m.registry.FallbackChain(desiredMode)
+	if chainErr != nil {
+		return nil, "", fmt.Errorf("create backend for mode %q: %w", desiredMode, chainErr)
+	}
 	var lastErr error
-	fallbackMode := spec.FallbackMode
-	for cur := spec.FallbackMode; cur != ""; {
-		if visited[cur] {
-			return nil, "", fmt.Errorf("create backend for mode %q: fallback %q: %w", desiredMode, cur, backend.ErrFallbackCycle)
-		}
-		visited[cur] = true
-		fallbackMode = cur
-		fbSpec, ok := m.registry.Spec(cur)
-		if !ok {
-			return nil, "", fmt.Errorf("create backend for mode %q: fallback mode %q: %w", desiredMode, cur, backend.ErrUnknownMode)
-		}
-		fbBe, ferr := m.newBackend(cur)
+	fallbackMode := ""
+	for _, fbSpec := range chain {
+		fallbackMode = fbSpec.Name
+		fbBe, ferr := m.newBackend(fbSpec.Name)
 		if ferr == nil {
 			if cerr := fbBe.Create(slot, caps); cerr == nil {
 				return fbBe, err.Error(), nil
@@ -373,9 +368,8 @@ func (m *Manager) createBackendWithFallback(slot int, caps model.ClientCaps, des
 			}
 		}
 		lastErr = ferr
-		cur = fbSpec.FallbackMode
 	}
-	return nil, "", fmt.Errorf("%s failed (%w); %s fallback failed (%v)", desiredMode, err, fallbackMode, lastErr)
+	return nil, "", fmt.Errorf("%s failed (%w); %s fallback failed (%w)", desiredMode, err, fallbackMode, lastErr)
 }
 
 func (m *Manager) allocSessionIDLocked() (uint32, error) {

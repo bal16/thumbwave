@@ -20,8 +20,8 @@ const (
 	controlWriteTimeout = 2 * time.Second
 )
 
-// fallbackModeRegistry serves sessions constructed without a Manager.
-var fallbackModeRegistry = backend.DefaultModeRegistry()
+// defaultModeRegistry serves sessions constructed without a Manager.
+var defaultModeRegistry = backend.DefaultModeRegistry()
 
 // Session represents one active client connection bound to a Player Slot and Backend.
 type Session struct {
@@ -98,15 +98,11 @@ func (s *Session) modeRegistry() *backend.Registry {
 	if s.mgr != nil && s.mgr.registry != nil {
 		return s.mgr.registry
 	}
-	return fallbackModeRegistry
-}
-
-func (s *Session) specForMode(mode string) (backend.ModeSpec, bool) {
-	return s.modeRegistry().Spec(mode)
+	return defaultModeRegistry
 }
 
 func (s *Session) usesDSU() bool {
-	spec, ok := s.specForMode(s.Mode())
+	spec, ok := s.modeRegistry().Spec(s.Mode())
 	return ok && spec.UsesDSU
 }
 
@@ -147,7 +143,7 @@ func (s *Session) SetMode(mode string) {
 	s.modeMu.Lock()
 	s.mode = mode
 	s.modeMu.Unlock()
-	spec, ok := s.specForMode(mode)
+	spec, ok := s.modeRegistry().Spec(mode)
 	s.setMotionSlotConnected(ok && spec.UsesDSU)
 }
 
@@ -169,7 +165,7 @@ func (s *Session) SyncProfile(mode string, motionEnabled bool, targetHz uint16, 
 }
 
 func (s *Session) writeMotionAndProfileSync(effectiveMode string, motionEnabled bool, targetHz uint16, syncPayload json.RawMessage) error {
-	spec, ok := s.specForMode(effectiveMode)
+	spec, ok := s.modeRegistry().Spec(effectiveMode)
 	enabled := ok && motionEnabled && spec.MotionEnabled
 	if err := writeControlBounded(s.nc, transport.SetMotionConfig{
 		Enabled:  enabled,
@@ -201,7 +197,7 @@ func (s *Session) SwitchMode(targetMode string) error {
 	}
 
 	curBackend := s.currentBackendName()
-	targetSpec, known := s.specForMode(targetMode)
+	targetSpec, known := s.modeRegistry().Spec(targetMode)
 	if !known {
 		if err := writeControlBounded(s.nc, transport.ModeChanged{
 			ActiveMode: s.Mode(),
@@ -305,7 +301,7 @@ func (s *Session) SwitchMode(targetMode string) error {
 	}); err != nil {
 		return fmt.Errorf("write ModeChanged(switching=false): %w", err)
 	}
-	if spec, ok := s.specForMode(effective); ok && spec.HasLightbar {
+	if spec, ok := s.modeRegistry().Spec(effective); ok && spec.HasLightbar {
 		if addr := s.udpCipher.RemoteAddr(); addr != nil {
 			s.flushCachedLightbar(addr, true)
 		}
