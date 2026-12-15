@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bal16/thumbwave/host/internal/control"
+	"github.com/bal16/thumbwave/host/internal/doctor"
 	"github.com/bal16/thumbwave/host/internal/profile"
 	"github.com/bal16/thumbwave/host/internal/session"
 )
@@ -119,5 +120,36 @@ func TestRunDynamicCompleteOnline(t *testing.T) {
 	}
 	if devOut.String() != "dev1\ndev2\n" {
 		t.Fatalf("devices stdout = %q", devOut.String())
+	}
+}
+
+func TestRunVersionAndCompletionDispatch(t *testing.T) {
+	for _, flagArg := range []string{"-version", "--version"} {
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{flagArg}, &stdout, &stderr, doctor.Probe{}); code != 0 {
+			t.Fatalf("%s code = %d, want 0 (stderr=%q)", flagArg, code, stderr.String())
+		}
+		if stdout.String() != "thumbwavectl dev\n" {
+			t.Fatalf("%s stdout = %q, want %q", flagArg, stdout.String(), "thumbwavectl dev\n")
+		}
+	}
+
+	for _, shell := range []string{"bash", "zsh"} {
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"completion", shell}, &stdout, &stderr, doctor.Probe{}); code != 0 {
+			t.Fatalf("completion %s code = %d, want 0", shell, code)
+		}
+		if stdout.Len() == 0 {
+			t.Fatalf("completion %s produced empty output", shell)
+		}
+	}
+
+	missingSock := filepath.Join(t.TempDir(), "missing.sock")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-socket", missingSock, "__complete", "profiles"}, &stdout, &stderr, doctor.Probe{}); code != 0 {
+		t.Fatalf("__complete profiles offline code = %d, want 0", code)
+	}
+	if stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Fatalf("__complete offline expected silent output, got stdout=%q stderr=%q", stdout.String(), stderr.String())
 	}
 }

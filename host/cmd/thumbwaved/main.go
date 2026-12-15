@@ -37,13 +37,9 @@ func parseLogLevel(raw string) (slog.Level, error) {
 }
 
 func main() {
-	if os.Geteuid() == 0 {
-		fmt.Fprintln(os.Stderr, "thumbwaved must not run as root; grant /dev/uinput access via udev rules")
-		os.Exit(1)
-	}
-
 	var cfg DaemonConfig
 	var logLevelStr string
+	var showVersion bool
 	flag.StringVar(&cfg.HostName, "name", "", "host display name (defaults to OS hostname)")
 	flag.StringVar(&cfg.TCPAddr, "tcp", defaultTCPAddr, "TCP control listen address")
 	flag.StringVar(&cfg.UDPAddr, "udp", defaultUDPAddr, "UDP data listen address")
@@ -53,7 +49,18 @@ func main() {
 	flag.BoolVar(&cfg.DisableMDNS, "no-mdns", false, "disable mDNS advertisement")
 	flag.StringVar(&logLevelStr, "log-level", "info", "log level: debug, info, warn, error")
 	flag.IntVar(&cfg.MaxSlots, "max-slots", session.DefaultMaxSlots, "maximum concurrent player slots (1..4)")
+	flag.BoolVar(&showVersion, "version", false, "print version and exit")
 	flag.Parse()
+
+	if showVersion {
+		_, _ = fmt.Fprint(os.Stdout, formatVersion("thumbwaved", version))
+		os.Exit(0)
+	}
+
+	if os.Geteuid() == 0 {
+		fmt.Fprintln(os.Stderr, "thumbwaved must not run as root; grant /dev/uinput access via udev rules")
+		os.Exit(1)
+	}
 
 	if err := validateMaxSlots(cfg.MaxSlots); err != nil {
 		fmt.Fprintln(os.Stderr, err)

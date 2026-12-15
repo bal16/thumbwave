@@ -28,12 +28,17 @@ func run(args []string, stdout, stderr io.Writer, probe doctor.Probe) int {
 	fs := flag.NewFlagSet("thumbwavectl", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	sockPath := fs.String("socket", "", "path to thumbwaved Unix socket")
+	showVersion := fs.Bool("version", false, "print version and exit")
 	fs.Usage = func() {
-		_, _ = fmt.Fprintln(stderr, "Usage: thumbwavectl [-socket path] <pair|status|devices|revoke <id>|profile <list|use|create|delete>|doctor>")
+		_, _ = fmt.Fprintln(stderr, "Usage: thumbwavectl [-socket path] [-version] <pair|status|devices|revoke <id>|profile <list|use|create|delete>|doctor|completion <bash|zsh>>")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if *showVersion {
+		_, _ = fmt.Fprint(stdout, formatVersion("thumbwavectl", version))
+		return 0
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
@@ -41,17 +46,22 @@ func run(args []string, stdout, stderr io.Writer, probe doctor.Probe) int {
 		return 2
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	if rest[0] == "doctor" {
+	switch rest[0] {
+	case "doctor":
 		rep := doctor.Run(probe)
 		rep.Format(stdout)
 		if rep.HasFailures() {
 			return 1
 		}
 		return 0
+	case "completion":
+		return runCompletion(rest[1:], stdout, stderr)
+	case "__complete":
+		return runDynamicComplete(rest[1:], *sockPath, stdout, stderr)
 	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 
 	client := control.NewClient(*sockPath)
 	switch rest[0] {
