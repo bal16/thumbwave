@@ -527,9 +527,10 @@ func TestDaemonProfileAttachAndLiveSwitch(t *testing.T) {
 		t.Fatalf("expected ProfileSync, got %T", attachPS)
 	}
 
-	// Live switch via control API -> emits ModeChanged + SetMotionConfig{Enabled:true} + ProfileSync without dropping session.
-	if _, err := ctl.UseProfile(context.Background(), "eden-motion"); err != nil {
-		t.Fatalf("UseProfile(eden-motion): %v", err)
+	// Live switch via control API targeted at slot 0 -> emits ModeChanged + SetMotionConfig{Enabled:true} + ProfileSync without dropping session.
+	slot0 := 0
+	if _, err := ctl.UseProfile(context.Background(), "eden-motion", &slot0); err != nil {
+		t.Fatalf("UseProfile(eden-motion, slot0): %v", err)
 	}
 	_, liveMode, err := nc.ReadControl()
 	if err != nil {
@@ -586,8 +587,8 @@ func TestDaemonAttachesDualSenseFromActiveProfile(t *testing.T) {
 	defer func() { _ = d.Shutdown(context.Background()) }()
 
 	ctl := control.NewClient(sock)
-	if _, err := ctl.UseProfile(context.Background(), "dualsense"); err != nil {
-		t.Fatalf("UseProfile(dualsense): %v", err)
+	if _, err := ctl.UseProfile(context.Background(), "dualsense", nil); err != nil {
+		t.Fatalf("UseProfile(dualsense, nil): %v", err)
 	}
 	pairResp, err := ctl.Pair(context.Background())
 	if err != nil {

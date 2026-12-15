@@ -46,7 +46,7 @@ type Config struct {
 	PingInterval    time.Duration
 	Demuxer         *UDPDemuxer
 	MotionSink      backend.MotionSink
-	OnProfileSelect func(selectID string)
+	OnProfileSelect func(sess *Session, selectID string)
 }
 
 // Manager owns Player Slots, active client sessions, and session superseding.
@@ -58,7 +58,7 @@ type Manager struct {
 	pingInterval    time.Duration
 	demuxer         *UDPDemuxer
 	motionSink      backend.MotionSink
-	onProfileSelect func(selectID string)
+	onProfileSelect func(sess *Session, selectID string)
 
 	mu       sync.Mutex
 	closed   bool
@@ -233,6 +233,7 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 			sess.playerLED = superseded.playerLED
 		}
 		superseded.lightbarMu.Unlock()
+		sess.SetProfileID(superseded.ProfileID())
 	}
 
 	// Hold sess.mu across publication until goroutines start so concurrent Close/supersede
@@ -409,6 +410,19 @@ func (m *Manager) ActiveSessions() int {
 		}
 	}
 	return count
+}
+
+// Sessions returns a snapshot of active sessions in slot order.
+func (m *Manager) Sessions() []*Session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]*Session, 0, len(m.slots))
+	for _, s := range m.slots {
+		if s != nil {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // SessionBySlot returns the active session at slot, or nil if out of range or empty.

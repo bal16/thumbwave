@@ -153,11 +153,37 @@ func runProfile(ctx context.Context, args []string, client *control.Client, stdo
 		return 0
 
 	case "use":
-		if len(args) != 2 || args[1] == "" {
-			_, _ = fmt.Fprintln(stderr, "Usage: thumbwavectl profile use <id>")
+		ufs := flag.NewFlagSet("profile use", flag.ContinueOnError)
+		ufs.SetOutput(stderr)
+		slotFlag := ufs.Int("slot", 0, "player slot 1..4 (omit: default for newly attaching sessions)")
+		ufs.Usage = func() {
+			_, _ = fmt.Fprintln(stderr, "Usage: thumbwavectl profile use [-slot 1..4] <id>")
+			ufs.PrintDefaults()
+		}
+		if err := ufs.Parse(args[1:]); err != nil {
 			return 2
 		}
-		p, err := client.UseProfile(ctx, args[1])
+		slotProvided := false
+		ufs.Visit(func(f *flag.Flag) {
+			if f.Name == "slot" {
+				slotProvided = true
+			}
+		})
+		rest := ufs.Args()
+		if len(rest) != 1 || rest[0] == "" {
+			ufs.Usage()
+			return 2
+		}
+		var slot *int
+		if slotProvided {
+			if *slotFlag < 1 || *slotFlag > 4 {
+				_, _ = fmt.Fprintf(stderr, "error: -slot must be 1..4, got %d\n", *slotFlag)
+				return 2
+			}
+			zeroBased := *slotFlag - 1
+			slot = &zeroBased
+		}
+		p, err := client.UseProfile(ctx, rest[0], slot)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
 			return 1

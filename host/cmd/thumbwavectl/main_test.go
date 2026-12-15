@@ -16,12 +16,13 @@ import (
 )
 
 type fakeControlAPI struct {
-	pairResp   control.PairResponse
-	statusResp control.StatusResponse
-	devices    []session.TrustedDevice
-	revokedID  string
-	revokeOK   bool
-	profiles   *profile.Store
+	pairResp    control.PairResponse
+	statusResp  control.StatusResponse
+	devices     []session.TrustedDevice
+	revokedID   string
+	revokeOK    bool
+	profiles    *profile.Store
+	lastUseSlot *int
 }
 
 func (f *fakeControlAPI) CreatePair() (control.PairResponse, error) { return f.pairResp, nil }
@@ -37,7 +38,15 @@ func (f *fakeControlAPI) ListProfiles() (string, []profile.Profile) {
 	}
 	return f.profiles.Active().ID, f.profiles.List()
 }
-func (f *fakeControlAPI) UseProfile(id string) (profile.Profile, error) {
+func (f *fakeControlAPI) UseProfile(id string, slot *int) (profile.Profile, error) {
+	f.lastUseSlot = slot
+	if slot != nil {
+		p, ok := f.profiles.Get(id)
+		if !ok {
+			return profile.Profile{}, profile.ErrNotFound
+		}
+		return p, nil
+	}
 	return f.profiles.Use(id)
 }
 func (f *fakeControlAPI) CreateProfile(p profile.Profile) (profile.Profile, error) {
@@ -239,5 +248,48 @@ func TestProfileCreateModeValidationAndHelp(t *testing.T) {
 	}
 	if !strings.Contains(errBuf.String(), "mode: generic, generic_dsu, dualsense") {
 		t.Fatalf("help stderr = %q, want mode list from registry", errBuf.String())
+	}
+}
+
+func TestProfileUseSlotFlag(t *testing.T) {
+	store, err := profile.OpenStore(filepath.Join(t.TempDir(), "profiles.json"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	api := &fakeControlAPI{profiles: store}
+	sock := startTestServer(t, api)
+
+	var out, errBuf bytes.Buffer
+	code := run([]string{"-socket", sock, "profile", "use", "-slot", "2", "eden-motion"}, &out, &errBuf, healthyProbe())
+	if code != 0 {
+		t.Fatalf("profile use -slot 2 exit = %d, stderr=%s", code, errBuf.String())
+	}
+	if api.lastUseSlot == nil || *api.lastUseSlot != 1 {
+		t.Fatalf("lastUseSlot = %v, want 1 (0-based for --slot 2)", api.lastUseSlot)
+	}
+	if store.Active().ID != profile.DefaultProfileID {
+		t.Fatalf("global active after slot use = %q, want %q unchanged", store.Active().ID, profile.DefaultProfileID)
+	}
+
+	for _, bad := range []string{"0", "5"} {
+		out.Reset()
+		errBuf.Reset()
+		code = run([]string{"-socket", sock, "profile", "use", "-slot", bad, "eden-motion"}, &out, &errBuf, healthyProbe())
+		if code != 2 {
+			t.Fatalf("profile use -slot %s exit = %d, want 2 (stderr=%s)", bad, code, errBuf.String())
+		}
+		if !strings.Contains(errBuf.String(), "slot") {
+			t.Fatalf("profile use -slot %s stderr = %q, want slot range error", bad, errBuf.String())
+		}
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	code = run([]string{"-socket", sock, "profile", "use", "eden-motion"}, &out, &errBuf, healthyProbe())
+	if code != 0 {
+		t.Fatalf("profile use (no slot) exit = %d, stderr=%s", code, errBuf.String())
+	}
+	if api.lastUseSlot != nil {
+		t.Fatalf("lastUseSlot = %v, want nil without --slot", *api.lastUseSlot)
 	}
 }

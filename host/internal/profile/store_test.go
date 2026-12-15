@@ -159,3 +159,38 @@ func TestStoreValidationAndImmutability(t *testing.T) {
 		t.Fatalf("Create(hz>200) err = %v, want ErrInvalidProfile", err)
 	}
 }
+
+func TestStoreSyncPayloadForSelectsProfileByID(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "profiles.json")
+	st, err := profile.OpenStore(path)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+
+	got := st.SyncPayloadFor("eden-motion")
+	if got.Active.ID != "eden-motion" || got.Active.Mode != profile.ModeGenericDSU {
+		t.Fatalf("SyncPayloadFor(eden-motion).Active = %+v, want eden-motion/generic_dsu", got.Active)
+	}
+	if len(got.Profiles) != 5 {
+		t.Fatalf("SyncPayloadFor(eden-motion).Profiles len = %d, want 5 built-ins", len(got.Profiles))
+	}
+
+	raw, err := st.MarshalSyncPayloadFor("cemu-motion")
+	if err != nil {
+		t.Fatalf("MarshalSyncPayloadFor: %v", err)
+	}
+	var decoded profile.SyncPayload
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("unmarshal SyncPayloadFor JSON: %v", err)
+	}
+	if decoded.Active.ID != "cemu-motion" {
+		t.Fatalf("decoded Active.ID = %q, want cemu-motion", decoded.Active.ID)
+	}
+
+	if got := st.SyncPayloadFor("missing-id"); got.Active.ID != profile.DefaultProfileID {
+		t.Fatalf("SyncPayloadFor(missing).Active.ID = %q, want fallback default %q", got.Active.ID, profile.DefaultProfileID)
+	}
+	if got := st.SyncPayloadFor(""); got.Active.ID != profile.DefaultProfileID {
+		t.Fatalf("SyncPayloadFor(\"\").Active.ID = %q, want fallback default %q", got.Active.ID, profile.DefaultProfileID)
+	}
+}

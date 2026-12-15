@@ -39,7 +39,7 @@ type Session struct {
 	switchMu        sync.Mutex
 	registry        *backend.Registry
 	motionSink      backend.MotionSink
-	onProfileSelect func(selectID string)
+	onProfileSelect func(sess *Session, selectID string)
 	udpCipher       *transport.UDPCipher
 	demuxer         *UDPDemuxer
 	watchdogTimeout time.Duration
@@ -71,8 +71,9 @@ type Session struct {
 	lightbar        [3]uint8
 	playerLED       uint8
 
-	modeMu sync.RWMutex
-	mode   string
+	modeMu    sync.RWMutex
+	mode      string
+	profileID string
 
 	mu         sync.Mutex
 	closing    bool
@@ -145,6 +146,21 @@ func (s *Session) SetMode(mode string) {
 	s.modeMu.Unlock()
 	spec, ok := s.modeRegistry().Spec(mode)
 	s.setMotionSlotConnected(ok && spec.UsesDSU)
+}
+
+// ProfileID returns this slot's selected profile ID, preserved across
+// superseding reconnects on the same Player Slot.
+func (s *Session) ProfileID() string {
+	s.modeMu.RLock()
+	defer s.modeMu.RUnlock()
+	return s.profileID
+}
+
+// SetProfileID updates this slot's selected profile ID.
+func (s *Session) SetProfileID(id string) {
+	s.modeMu.Lock()
+	s.profileID = id
+	s.modeMu.Unlock()
 }
 
 // SyncProfile clamps the profile's mode to the currently active backend without swapping
@@ -629,7 +645,7 @@ func (s *Session) controlReader() {
 					SelectID string `json:"select_id"`
 				}
 				if json.Unmarshal(req.Profile, &sel) == nil && sel.SelectID != "" {
-					go s.onProfileSelect(sel.SelectID)
+					go s.onProfileSelect(s, sel.SelectID)
 				}
 			}
 		}

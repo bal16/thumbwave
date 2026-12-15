@@ -917,7 +917,7 @@ func TestSessionApplyProfileAndClientProfileSelect(t *testing.T) {
 		BackendFactory: func(string) backend.Backend { return fakeBe },
 		Demuxer:        demuxer,
 		MotionSink:     sink,
-		OnProfileSelect: func(selectID string) {
+		OnProfileSelect: func(_ *Session, selectID string) {
 			selectedCh <- selectID
 		},
 	})
@@ -1659,5 +1659,103 @@ func TestSupersedeMidSwitchNilBackendRecreatesBackend(t *testing.T) {
 	}
 	if mgr.ActiveSessions() != 1 {
 		t.Fatalf("ActiveSessions = %d, want 1", mgr.ActiveSessions())
+	}
+}
+
+func TestSupersedePreservesProfileID(t *testing.T) {
+	hostKey, _ := transport.GenerateStaticKeypair(nil)
+	clientKey, _ := transport.GenerateStaticKeypair(nil)
+	demuxer, srvUDP := newTestUDPServer(t)
+
+	mgr, err := NewManager(Config{
+		BackendFactory:  func(string) backend.Backend { return backend.NewFake("generic", 16) },
+		Demuxer:         demuxer,
+		WatchdogTimeout: 2 * time.Second,
+		PingInterval:    500 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Close()
+
+	sess1, _ := attachTestClient(t, mgr, srvUDP, hostKey, clientKey)
+	sess1.SetProfileID("eden-motion")
+
+	sess2, _ := attachTestClient(t, mgr, srvUDP, hostKey, clientKey)
+	if sess2.Slot() != sess1.Slot() {
+		t.Fatalf("superseded slot = %d, want %d", sess2.Slot(), sess1.Slot())
+	}
+	if got := sess2.ProfileID(); got != "eden-motion" {
+		t.Fatalf("superseded ProfileID = %q, want eden-motion preserved across reconnect", got)
+	}
+}
+
+func TestMultiSlotProfileSwitchIsolation(t *testing.T) {
+	hostKey, _ := transport.GenerateStaticKeypair(nil)
+	clientKeyA, _ := transport.GenerateStaticKeypair(nil)
+	clientKeyB, _ := transport.GenerateStaticKeypair(nil)
+	sink := newFakeMotionSink()
+	demuxer, srvUDP := newTestUDPServer(t)
+
+	mgr, err := NewManager(Config{
+		BackendFactory: func(mode string) backend.Backend {
+			if mode == "dualsense" {
+				return backend.NewFake("dualsense", 16)
+			}
+			return backend.NewFake("generic", 16)
+		},
+		Demuxer:         demuxer,
+		MotionSink:      sink,
+		WatchdogTimeout: 2 * time.Second,
+		PingInterval:    500 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Close()
+
+	sessA, cliA := attachTestClientWithMode(t, mgr, srvUDP, hostKey, clientKeyA, "generic")
+	sessA.SetProfileID("default-generic")
+	sessB, _ := attachTestClientWithMode(t, mgr, srvUDP, hostKey, clientKeyB, "dualsense")
+	sessB.SetProfileID("dualsense")
+
+	if sessA.Slot() == sessB.Slot() {
+		t.Fatalf("slots must differ, both = %d", sessA.Slot())
+	}
+	if mgr.ActiveSessions() != 2 {
+		t.Fatalf("ActiveSessions = %d, want 2", mgr.ActiveSessions())
+	}
+	if sessA.Mode() != "generic" || sessB.Mode() != "dualsense" {
+		t.Fatalf("modes A=%q B=%q, want generic/dualsense", sessA.Mode(), sessB.Mode())
+	}
+	backendB := sessB.currentBackend()
+
+	// Switch only slot A to generic_dsu; drain its 3 control messages.
+	syncRaw := json.RawMessage(`{"active":{"id":"eden-motion","mode":"generic_dsu"},"profiles":[]}`)
+	errCh := make(chan error, 1)
+	go func() { errCh <- sessA.ApplyProfile("generic_dsu", true, 100, syncRaw) }()
+	for range 3 {
+		if _, _, err := cliA.nc.ReadControl(); err != nil {
+			t.Fatalf("client A ReadControl during ApplyProfile: %v", err)
+		}
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("sessA.ApplyProfile: %v", err)
+	}
+
+	if sessA.Mode() != "generic_dsu" || sessA.ProfileID() != "default-generic" {
+		t.Fatalf("sessA mode=%q profile=%q, want generic_dsu/default-generic", sessA.Mode(), sessA.ProfileID())
+	}
+	if !sink.isConnected(sessA.Slot()) || sink.isConnected(sessB.Slot()) {
+		t.Fatalf("DSU connected A=%v B=%v, want true/false", sink.isConnected(sessA.Slot()), sink.isConnected(sessB.Slot()))
+	}
+	if sessB.Mode() != "dualsense" || sessB.ProfileID() != "dualsense" {
+		t.Fatalf("sessB disturbed: mode=%q profile=%q, want dualsense/dualsense", sessB.Mode(), sessB.ProfileID())
+	}
+	if sessB.currentBackend() != backendB {
+		t.Fatal("sessB backend was replaced by slot A switch")
+	}
+	if fb, ok := backendB.(*backend.Fake); ok && fb.Closed() {
+		t.Fatal("sessB backend was closed by slot A switch")
 	}
 }

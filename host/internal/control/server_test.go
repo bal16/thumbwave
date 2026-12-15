@@ -41,7 +41,7 @@ func (s *stubAPI) ListProfiles() (string, []profile.Profile) {
 	}
 	return s.profiles.Active().ID, s.profiles.List()
 }
-func (s *stubAPI) UseProfile(id string) (profile.Profile, error) {
+func (s *stubAPI) UseProfile(id string, _ *int) (profile.Profile, error) {
 	return s.profiles.Use(id)
 }
 func (s *stubAPI) CreateProfile(p profile.Profile) (profile.Profile, error) {

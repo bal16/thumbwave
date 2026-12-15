@@ -158,7 +158,7 @@ func TestClientProfileCRUDAndErrors(t *testing.T) {
 		t.Fatalf("created = %+v", created)
 	}
 
-	if _, err := client.UseProfile(ctx, "metroid"); err != nil {
+	if _, err := client.UseProfile(ctx, "metroid", nil); err != nil {
 		t.Fatalf("UseProfile: %v", err)
 	}
 	if err := client.DeleteProfile(ctx, "eden-motion"); !errors.Is(err, control.ErrBuiltInProfile) {

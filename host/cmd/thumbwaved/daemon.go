@@ -47,6 +47,9 @@ type DaemonConfig struct {
 	StateDir    string
 	ProfilePath string
 	DisableMDNS bool
+	// MaxSlots bounds concurrent Player Slots (1..4, thumbwaved
+	// validates at startup). Zero defaults to session.DefaultMaxSlots.
+	MaxSlots int
 	// BackendFactory optionally overrides Registry backend creation.
 	BackendFactory func(mode string) backend.Backend
 	// Registry supplies mode metadata and backend constructors.
@@ -245,12 +248,11 @@ func (d *Daemon) Start() (retErr error) {
 	mgr, err := session.NewManager(session.Config{
 		BackendFactory: d.cfg.BackendFactory,
 		Registry:       d.modeRegistry(),
+		MaxSlots:       d.cfg.MaxSlots,
 		Demuxer:        d.demuxer,
 		MotionSink:     motionSink,
-		OnProfileSelect: func(selectID string) {
-			if _, err := d.UseProfile(selectID); err != nil {
-				d.logger.Warn("client profile select rejected", "profile_id", selectID, "err", err)
-			}
+		OnProfileSelect: func(sess *session.Session, selectID string) {
+			d.useProfileForSession(sess, selectID)
 		},
 	})
 	if err != nil {
@@ -427,13 +429,31 @@ func (d *Daemon) ListProfiles() (string, []profile.Profile) {
 	return d.profiles.Active().ID, d.profiles.List()
 }
 
-// UseProfile implements control.API.
-func (d *Daemon) UseProfile(id string) (profile.Profile, error) {
+// UseProfile implements control.API. With a slot it activates the
+// profile on that Player Slot only; without one it updates the global
+// default for newly attaching slots only and leaves connected
+// sessions untouched.
+func (d *Daemon) UseProfile(id string, slot *int) (profile.Profile, error) {
+	if slot != nil {
+		p, ok := d.profiles.Get(id)
+		if !ok {
+			return profile.Profile{}, fmt.Errorf("use profile %q: %w", id, profile.ErrNotFound)
+		}
+		if d.sessions == nil {
+			return profile.Profile{}, fmt.Errorf("use profile %q for slot %d: %w", id, *slot, session.ErrSlotUnavailable)
+		}
+		sess := d.sessions.SessionBySlot(*slot)
+		if sess == nil {
+			return profile.Profile{}, fmt.Errorf("use profile %q for slot %d: %w", id, *slot, session.ErrSlotUnavailable)
+		}
+		d.useProfileForSession(sess, p.ID)
+		d.logger.Info("profile activated for slot", "slot", *slot, "profile_id", p.ID, "mode", p.Mode)
+		return p, nil
+	}
 	p, err := d.profiles.Use(id)
 	if err != nil {
 		return profile.Profile{}, err
 	}
-	d.broadcastActiveProfile(p)
 	d.logger.Info("profile activated", "profile_id", p.ID, "mode", p.Mode)
 	return p, nil
 }
@@ -444,7 +464,7 @@ func (d *Daemon) CreateProfile(p profile.Profile) (profile.Profile, error) {
 	if err != nil {
 		return profile.Profile{}, err
 	}
-	d.broadcastActiveProfile(d.profiles.Active())
+	d.refreshSessionProfiles("")
 	return created, nil
 }
 
@@ -453,24 +473,64 @@ func (d *Daemon) DeleteProfile(id string) error {
 	if err := d.profiles.Delete(id); err != nil {
 		return err
 	}
-	d.broadcastActiveProfile(d.profiles.Active())
+	d.refreshSessionProfiles(id)
 	return nil
 }
 
-func (d *Daemon) broadcastActiveProfile(p profile.Profile) {
+// useProfileForSession applies profile id to one session without
+// changing the global active profile or any other slot.
+func (d *Daemon) useProfileForSession(sess *session.Session, id string) {
+	p, ok := d.profiles.Get(id)
+	if !ok {
+		d.logger.Warn("profile select rejected", "profile_id", id, "slot", sess.Slot())
+		return
+	}
+	sess.SetProfileID(p.ID)
+	syncRaw, err := d.profiles.MarshalSyncPayloadFor(p.ID)
+	if err != nil {
+		d.logger.Warn("marshal profile sync failed", "profile_id", p.ID, "err", err)
+		return
+	}
+	if err := sess.ApplyProfile(p.Mode, p.Motion.Enabled, p.Motion.TargetHz, syncRaw); err != nil {
+		d.logger.Warn("apply profile failed", "profile_id", p.ID, "slot", sess.Slot(), "err", err)
+	}
+}
+
+// refreshSessionProfiles re-sends each session its own profile (with
+// an up-to-date profile list). Sessions whose profile was deleted
+// (deletedID) fall back to the default profile.
+func (d *Daemon) refreshSessionProfiles(deletedID string) {
 	if d.sessions == nil {
 		return
 	}
-	syncRaw, err := d.profiles.MarshalSyncPayload()
-	if err != nil {
-		return
+	for _, sess := range d.sessions.Sessions() {
+		pid := sess.ProfileID()
+		if deletedID != "" && pid == deletedID {
+			pid = profile.DefaultProfileID
+		}
+		p, ok := d.profiles.Get(pid)
+		if !ok {
+			p = d.profiles.Active()
+		}
+		sess.SetProfileID(p.ID)
+		syncRaw, err := d.profiles.MarshalSyncPayloadFor(p.ID)
+		if err != nil {
+			continue
+		}
+		_ = sess.SyncProfile(p.Mode, p.Motion.Enabled, p.Motion.TargetHz, syncRaw)
 	}
-	d.sessions.BroadcastProfile(p.Mode, p.Motion.Enabled, p.Motion.TargetHz, syncRaw)
 }
 
-func (d *Daemon) applyActiveProfileToSession(sess *session.Session) {
-	p := d.profiles.Active()
-	syncRaw, err := d.profiles.MarshalSyncPayload()
+// applyProfileToSession syncs the session's own selected profile
+// (falling back to the global active profile), preserving per-slot
+// selection across reconnects.
+func (d *Daemon) applyProfileToSession(sess *session.Session) {
+	p, ok := d.profiles.Get(sess.ProfileID())
+	if !ok {
+		p = d.profiles.Active()
+		sess.SetProfileID(p.ID)
+	}
+	syncRaw, err := d.profiles.MarshalSyncPayloadFor(p.ID)
 	if err != nil {
 		return
 	}
@@ -690,7 +750,10 @@ func (d *Daemon) handleTCPConn(conn net.Conn) {
 		_ = sess.Close()
 		return
 	}
-	d.applyActiveProfileToSession(sess)
+	if sess.ProfileID() == "" {
+		sess.SetProfileID(activeProfile.ID)
+	}
+	d.applyProfileToSession(sess)
 	sessLog := connLog.With(
 		"slot", sess.Slot(),
 		"session_id", sess.ID(),

@@ -47,7 +47,7 @@ type API interface {
 	ListDevices() []session.TrustedDevice
 	RevokeDevice(id string) (bool, error)
 	ListProfiles() (string, []profile.Profile)
-	UseProfile(id string) (profile.Profile, error)
+	UseProfile(id string, slot *int) (profile.Profile, error)
 	CreateProfile(p profile.Profile) (profile.Profile, error)
 	DeleteProfile(id string) error
 }
@@ -158,13 +158,14 @@ func NewServer(sockPath string, api API) (*Server, error) {
 	mux.HandleFunc("PUT /v1/profiles/active", func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 64*1024)
 		var req struct {
-			ID string `json:"id"`
+			ID   string `json:"id"`
+			Slot *int   `json:"slot,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ID == "" {
 			writeJSONError(w, http.StatusBadRequest, "missing profile id")
 			return
 		}
-		active, err := api.UseProfile(req.ID)
+		active, err := api.UseProfile(req.ID, req.Slot)
 		if err != nil {
 			writeProfileError(w, err)
 			return
@@ -228,6 +229,8 @@ func writeProfileError(w http.ResponseWriter, err error) {
 		writeJSONError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, profile.ErrInvalidProfile):
 		writeJSONError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, session.ErrSlotUnavailable):
+		writeJSONError(w, http.StatusConflict, err.Error())
 	default:
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 	}

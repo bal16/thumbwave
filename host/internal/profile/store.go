@@ -309,10 +309,20 @@ func (s *Store) Delete(id string) error {
 }
 
 func (s *Store) SyncPayload() SyncPayload {
+	return s.SyncPayloadFor(s.activeID)
+}
+
+// SyncPayloadFor encodes the profile with the given ID as the active
+// profile (used for per-slot ProfileSync), falling back to the global
+// active profile when id is empty or unknown.
+func (s *Store) SyncPayloadFor(id string) SyncPayload {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	active, ok := s.getLocked(s.activeID)
+	active, ok := s.getLocked(id)
+	if !ok {
+		active, ok = s.getLocked(s.activeID)
+	}
 	if !ok {
 		active = s.builtins[0]
 	}
@@ -339,7 +349,12 @@ func (s *Store) SyncPayload() SyncPayload {
 }
 
 func (s *Store) MarshalSyncPayload() (json.RawMessage, error) {
-	b, err := json.Marshal(s.SyncPayload())
+	return s.MarshalSyncPayloadFor(s.Active().ID)
+}
+
+// MarshalSyncPayloadFor marshals SyncPayloadFor(id).
+func (s *Store) MarshalSyncPayloadFor(id string) (json.RawMessage, error) {
+	b, err := json.Marshal(s.SyncPayloadFor(id))
 	if err != nil {
 		return nil, fmt.Errorf("marshal profile sync: %w", err)
 	}

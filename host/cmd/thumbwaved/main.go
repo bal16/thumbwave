@@ -10,7 +10,16 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/bal16/thumbwave/host/internal/session"
 )
+
+func validateMaxSlots(n int) error {
+	if n < 1 || n > session.DefaultMaxSlots {
+		return fmt.Errorf("-max-slots must be 1..%d, got %d", session.DefaultMaxSlots, n)
+	}
+	return nil
+}
 
 func parseLogLevel(raw string) (slog.Level, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
@@ -43,7 +52,13 @@ func main() {
 	flag.StringVar(&cfg.StateDir, "state-dir", "", "directory for host key and trusted devices")
 	flag.BoolVar(&cfg.DisableMDNS, "no-mdns", false, "disable mDNS advertisement")
 	flag.StringVar(&logLevelStr, "log-level", "info", "log level: debug, info, warn, error")
+	flag.IntVar(&cfg.MaxSlots, "max-slots", session.DefaultMaxSlots, "maximum concurrent player slots (1..4)")
 	flag.Parse()
+
+	if err := validateMaxSlots(cfg.MaxSlots); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 
 	level, err := parseLogLevel(logLevelStr)
 	if err != nil {

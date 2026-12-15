@@ -21,6 +21,7 @@ var (
 	ErrProfileNotFound = errors.New("profile not found")
 	ErrProfileExists   = errors.New("profile already exists")
 	ErrBuiltInProfile  = errors.New("built-in profile is immutable")
+	ErrSlotUnavailable = errors.New("no active session at slot")
 )
 
 // Client talks to thumbwaved over the local HTTP/JSON Unix domain socket.
@@ -87,12 +88,18 @@ func (c *Client) ListProfiles(ctx context.Context) (ProfilesResponse, error) {
 	return resp, nil
 }
 
-func (c *Client) UseProfile(ctx context.Context, id string) (profile.Profile, error) {
+// UseProfile activates id globally (slot nil: default for newly
+// attaching slots only) or on one Player Slot (slot 0-based).
+func (c *Client) UseProfile(ctx context.Context, id string, slot *int) (profile.Profile, error) {
 	if id == "" {
 		return profile.Profile{}, fmt.Errorf("use profile: empty id")
 	}
+	body := map[string]any{"id": id}
+	if slot != nil {
+		body["slot"] = *slot
+	}
 	var resp profile.Profile
-	if err := c.doJSON(ctx, http.MethodPut, "/v1/profiles/active", map[string]string{"id": id}, &resp); err != nil {
+	if err := c.doJSON(ctx, http.MethodPut, "/v1/profiles/active", body, &resp); err != nil {
 		return profile.Profile{}, err
 	}
 	return resp, nil
@@ -144,6 +151,9 @@ func (c *Client) doJSON(ctx context.Context, method, path string, body, out any)
 	if resp.StatusCode == http.StatusConflict {
 		if method == http.MethodDelete {
 			return fmt.Errorf("%s %s: %w", method, path, ErrBuiltInProfile)
+		}
+		if method == http.MethodPut {
+			return fmt.Errorf("%s %s: %w", method, path, ErrSlotUnavailable)
 		}
 		return fmt.Errorf("%s %s: %w", method, path, ErrProfileExists)
 	}
