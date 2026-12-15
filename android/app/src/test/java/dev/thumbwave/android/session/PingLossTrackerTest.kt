@@ -34,14 +34,23 @@ class PingLossTrackerTest {
     }
 
     @Test
-    fun lateAckRemovesPingFromLossCount() {
+    fun lateAckAfterLossWindowDoesNotEraseLoss() {
         val tracker = PingLossTracker()
         tracker.recordSent(token = 1u, sentAtMs = 0L)
         tracker.recordSent(token = 3u, sentAtMs = 200L)
         assertEquals(50f, tracker.packetLossPercent(2100L))
 
-        assertEquals(2200, tracker.recordPong(token = 1u, receivedAtMs = 2200L, echoedTsMs = 0L))
-        assertEquals(0f, tracker.packetLossPercent(2200L))
+        // Token 1 was already counted lost at t=2100; its late PONG is ignored.
+        assertNull(tracker.recordPong(token = 1u, receivedAtMs = 2200L, echoedTsMs = 0L))
+        assertEquals(50f, tracker.packetLossPercent(2200L))
+    }
+
+    @Test
+    fun duplicatePongDoesNotRewriteRtt() {
+        val tracker = PingLossTracker()
+        tracker.recordSent(token = 2u, sentAtMs = 100L)
+        assertEquals(150, tracker.recordPong(token = 2u, receivedAtMs = 250L, echoedTsMs = 100L))
+        assertNull(tracker.recordPong(token = 2u, receivedAtMs = 400L, echoedTsMs = 100L))
     }
 
     @Test

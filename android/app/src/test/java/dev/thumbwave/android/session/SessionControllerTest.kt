@@ -366,7 +366,7 @@ class SessionControllerTest {
     }
 
     @Test
-    fun matchingPongPopulatesRttMsAndPeriodicPingUpdatesIt() = runTest {
+    fun matchingPongAfterBindPopulatesRttMsAndPeriodicPingUpdatesIt() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val env = TestEnv(this, dispatcher)
         val conn = env.connectToActive()
@@ -376,13 +376,15 @@ class SessionControllerTest {
         conn.pushUdp(UdpMessage.Pong(token = firstPing.token, tsUs = firstPing.tsUs, peerTsUs = 999UL))
         runCurrent()
 
+        // Bind-phase probes are not tracked in the loss window: the first
+        // PONG only switches cadence to 1 Hz, so RTT is still unknown.
         val active1 = env.controller.state.value as SessionState.Active
-        assertEquals(14, active1.rttMs)
+        assertEquals(null, active1.rttMs)
 
         // Mismatched token PONG is ignored
         conn.pushUdp(UdpMessage.Pong(token = firstPing.token + 99u, tsUs = 0UL, peerTsUs = 0UL))
         runCurrent()
-        assertEquals(14, (env.controller.state.value as SessionState.Active).rttMs)
+        assertEquals(null, (env.controller.state.value as SessionState.Active).rttMs)
 
         // Advance to t=100ms so pingJob sends its next PING and switches to 1 Hz RTT pings
         advanceTimeBy(SessionController.UDP_BIND_PING_INTERVAL_MS - 14)

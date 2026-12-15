@@ -74,6 +74,28 @@ func TestUDPDemuxerHandlePacketRoutingAndDrops(t *testing.T) {
 	}
 }
 
+func TestUDPDemuxerShortPacketWithKnownSessionIDRoutesToHandler(t *testing.T) {
+	d := NewUDPDemuxer(nil)
+	got := 0
+	d.Register(0x11223344, func(pkt []byte, from net.Addr) { got++ })
+
+	addr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 40001}
+	// 12 bytes: too short for a valid header, but carries a known session_id,
+	// so the session handler sees (and counts) the dropped packet.
+	short := make([]byte, 12)
+	binary.LittleEndian.PutUint32(short[4:8], 0x11223344)
+	d.HandlePacket(short, addr)
+	if got != 1 {
+		t.Fatalf("handler got %d short packets, want 1", got)
+	}
+
+	// Fewer than 8 bytes cannot carry a session_id and stays unattributable.
+	d.HandlePacket(make([]byte, 7), addr)
+	if got != 1 {
+		t.Fatalf("handler got %d packets after 7-byte packet, want 1", got)
+	}
+}
+
 func TestUDPDemuxerRunLoopbackAndSendTo(t *testing.T) {
 	srvConn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
 	if err != nil {

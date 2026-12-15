@@ -419,17 +419,18 @@ class RumbleMixerTest {
     }
 
     @Test
-    fun playTestPulseSurvivesFailsafeStopButStopsOnStopAllAndPause() = runTest {
+    fun playTestPulseStopsOnStopAllAndPause() = runTest {
         val (mixer, gameDriver, _) = newMixer()
 
         mixer.playTestPulse(strong = 65535, weak = 65535, durationMs = 500)
         runCurrent()
         assertEquals(1, gameDriver.applied.size)
 
-        // Failsafe-trip stop (host UDP silent) must not kill the bench pulse.
-        mixer.stopAllForFailsafe()
+        // The failsafe trip routes through stopAll: the bench pulse stops
+        // immediately too (vibration failsafe, Hard Rule 5).
+        mixer.stopAll()
         runCurrent()
-        assertEquals(0, gameDriver.cancelCount)
+        assertEquals(1, gameDriver.cancelCount)
 
         advanceTimeBy(500)
         runCurrent()
@@ -456,6 +457,28 @@ class RumbleMixerTest {
         advanceTimeBy(500)
         runCurrent()
         assertEquals(3, gameDriver.cancelCount)
+    }
+
+    @Test
+    fun gameRumbleDoesNotOverwriteBenchPulse() = runTest {
+        val (mixer, gameDriver, _) = newMixer()
+
+        mixer.playTestPulse(strong = 65535, weak = 0, durationMs = 500)
+        runCurrent()
+        assertEquals(listOf(GameHapticPlan.Continuous(255)), gameDriver.applied)
+
+        // Game rumble arriving during the pulse must not steal the driver.
+        mixer.onRumble(playMsg(seq = 1, effectId = 1, strong = 32768, durationMs = 2000))
+        advanceTimeBy(100)
+        runCurrent()
+        assertEquals(1, gameDriver.applied.size)
+        assertEquals(0, gameDriver.cancelCount)
+
+        // At pulse expiry the engaged game effect takes over.
+        advanceTimeBy(400)
+        runCurrent()
+        assertEquals(2, gameDriver.applied.size)
+        assertEquals(GameHapticPlan.Continuous(128), gameDriver.applied.last())
     }
 
     @Test

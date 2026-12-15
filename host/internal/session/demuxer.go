@@ -52,9 +52,12 @@ func (d *UDPDemuxer) Unregister(sessionID uint32) {
 }
 
 // HandlePacket routes a single datagram by its 4-byte little-endian session_id at offset 4..7.
-// Packets shorter than transport.HeaderSize or with zero/unknown session_id are silently dropped.
+// Packets too short to carry a session_id, or with zero/unknown session_id, are silently
+// dropped: no session exists to attribute them to. Short packets that do carry a known
+// session_id are routed to the handler, which counts them as dropped (decrypt/decode views
+// them as failures) instead of losing the failure silently.
 func (d *UDPDemuxer) HandlePacket(pkt []byte, from net.Addr) {
-	if len(pkt) < transport.HeaderSize {
+	if len(pkt) < 8 {
 		return
 	}
 	sessionID := binary.LittleEndian.Uint32(pkt[4:8])

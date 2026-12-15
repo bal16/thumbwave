@@ -286,9 +286,6 @@ class SessionController(
             if (token != null || !trustStore.isTrusted(host.hostId)) {
                 if (sessionGen.get() == gen) {
                     wifiLock.release()
-                    if (wasActive) {
-                        onUnexpectedDrop()
-                    }
                     _state.value = SessionState.Disconnected(
                         if (token != null) DisconnectReason.PAIRING_FAILED else DisconnectReason.CONNECTION_LOST,
                     )
@@ -462,12 +459,17 @@ class SessionController(
                 while (isActive) {
                     val tok = pingToken.getAndIncrement().toUInt()
                     val sentAtMs = clockMs()
-                    pingTracker.recordSent(tok, sentAtMs)
-                    _state.update { current ->
-                        if (current is SessionState.Active) {
-                            current.copy(packetLossPercent = pingTracker.packetLossPercent(sentAtMs))
-                        } else {
-                            current
+                    // Only steady-state 1 Hz pings enter the loss window; the
+                    // 100 ms bind probes before the first PONG would otherwise
+                    // fill the 30-entry window with mostly-unanswered tokens.
+                    if (pongReceived.get()) {
+                        pingTracker.recordSent(tok, sentAtMs)
+                        _state.update { current ->
+                            if (current is SessionState.Active) {
+                                current.copy(packetLossPercent = pingTracker.packetLossPercent(sentAtMs))
+                            } else {
+                                current
+                            }
                         }
                     }
                     runCatching {
@@ -483,7 +485,7 @@ class SessionController(
                     if (elapsed >= FAILSAFE_TIMEOUT_MS) {
                         if (failsafeTripped.compareAndSet(false, true)) {
                             pingTracker.reset()
-                            vibrator.stopAllForFailsafe()
+                            vibrator.stopAll()
                             _state.update { current ->
                                 if (current is SessionState.Active) {
                                     current.copy(

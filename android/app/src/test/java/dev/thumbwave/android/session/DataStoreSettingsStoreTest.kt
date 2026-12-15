@@ -246,4 +246,33 @@ class DataStoreSettingsStoreTest {
         assertEquals(SessionStats(cleanDisconnects = 1), store2.sessionStats.value)
         scope2.coroutineContext[Job]!!.cancelAndJoin()
     }
+
+    @Test
+    fun sessionStartedBeforeInitializeStillRecordsRecoveredCrash() = runTest {
+        val file = File(tempFolder.newFolder(), "settings.preferences_pb")
+        val scope1 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val ds1 = PreferenceDataStoreFactory.create(scope = scope1) { file }
+        ds1.edit { prefs ->
+            prefs[DataStoreSettingsStore.KEY_SESSIONS_STARTED] = 0
+            prefs[DataStoreSettingsStore.KEY_SESSION_IN_FLIGHT] = true
+        }
+        scope1.coroutineContext[Job]!!.cancelAndJoin()
+
+        val (store, scope2) = openStore(file)
+        // Session starts before initialize() finishes loading: the recovered
+        // crash from the previous launch must still be recorded and persisted.
+        store.markSessionStarted()
+        store.initialize()
+        assertEquals(1, store.sessionStats.value.crashedSessions)
+        // End this process's session cleanly so the simulated restart does
+        // not count a second crash for the still in-flight session.
+        store.markCleanDisconnect()
+        store.awaitPendingWrites()
+        scope2.coroutineContext[Job]!!.cancelAndJoin()
+
+        val (store2, scope3) = openStore(file)
+        store2.initialize()
+        assertEquals(1, store2.sessionStats.value.crashedSessions)
+        scope3.coroutineContext[Job]!!.cancelAndJoin()
+    }
 }

@@ -121,36 +121,14 @@ class RumbleMixer(
         testPulsePlan = null
     }
 
-    override fun stopAllForFailsafe() {
-        synchronized(lock) {
-            val pulse = testPulsePlan
-            if (pulse == null) {
-                stopAllLocked(rumbleSeq = null)
-                return
-            }
-            // Bench pulse keeps driving; clear only game-effect state.
-            for (slot in effects.values) {
-                slot.job?.cancel()
-            }
-            effects.clear()
-            lastEffectSeq.clear()
-            lastStopAllSeq = null
-            throttleJob?.cancel()
-            throttleJob = null
-            reassertJob?.cancel()
-            reassertJob = null
-            pendingPlan = null
-            activePlan = pulse
-            lastApplyMs = clockMs()
-        }
-    }
-
     /**
      * Diagnostics bench pulse: bypasses [RumbleSeq] ordering and the
      * game-haptics/intensity settings at full scale, drives the game
      * driver directly for [durationMs], then restores the game plan
-     * (or stops). The SessionController failsafe-trip path
-     * (stopAllForFailsafe) does not cancel it; stopAll/[onPause] do.
+     * (or stops). stopAll (including the SessionController failsafe
+     * trip, which routes through stopAll) and [onPause] cancel it
+     * immediately. While the pulse is active it owns the game driver:
+     * game-rumble recomputation is deferred until it expires.
      */
     fun playTestPulse(strong: Int, weak: Int, durationMs: Long) {
         synchronized(lock) {
@@ -401,6 +379,8 @@ class RumbleMixer(
     }
 
     private fun recomputeAndApplyLocked() {
+        // A diagnostics bench pulse owns the driver until it expires or is stopped.
+        if (testPulsePlan != null) return
         val target = if (!isForeground || !gameHapticsEnabled || !capabilities.hasVibrator) {
             GameHapticPlan.Stop
         } else {
@@ -456,6 +436,7 @@ class RumbleMixer(
                         throttleJob = null
                         val next = pendingPlan ?: return@launch
                         pendingPlan = null
+                        if (testPulsePlan != null) return@launch
                         if (!isForeground || !gameHapticsEnabled) return@launch
                         activePlan = next
                         lastApplyMs = clockMs()

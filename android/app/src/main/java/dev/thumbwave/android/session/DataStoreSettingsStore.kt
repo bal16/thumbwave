@@ -105,70 +105,78 @@ class DataStoreSettingsStore(private val dataStore: DataStore<Preferences>, priv
                     sessionInFlight = false,
                 )
             }
+            var persistRecovery = false
             synchronized(lock) {
                 if (!locallyModified) {
                     _settings.value = loaded
                 }
                 if (!statsModified) {
                     _sessionStats.value = loadedStats
+                    persistRecovery = recoveredCrash
+                } else if (recoveredCrash) {
+                    // A session started before the load finished: keep the
+                    // pending local modifications, but still record the
+                    // recovered crash instead of discarding it.
+                    val cur = _sessionStats.value
+                    _sessionStats.value = cur.copy(crashedSessions = cur.crashedSessions + 1)
+                    persistRecovery = true
                 }
             }
             initialized = true
-            if (recoveredCrash && !statsModified) {
-                dataStore.edit { prefs ->
-                    prefs[KEY_CRASHED_SESSIONS] = loadedStats.crashedSessions
-                    prefs[KEY_SESSION_IN_FLIGHT] = false
-                }
+            if (persistRecovery) {
+                schedulePersist()
             }
         }
     }
 
-    fun markSessionStarted() {
+    private fun updateStats(transform: (SessionStats) -> SessionStats?) {
         synchronized(lock) {
+            val updated = transform(_sessionStats.value) ?: return
             statsModified = true
-            val cur = _sessionStats.value
-            _sessionStats.value = cur.copy(
+            _sessionStats.value = updated
+        }
+        schedulePersist()
+    }
+
+    fun markSessionStarted() {
+        updateStats { cur ->
+            cur.copy(
                 sessionsStarted = cur.sessionsStarted + 1,
                 sessionInFlight = true,
             )
         }
-        schedulePersist()
     }
 
     fun markCleanDisconnect() {
-        synchronized(lock) {
-            val cur = _sessionStats.value
-            if (!cur.sessionInFlight) return
-            statsModified = true
-            _sessionStats.value = cur.copy(
-                cleanDisconnects = cur.cleanDisconnects + 1,
-                sessionInFlight = false,
-            )
+        updateStats { cur ->
+            if (!cur.sessionInFlight) {
+                null
+            } else {
+                cur.copy(
+                    cleanDisconnects = cur.cleanDisconnects + 1,
+                    sessionInFlight = false,
+                )
+            }
         }
-        schedulePersist()
     }
 
     fun recordUnexpectedDrop() {
-        synchronized(lock) {
-            val cur = _sessionStats.value
-            if (!cur.sessionInFlight) return
-            statsModified = true
-            _sessionStats.value = cur.copy(
-                unexpectedDrops = cur.unexpectedDrops + 1,
-                sessionInFlight = false,
-            )
+        updateStats { cur ->
+            if (!cur.sessionInFlight) {
+                null
+            } else {
+                cur.copy(
+                    unexpectedDrops = cur.unexpectedDrops + 1,
+                    sessionInFlight = false,
+                )
+            }
         }
-        schedulePersist()
     }
 
     fun resetSessionStats() {
-        synchronized(lock) {
-            statsModified = true
-            // Preserve in-flight state: resetting counters mid-session must
-            // not erase crash tracking for the live session.
-            _sessionStats.value = SessionStats(sessionInFlight = _sessionStats.value.sessionInFlight)
-        }
-        schedulePersist()
+        // Preserve in-flight state: resetting counters mid-session must
+        // not erase crash tracking for the live session.
+        updateStats { cur -> SessionStats(sessionInFlight = cur.sessionInFlight) }
     }
 
     fun update(transform: (HapticSettings) -> HapticSettings) {
