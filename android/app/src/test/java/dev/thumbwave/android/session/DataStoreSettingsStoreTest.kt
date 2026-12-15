@@ -228,19 +228,22 @@ class DataStoreSettingsStoreTest {
     }
 
     @Test
-    fun resetSessionStatsZeroesCountersAndInFlight() = runTest {
+    fun resetSessionStatsZeroesCountersButPreservesInFlight() = runTest {
         val file = File(tempFolder.newFolder(), "settings.preferences_pb")
         val (store1, scope1) = openStore(file)
         store1.initialize()
         store1.markSessionStarted()
         store1.resetSessionStats()
-        assertEquals(SessionStats(), store1.sessionStats.value)
+        assertEquals(SessionStats(sessionInFlight = true), store1.sessionStats.value)
+
+        store1.markCleanDisconnect()
+        assertEquals(SessionStats(cleanDisconnects = 1), store1.sessionStats.value)
         store1.awaitPendingWrites()
         scope1.coroutineContext[Job]!!.cancelAndJoin()
 
         val (store2, scope2) = openStore(file)
         store2.initialize()
-        assertEquals(SessionStats(), store2.sessionStats.value)
+        assertEquals(SessionStats(cleanDisconnects = 1), store2.sessionStats.value)
         scope2.coroutineContext[Job]!!.cancelAndJoin()
     }
 }

@@ -100,6 +100,8 @@ class AppSessionViewModel(
         }.stateIn(viewModelScope, SharingStarted.Eagerly, LayoutOverrides.DEFAULT)
 
     val settings: StateFlow<HapticSettings> get() = settingsStore.settings
+    val hasGyro: Boolean get() = motionCapturer.hasGyro
+    val hasAccel: Boolean get() = motionCapturer.hasAccel
     val sessionStats: StateFlow<SessionStats> get() = settingsStore.sessionStats
     val profileState: StateFlow<ProfileSyncState?> get() = controller.profileState
 

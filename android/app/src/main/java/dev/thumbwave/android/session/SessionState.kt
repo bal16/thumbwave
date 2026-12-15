@@ -85,6 +85,11 @@ sealed interface SessionState {
 interface VibratorSink {
     fun onRumble(rumble: UdpMessage.Rumble)
     fun stopAll(rumbleSeq: Int? = null)
+
+    /** Failsafe trip (no host UDP for 500ms): stop game haptics. Bench pulses may survive this path only. */
+    fun stopAllForFailsafe() {
+        stopAll()
+    }
 }
 
 interface WifiLockController {

@@ -391,17 +391,7 @@ func (d *Daemon) Status() control.StatusResponse {
 	sessions := []control.SessionInfo{}
 	if d.sessions != nil {
 		for _, sess := range d.sessions.Sessions() {
-			tel := sess.Telemetry()
-			sessions = append(sessions, control.SessionInfo{
-				Slot:           tel.Slot,
-				Mode:           tel.Mode,
-				ProfileID:      tel.ProfileID,
-				RxPackets:      tel.RxPackets,
-				TxPackets:      tel.TxPackets,
-				RxDropped:      tel.RxDropped,
-				FallbackReason: tel.FallbackReason,
-				UptimeSec:      tel.UptimeSec,
-			})
+			sessions = append(sessions, sess.Telemetry())
 		}
 	}
 	return control.StatusResponse{

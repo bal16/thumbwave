@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
 
     private var currentScreen by mutableStateOf(AppScreen.CONNECT)
     private var pairingError by mutableStateOf<String?>(null)
+    private var diagnosticsReturnTo: AppScreen = AppScreen.CONNECT
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -240,7 +241,7 @@ class MainActivity : ComponentActivity() {
                             profileState = profileState,
                             onSelectProfile = sessionViewModel::selectProfile,
                             calibrationState = calibrationState,
-                            hasGyro = sessionViewModel.motionCapturer.hasGyro,
+                            hasGyro = sessionViewModel.hasGyro,
                             onCalibrateGyro = sessionViewModel::startGyroCalibration,
                             onEditLayout = {
                                 sessionViewModel.enterLayoutEdit()
@@ -248,6 +249,7 @@ class MainActivity : ComponentActivity() {
                                 configureSystemBars(immersive = true)
                             },
                             onOpenDiagnostics = {
+                                diagnosticsReturnTo = AppScreen.SETTINGS
                                 currentScreen = AppScreen.DIAGNOSTICS
                             },
                         )
@@ -257,16 +259,16 @@ class MainActivity : ComponentActivity() {
                         val sessionStats by sessionViewModel.sessionStats.collectAsState()
                         val profileState by sessionViewModel.profileState.collectAsState()
                         BackHandler {
-                            currentScreen = AppScreen.CONNECT
+                            currentScreen = diagnosticsReturnTo
                         }
                         DiagnosticsScreen(
                             capabilities = sessionViewModel.hapticCapabilities,
-                            hasGyro = sessionViewModel.motionCapturer.hasGyro,
-                            hasAccel = sessionViewModel.motionCapturer.hasAccel,
+                            hasGyro = sessionViewModel.hasGyro,
+                            hasAccel = sessionViewModel.hasAccel,
                             sessionState = sessionState,
                             sessionStats = sessionStats,
                             profileId = profileState?.active?.id,
-                            onBack = { currentScreen = AppScreen.CONNECT },
+                            onBack = { currentScreen = diagnosticsReturnTo },
                             onTestPulse = sessionViewModel::playTestPulse,
                             onTestUiClick = { sessionViewModel.playTestUiClick() },
                             onResetStats = sessionViewModel::resetSessionStats,
@@ -302,6 +304,7 @@ class MainActivity : ComponentActivity() {
                                 currentScreen = AppScreen.SETTINGS
                             },
                             onOpenDiagnostics = {
+                                diagnosticsReturnTo = AppScreen.CONNECT
                                 currentScreen = AppScreen.DIAGNOSTICS
                             },
                             profileState = profileState,

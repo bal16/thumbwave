@@ -181,5 +181,10 @@ class UiHapticsEngineTest {
         assertEquals(true, engine.playTestClick())
         assertEquals(1, driver.played.size)
         assertEquals(UiHapticCommand.Primitive(HapticPrimitives.CLICK, 1.0f), driver.played[0])
+
+        engine.setForeground(false)
+        assertEquals(false, engine.playTestClick())
+        assertEquals(false, engine.trigger(UiHapticStyle.CLICK))
+        assertEquals(1, driver.played.size)
     }
 }

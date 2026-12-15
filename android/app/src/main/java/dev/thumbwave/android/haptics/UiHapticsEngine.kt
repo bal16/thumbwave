@@ -42,6 +42,13 @@ class UiHapticsEngine(
     @Volatile
     private var intensity: Float = sanitizeIntensity(intensity)
 
+    @Volatile
+    private var foreground: Boolean = true
+
+    fun setForeground(active: Boolean) {
+        foreground = active
+    }
+
     fun setEnabled(enabled: Boolean) {
         this.enabled = enabled
     }
@@ -66,7 +73,7 @@ class UiHapticsEngine(
     }
 
     fun trigger(style: UiHapticStyle): Boolean {
-        if (!capabilities.hasVibrator || !enabled) return false
+        if (!capabilities.hasVibrator || !enabled || !foreground) return false
         val scale = intensity
         if (!(scale > 0f)) return false
         driver.play(buildCommand(style, scale))
@@ -75,7 +82,7 @@ class UiHapticsEngine(
 
     /** Diagnostics bench click: bypasses the enabled/intensity settings gates at full scale. */
     fun playTestClick(): Boolean {
-        if (!capabilities.hasVibrator) return false
+        if (!capabilities.hasVibrator || !foreground) return false
         driver.play(buildCommand(UiHapticStyle.CLICK, 1.0f))
         return true
     }

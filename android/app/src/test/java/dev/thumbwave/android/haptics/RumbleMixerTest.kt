@@ -419,15 +419,15 @@ class RumbleMixerTest {
     }
 
     @Test
-    fun playTestPulseSurvivesStopAllButStopsOnPause() = runTest {
+    fun playTestPulseSurvivesFailsafeStopButStopsOnStopAllAndPause() = runTest {
         val (mixer, gameDriver, _) = newMixer()
 
         mixer.playTestPulse(strong = 65535, weak = 65535, durationMs = 500)
         runCurrent()
         assertEquals(1, gameDriver.applied.size)
 
-        // Local stopAll (e.g. SessionController failsafe) must not kill the bench pulse.
-        mixer.stopAll()
+        // Failsafe-trip stop (host UDP silent) must not kill the bench pulse.
+        mixer.stopAllForFailsafe()
         runCurrent()
         assertEquals(0, gameDriver.cancelCount)
 
@@ -435,15 +435,27 @@ class RumbleMixerTest {
         runCurrent()
         assertEquals(1, gameDriver.cancelCount)
 
+        // Full stopAll (disconnect) stops the pulse immediately.
         mixer.playTestPulse(strong = 65535, weak = 0, durationMs = 500)
         runCurrent()
-        mixer.onPause()
+        mixer.stopAll()
         runCurrent()
         assertEquals(2, gameDriver.cancelCount)
 
         advanceTimeBy(500)
         runCurrent()
         assertEquals(2, gameDriver.cancelCount)
+
+        // onPause (app backgrounded) stops the pulse immediately.
+        mixer.playTestPulse(strong = 65535, weak = 0, durationMs = 500)
+        runCurrent()
+        mixer.onPause()
+        runCurrent()
+        assertEquals(3, gameDriver.cancelCount)
+
+        advanceTimeBy(500)
+        runCurrent()
+        assertEquals(3, gameDriver.cancelCount)
     }
 
     @Test

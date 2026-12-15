@@ -164,7 +164,9 @@ class DataStoreSettingsStore(private val dataStore: DataStore<Preferences>, priv
     fun resetSessionStats() {
         synchronized(lock) {
             statsModified = true
-            _sessionStats.value = SessionStats()
+            // Preserve in-flight state: resetting counters mid-session must
+            // not erase crash tracking for the live session.
+            _sessionStats.value = SessionStats(sessionInFlight = _sessionStats.value.sessionInFlight)
         }
         schedulePersist()
     }

@@ -1931,6 +1931,19 @@ func TestSessionTelemetryCountersAndFallback(t *testing.T) {
 	if got := sess.Telemetry().RxPackets; got != 1 {
 		t.Fatalf("RxPackets = %d after forged packet, want still 1", got)
 	}
+
+	// Authenticated but undecodable payload: dropped only, never rx.
+	badPing, err := cli.cipher.Seal(transport.MsgPing, []byte{0x01})
+	if err != nil {
+		t.Fatalf("seal truncated ping: %v", err)
+	}
+	if _, err := cli.udpConn.WriteToUDP(badPing, srvUDP); err != nil {
+		t.Fatalf("truncated ping write: %v", err)
+	}
+	waitUntil(t, func() bool { return sess.Telemetry().RxDropped >= 2 }, "rx_dropped after truncated ping")
+	if got := sess.Telemetry().RxPackets; got != 1 {
+		t.Fatalf("RxPackets = %d after truncated ping, want still 1 (no double-count)", got)
+	}
 	if got := sess.Telemetry().UptimeSec; got < 0 || got > 60 {
 		t.Fatalf("UptimeSec = %d, want 0..60 for fresh session", got)
 	}

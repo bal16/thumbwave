@@ -277,6 +277,12 @@ class SessionController(
                 wasActive = true
             }
             if (outcome == SessionOutcome.TERMINAL || sessionGen.get() != gen) return
+            if (wasActive) {
+                // Connection dropped mid-session; the reconnect recycle below
+                // counts this dropped session exactly once.
+                onUnexpectedDrop()
+                wasActive = false
+            }
             if (token != null || !trustStore.isTrusted(host.hostId)) {
                 if (sessionGen.get() == gen) {
                     wifiLock.release()
@@ -476,10 +482,15 @@ class SessionController(
                     val elapsed = clockMs() - lastHostUdpMs.get()
                     if (elapsed >= FAILSAFE_TIMEOUT_MS) {
                         if (failsafeTripped.compareAndSet(false, true)) {
-                            vibrator.stopAll()
+                            pingTracker.reset()
+                            vibrator.stopAllForFailsafe()
                             _state.update { current ->
                                 if (current is SessionState.Active) {
-                                    current.copy(failsafeTripped = true, rttMs = null)
+                                    current.copy(
+                                        failsafeTripped = true,
+                                        rttMs = null,
+                                        packetLossPercent = 0f,
+                                    )
                                 } else {
                                     current
                                 }

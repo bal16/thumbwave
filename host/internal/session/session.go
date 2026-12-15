@@ -60,7 +60,7 @@ type Session struct {
 	rxPackets      atomic.Uint64
 	txPackets      atomic.Uint64
 	rxDropped      atomic.Uint64
-	fallbackReason atomic.Value // string, last creation-failure fallback root cause
+	fallbackReason atomic.Pointer[string] // last creation-failure fallback root cause
 
 	inputMu      sync.Mutex
 	hasInput     bool
@@ -198,13 +198,13 @@ func (s *Session) Telemetry() SessionTelemetry {
 
 func (s *Session) setFallbackReason(reason string) {
 	if reason != "" {
-		s.fallbackReason.Store(reason)
+		s.fallbackReason.Store(&reason)
 	}
 }
 
 func (s *Session) lastFallbackReason() string {
-	if v := s.fallbackReason.Load(); v != nil {
-		return v.(string)
+	if p := s.fallbackReason.Load(); p != nil {
+		return *p
 	}
 	return ""
 }
@@ -538,7 +538,6 @@ func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 		s.rxDropped.Add(1)
 		return
 	}
-	s.rxPackets.Add(1)
 	s.touchLiveness()
 	if wasUnbound {
 		if boundAddr := s.udpCipher.RemoteAddr(); boundAddr != nil {
@@ -553,6 +552,7 @@ func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 			s.rxDropped.Add(1)
 			return
 		}
+		s.rxPackets.Add(1)
 		pong := transport.EncodePong(transport.PongPacket{
 			Token:           ping.Token,
 			TimestampUs:     ping.TimestampUs,
@@ -567,6 +567,8 @@ func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 	case transport.MsgPong:
 		if _, err := transport.DecodePong(pt); err != nil {
 			s.rxDropped.Add(1)
+		} else {
+			s.rxPackets.Add(1)
 		}
 
 	case transport.MsgInputState:
@@ -575,6 +577,7 @@ func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 			s.rxDropped.Add(1)
 			return
 		}
+		s.rxPackets.Add(1)
 		state := model.InputState{
 			Seq:     in.Seq,
 			Buttons: in.Buttons,
@@ -593,6 +596,7 @@ func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 			s.rxDropped.Add(1)
 			return
 		}
+		s.rxPackets.Add(1)
 		s.enqueueMotion(hdr.Counter, model.Motion{
 			TimestampUs: mp.TimestampUs,
 			Accel:       mp.Accel,
@@ -606,6 +610,7 @@ func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 			s.rxDropped.Add(1)
 			return
 		}
+		s.rxPackets.Add(1)
 		var state model.TouchpadState
 		for i := range 2 {
 			state.Contacts[i] = model.TouchpadContact{
@@ -616,6 +621,10 @@ func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 			}
 		}
 		s.enqueueTouchpad(hdr.Counter, state)
+
+	default:
+		// Decrypted and authenticated, unknown type: valid wire packet.
+		s.rxPackets.Add(1)
 	}
 }
 

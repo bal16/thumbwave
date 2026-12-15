@@ -101,17 +101,47 @@ class RumbleMixer(
     fun onResume() {
         synchronized(lock) {
             isForeground = true
+            uiHaptics.setForeground(true)
         }
     }
 
     fun onPause() {
         synchronized(lock) {
             isForeground = false
-            testPulseGeneration++
-            testPulseJob?.cancel()
-            testPulseJob = null
-            testPulsePlan = null
+            uiHaptics.setForeground(false)
+            cancelTestPulseLocked()
             stopAllLocked(rumbleSeq = null)
+        }
+    }
+
+    private fun cancelTestPulseLocked() {
+        testPulseGeneration++
+        testPulseJob?.cancel()
+        testPulseJob = null
+        testPulsePlan = null
+    }
+
+    override fun stopAllForFailsafe() {
+        synchronized(lock) {
+            val pulse = testPulsePlan
+            if (pulse == null) {
+                stopAllLocked(rumbleSeq = null)
+                return
+            }
+            // Bench pulse keeps driving; clear only game-effect state.
+            for (slot in effects.values) {
+                slot.job?.cancel()
+            }
+            effects.clear()
+            lastEffectSeq.clear()
+            lastStopAllSeq = null
+            throttleJob?.cancel()
+            throttleJob = null
+            reassertJob?.cancel()
+            reassertJob = null
+            pendingPlan = null
+            activePlan = pulse
+            lastApplyMs = clockMs()
         }
     }
 
@@ -119,8 +149,8 @@ class RumbleMixer(
      * Diagnostics bench pulse: bypasses [RumbleSeq] ordering and the
      * game-haptics/intensity settings at full scale, drives the game
      * driver directly for [durationMs], then restores the game plan
-     * (or stops). Local stopAll (SessionController failsafe) does not
-     * cancel it; [onPause] does.
+     * (or stops). The SessionController failsafe-trip path
+     * (stopAllForFailsafe) does not cancel it; stopAll/[onPause] do.
      */
     fun playTestPulse(strong: Int, weak: Int, durationMs: Long) {
         synchronized(lock) {
@@ -317,6 +347,7 @@ class RumbleMixer(
             val prevStop = lastStopAllSeq
             if (prevStop != null && seqDiff(seq, prevStop) <= 0) return
             lastStopAllSeq = seq
+            cancelTestPulseLocked()
 
             // Only cancel effects that are not strictly newer than this StopAll sequence.
             val effectIt = effects.entries.iterator()
@@ -341,18 +372,17 @@ class RumbleMixer(
                 reassertJob?.cancel()
                 reassertJob = null
                 pendingPlan = null
-                if (testPulsePlan == null) {
-                    activePlan = GameHapticPlan.Stop
-                    lastApplyMs = NEVER_APPLIED
-                    gameDriver.cancel()
-                }
+                activePlan = GameHapticPlan.Stop
+                lastApplyMs = NEVER_APPLIED
+                gameDriver.cancel()
             } else {
                 recomputeAndApplyLocked()
             }
             return
         }
 
-        // Local stop (disconnect, failsafe, onPause): clear all effects and reset session sequences.
+        // Local stop (disconnect, onPause): clear all effects and reset session sequences.
+        cancelTestPulseLocked()
         for (slot in effects.values) {
             slot.job?.cancel()
         }
@@ -366,10 +396,8 @@ class RumbleMixer(
         pendingPlan = null
         activePlan = GameHapticPlan.Stop
         lastApplyMs = NEVER_APPLIED
-        if (testPulsePlan == null) {
-            gameDriver.cancel()
-            uiHaptics.cancel()
-        }
+        gameDriver.cancel()
+        uiHaptics.cancel()
     }
 
     private fun recomputeAndApplyLocked() {

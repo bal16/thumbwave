@@ -33,16 +33,7 @@ type StatusResponse struct {
 }
 
 // SessionInfo is per-Player-Slot telemetry reported by GET /v1/status.
-type SessionInfo struct {
-	Slot           int    `json:"slot"`
-	Mode           string `json:"mode"`
-	ProfileID      string `json:"profile_id"`
-	RxPackets      uint64 `json:"rx_packets"`
-	TxPackets      uint64 `json:"tx_packets"`
-	RxDropped      uint64 `json:"rx_dropped"`
-	FallbackReason string `json:"fallback_reason"`
-	UptimeSec      int64  `json:"uptime_sec"`
-}
+type SessionInfo = session.SessionTelemetry
 
 type DevicesResponse struct {
 	Devices []session.TrustedDevice `json:"devices"`
