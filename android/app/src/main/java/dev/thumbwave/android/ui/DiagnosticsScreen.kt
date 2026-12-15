@@ -23,7 +23,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import dev.thumbwave.android.haptics.HapticCapabilities
 import dev.thumbwave.android.haptics.HapticPrimitives
 import dev.thumbwave.android.session.SessionState
@@ -81,7 +83,7 @@ fun DiagnosticsScreen(
                 DiagnosticsRow("Vibrator", if (capabilities.hasVibrator) "Present" else "Missing")
                 DiagnosticsRow("Amplitude control", capabilities.hasAmplitudeControl.yesNo())
                 DiagnosticsRow("Vibrators", capabilities.vibratorCount.toString())
-                DiagnosticsRow(
+                DiagnosticsStackedRow(
                     "Haptic primitives",
                     if (primitiveNames.isEmpty()) "None" else primitiveNames.joinToString(", "),
                 )
@@ -187,7 +189,7 @@ private fun DiagnosticsCard(title: String, content: @Composable () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(Dimens.CardPadding),
-            verticalArrangement = Arrangement.spacedBy(Dimens.SectionSpacing),
+            verticalArrangement = Arrangement.spacedBy(Dimens.ListItemSpacing),
         ) {
             Text(text = title, style = MaterialTheme.typography.titleMedium)
             content()
@@ -199,13 +201,32 @@ private fun DiagnosticsCard(title: String, content: @Composable () -> Unit) {
 private fun DiagnosticsRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = label, style = MaterialTheme.typography.bodyLarge)
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun DiagnosticsStackedRow(label: String, value: String) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Dimens.SectionSpacing),
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
