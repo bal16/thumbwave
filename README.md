@@ -30,7 +30,7 @@
 ---
 
 > [!NOTE]
-> **Active development:** Phases 0–3 (`T0.1`–`T3.6`) are complete and hardware-verified on Pixel 6a + Linux host: pure-Go `/dev/uinput` Xbox 360 backend, pure-Go `/dev/uhid` Sony DualSense backend (native IMU, 2-finger touchpad + `TP Click`, Lightbar RGB + 5 Player LEDs, toggleable adaptive trigger haptics), Cemuhook DSU motion sidecar, per-game profiles, synchronized live backend switching with automatic fallback to Generic, and the Android Jetpack Compose client. Phase 4 (polish, reliability & packaging) is next on the [roadmap](docs/ROADMAP.md).
+> **Active development:** Phases 0–3 (`T0.1`–`T3.6`) and Phase 4 milestones `T4.1` (Android per-profile layout editor), `T4.2` (up to 4-player per-slot profile isolation), and `T4.7` (MIT license, `systemd --user`, bash/zsh completions, `nfpm`/Arch `PKGBUILD` packaging, and `git-cliff` release CI) are complete on `main`. Remaining Phase 4 items (`T4.3`–`T4.6`) are next on the [roadmap](docs/ROADMAP.md).
 
 ## Why Thumbwave
 
@@ -49,12 +49,14 @@ Most phone gamepad apps only send button presses one way—touchscreens feel fla
 | **Virtual Xbox 360 gamepad** | Pure-Go `/dev/uinput` backend (`0x045e:0x028e`) with Force Feedback (`FF_RUMBLE`, `FF_GAIN`) | Available |
 | **Virtual Sony DualSense gamepad** | Pure-Go `/dev/uhid` USB backend (`0x054c:0x0ce6`) with native IMU, 2-finger `TOUCHPAD (0x03)` + `TP Click`, `LIGHTBAR (0x11)` RGB + 5 Player LEDs, toggleable adaptive trigger haptics, and live switch / automatic fallback to Generic | Available |
 | **Motion & per-game profiles** | Cemuhook DSU (`127.0.0.1:26760`) gyro/accel sidecar, `ProfileStore` (`profiles.json`) with built-in presets, and live `ProfileSync` without reconnecting | Available |
-| **Android client** | Kotlin + Jetpack Compose (`minSdk 30`), `net` protocol/Noise/AEAD codecs, multitouch UI, `RumbleMixer`, live settings, RTT HUD, QR/manual pairing, and `motion/` capture | Available |
+| **Android client** | Kotlin + Jetpack Compose (`minSdk 30`), `net` protocol/Noise/AEAD codecs, multitouch UI, `RumbleMixer`, live settings, RTT HUD, QR/manual pairing, `motion/` capture, and per-profile layout editor | Available |
+| **Multiplayer** | Up to 4 concurrent Player Slots (`-max-slots 1..4`) with independent virtual controllers, rumble routing, and per-slot profile/mode isolation | Available |
 | **Encrypted transport** | `Noise_IK` TCP control + `HKDF-SHA256` keys + `ChaCha20-Poly1305` UDP + 128-packet anti-replay | Available |
 | **Pairing & device trust** | Single-use 120s CSPRNG tokens, rate-limited pairing, `0600` key store, instant revocation | Available |
 | **Discovery & local API** | mDNS (`_thumbwave._tcp`) over Wi-Fi LAN & USB tethering + `0600` Unix HTTP/JSON API | Available |
-| **Host CLI & udev tooling** | `thumbwavectl` (`pair` with QR, `status`, `devices`, `revoke`, `profile`, `doctor`) + `99-thumbwave.rules` | Available |
-| **Packaging & polish (Phase 4)** | Distribution packages, reliability hardening, and final release polish | Planned |
+| **Host CLI & tooling** | `thumbwavectl` (`pair` with QR, `status`, `devices`, `revoke`, `profile`, `doctor`, `completion`, `--version`), `99-thumbwave.rules`, `systemd --user` unit, and bash/zsh completions | Available |
+| **Packaging & release CI** | MIT `LICENSE`, `nfpm` (`.deb`, `.rpm`, `.pkg.tar.zst`), Arch `PKGBUILD`, static `.tar.gz`, [docs/INSTALL.md](docs/INSTALL.md), and `git-cliff` + GitHub Release workflows | Available |
+| **Diagnostics & extra transports (Phase 4)** | Telemetry/RTT diagnostics, optional TUI/web client, and `adb reverse` (`T4.3`–`T4.6`) | Planned |
 
 ### Verified Compatibility
 
@@ -132,6 +134,8 @@ sequenceDiagram
 
 ## Quick Start
 
+> For prebuilt `.deb`, `.rpm`, `.pkg.tar.zst`, Arch `PKGBUILD`, static `.tar.gz`, and `systemd --user` setup, see [docs/INSTALL.md](docs/INSTALL.md). To build from source, follow the steps below.
+
 ### 1. Grant non-root `/dev/uinput` and `/dev/uhid` access
 
 Install the canonical udev rules from [host/packaging/udev/99-thumbwave.rules](host/packaging/udev/99-thumbwave.rules) (covers `/dev/uinput` and `/dev/uhid`; see [host/packaging/udev/README.md](host/packaging/udev/README.md) for details):
@@ -204,6 +208,9 @@ go run ./cmd/thumbwavectl devices
 go run ./cmd/thumbwavectl revoke <device-id>
 go run ./cmd/thumbwavectl profile list
 go run ./cmd/thumbwavectl profile use dualsense
+go run ./cmd/thumbwavectl profile use dualsense --slot 1
+go run ./cmd/thumbwavectl completion bash   # or zsh
+go run ./cmd/thumbwavectl --version
 ```
 
 Press `Ctrl+C` (`SIGINT`/`SIGTERM`) on `thumbwaved` to shut down cleanly—active sessions receive `StopAll` + `Disconnect`, virtual gamepads are destroyed, and the `0600` Unix socket is removed.

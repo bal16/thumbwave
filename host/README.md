@@ -14,16 +14,16 @@ Pure-Go (`CGO_ENABLED=0`) Linux host daemon (`thumbwaved`) and local CLI (`thumb
 
 | Path | Responsibility |
 |---|---|
-| `cmd/thumbwaved/` | Daemon entrypoint: TCP Noise listener, UDP demuxer, Cemuhook DSU server (`-dsu-addr`), mDNS `_thumbwave._tcp`, local Unix API, live backend switching, `SIGINT`/`SIGTERM` graceful shutdown |
-| `cmd/thumbwavectl/` | Thin CLI over the `0600` Unix HTTP/JSON socket (`pair`, `status`, `devices`, `revoke`, `profile`, `doctor`) |
+| `cmd/thumbwaved/` | Daemon entrypoint: TCP Noise listener, UDP demuxer, Cemuhook DSU server (`-dsu-addr`), mDNS `_thumbwave._tcp`, local Unix API, `-max-slots` (`1..4`), `--version`, live backend switching, `SIGINT`/`SIGTERM` graceful shutdown |
+| `cmd/thumbwavectl/` | Thin CLI over the `0600` Unix HTTP/JSON socket (`pair`, `status`, `devices`, `revoke`, `profile` incl. `--slot 1..4`, `doctor`, `completion`, `--version`) |
 | `internal/transport/` | Binary UDP codecs (`INPUT_STATE`, `MOTION`, `TOUCHPAD 0x03`, `RUMBLE`, `LIGHTBAR 0x11`, `PING`/`PONG`), UTF-8 JSON TCP control codecs, `Noise_IK` (`flynn/noise`), `HKDF-SHA256`, `ChaCha20-Poly1305`, 128-packet `ReplayWindow` |
-| `internal/session/` | Player slots, session state machine, synchronized live backend switching (`generic`/`generic_dsu`/`dualsense`) with `dualsense -> generic` fallback (`fallback_reason`), `LIGHTBAR` pre-bind caching/flush, `TOUCHPAD` neutral reset, superseding, 2 s watchdog, pairing tokens, `0600` trusted device store |
-| `internal/backend/` | Pluggable `Backend`/`MotionSink`/`TouchpadSink` interfaces, fake backend, `generic/` (`/dev/uinput` Xbox 360 `0x045e:0x028e`), `dualsense/` (`/dev/uhid` DualSense USB `0x054c:0x0ce6`), and `dsu/` (Cemuhook DSU v1001 UDP server) |
+| `internal/session/` | Player slots (up to 4 concurrent), per-slot `profileID` isolation, synchronized live backend switching (`generic`/`generic_dsu`/`dualsense`) via `Registry` fallback chains (`fallback_reason`), `LIGHTBAR` pre-bind caching/flush, `TOUCHPAD` neutral reset, superseding, 2 s watchdog, pairing tokens, `0600` trusted device store |
+| `internal/backend/` | `Registry`/`ModeSpec` fallback resolution, `Backend`/`MotionSink`/`TouchpadSink` interfaces, fake backend, `generic/` (`/dev/uinput` Xbox 360 `0x045e:0x028e`), `dualsense/` (`/dev/uhid` DualSense USB `0x054c:0x0ce6`), and `dsu/` (Cemuhook DSU v1001 UDP server) |
 | `internal/control/` | Local HTTP/JSON Unix socket server and client (`$XDG_RUNTIME_DIR/thumbwave/thumbwaved.sock`) |
 | `internal/doctor/` | Host environment diagnostics (`/dev/uinput`, `/dev/uhid`, group membership, udev rules, kernel modules) |
 | `internal/model/` | Neutral `InputState`, `Motion`, `TouchpadState`, `RumbleEffect`, `Feedback`, and `ClientCaps` types |
-| `internal/profile/` | `ProfileStore` (`$XDG_CONFIG_HOME/thumbwave/profiles.json`), immutable built-in presets (`default-generic`, `eden-motion`, `cemu-motion`, `dolphin-motion`, `dualsense`), and live `ProfileSync` |
-| `packaging/udev/` | Canonical `99-thumbwave.rules` for non-root `/dev/uinput` and `/dev/uhid` access |
+| `internal/profile/` | `ProfileStore` (`$XDG_CONFIG_HOME/thumbwave/profiles.json`), immutable built-in presets (`default-generic`, `eden-motion`, `cemu-motion`, `dolphin-motion`, `dualsense`), and per-slot `ProfileSync` |
+| `packaging/` | `udev/` (`99-thumbwave.rules`), `systemd/` (`thumbwaved.service`), `completions/` (bash & zsh + `embed.go`), `nfpm/` (`nfpm.yaml`), and `arch/` (`PKGBUILD`) |
 
 ## Build & Test
 
@@ -60,6 +60,8 @@ Daemon flags:
 - `-state-dir` — directory for host static key and trusted client store
 - `-no-mdns` — disable `_thumbwave._tcp` mDNS advertisement (auto-refreshes on hot-plugged LAN/USB interfaces when enabled)
 - `-log-level` — structured `log/slog` control-plane log level: `debug`, `info`, `warn`, `error` (default `info`)
+- `-max-slots` — maximum concurrent player slots `1..4` (default `4`)
+- `-version` / `--version` — print version and exit (`0`)
 
 3. Manage pairing and active sessions from another terminal:
 
@@ -70,6 +72,9 @@ go run ./cmd/thumbwavectl devices
 go run ./cmd/thumbwavectl revoke <id>
 go run ./cmd/thumbwavectl profile list
 go run ./cmd/thumbwavectl profile use dualsense
+go run ./cmd/thumbwavectl profile use dualsense --slot 1
+go run ./cmd/thumbwavectl completion bash   # or zsh
+go run ./cmd/thumbwavectl --version
 ```
 
-See [../docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) and [../docs/PROTOCOL.md](../docs/PROTOCOL.md) for protocol and threading details.
+See [../docs/INSTALL.md](../docs/INSTALL.md), [../docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md), and [../docs/PROTOCOL.md](../docs/PROTOCOL.md) for installation, protocol, and threading details.
