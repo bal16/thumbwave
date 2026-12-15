@@ -67,7 +67,7 @@ func DefaultModeRegistry() *Registry {
 	r := NewRegistry()
 	for _, spec := range []ModeSpec{
 		{Name: ModeGeneric, BackendName: ModeGeneric},
-		{Name: ModeGenericDSU, BackendName: ModeGeneric, UsesDSU: true, MotionEnabled: true, FallbackMode: ModeGeneric},
+		{Name: ModeGenericDSU, BackendName: ModeGeneric, UsesDSU: true, MotionEnabled: true},
 		{Name: ModeDualSense, BackendName: ModeDualSense, NativeMotion: true, MotionEnabled: true, HasLightbar: true, HasTouchpad: true, FallbackMode: ModeGeneric},
 	} {
 		r.modes[spec.Name] = spec
@@ -81,6 +81,7 @@ func DefaultModeRegistry() *Registry {
 func (r *Registry) RegisterMode(spec ModeSpec) error {
 	spec.Name = strings.TrimSpace(spec.Name)
 	spec.BackendName = strings.TrimSpace(spec.BackendName)
+	spec.FallbackMode = strings.TrimSpace(spec.FallbackMode)
 	if spec.Name == "" || spec.BackendName == "" {
 		return fmt.Errorf("register mode %q: %w", spec.Name, ErrInvalidModeSpec)
 	}

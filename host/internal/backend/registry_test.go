@@ -10,7 +10,7 @@ func TestDefaultModeRegistrySpecs(t *testing.T) {
 	reg := DefaultModeRegistry()
 	want := []ModeSpec{
 		{Name: "generic", BackendName: "generic", UsesDSU: false, NativeMotion: false, MotionEnabled: false, HasLightbar: false, HasTouchpad: false, FallbackMode: ""},
-		{Name: "generic_dsu", BackendName: "generic", UsesDSU: true, NativeMotion: false, MotionEnabled: true, HasLightbar: false, HasTouchpad: false, FallbackMode: "generic"},
+		{Name: "generic_dsu", BackendName: "generic", UsesDSU: true, NativeMotion: false, MotionEnabled: true, HasLightbar: false, HasTouchpad: false, FallbackMode: ""},
 		{Name: "dualsense", BackendName: "dualsense", UsesDSU: false, NativeMotion: true, MotionEnabled: true, HasLightbar: true, HasTouchpad: true, FallbackMode: "generic"},
 	}
 	if got := reg.Modes(); !reflect.DeepEqual(got, want) {
@@ -111,6 +111,13 @@ func TestRegistryFallbackChain(t *testing.T) {
 	chain, err = reg.FallbackChain("generic")
 	if err != nil || len(chain) != 0 {
 		t.Fatalf("FallbackChain(generic) = %+v, %v; want empty, nil", chain, err)
+	}
+
+	if dsuSpec, ok := reg.Spec("generic_dsu"); !ok || dsuSpec.FallbackMode != "" {
+		t.Fatalf("generic_dsu FallbackMode = %q, want empty", dsuSpec.FallbackMode)
+	}
+	if err := reg.RegisterMode(ModeSpec{Name: "self", BackendName: "self", FallbackMode: " self "}); !errors.Is(err, ErrFallbackCycle) {
+		t.Fatalf("RegisterMode(self -> ' self ') err = %v, want ErrFallbackCycle", err)
 	}
 
 	if _, err := reg.FallbackChain("bogus"); !errors.Is(err, ErrUnknownMode) {

@@ -353,7 +353,7 @@ func (m *Manager) createBackendWithFallback(slot int, caps model.ClientCaps, des
 	}
 	chain, chainErr := m.registry.FallbackChain(desiredMode)
 	if chainErr != nil {
-		return nil, "", fmt.Errorf("create backend for mode %q: %w", desiredMode, chainErr)
+		return nil, "", fmt.Errorf("%s failed (%w); resolve fallback chain (%w)", desiredMode, err, chainErr)
 	}
 	var lastErr error
 	fallbackMode := ""
