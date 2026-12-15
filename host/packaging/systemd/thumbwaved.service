@@ -1,0 +1,14 @@
+[Unit]
+Description=Thumbwave wireless game controller daemon
+Documentation=https://github.com/bal16/thumbwave
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/thumbwaved
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

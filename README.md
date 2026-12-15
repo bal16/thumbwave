@@ -216,6 +216,7 @@ Press `Ctrl+C` (`SIGINT`/`SIGTERM`) on `thumbwaved` to shut down cleanly—activ
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Package layout, threading model, backend interfaces, and ADRs |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Wire format: Noise TCP framing, UDP AEAD datagrams, anti-replay, pairing URI |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Phased milestones, task checklist, and decision log |
+| [docs/INSTALL.md](docs/INSTALL.md) | Package installation, udev, `systemd --user`, shell completions, and APK setup |
 | [host/README.md](host/README.md) | Linux daemon (`thumbwaved`), CLI (`thumbwavectl`), flags, and development commands |
 | [android/README.md](android/README.md) | Android client (`minSdk 30`), `net`/`session`/`input`/`haptics`/`motion`/`ui` layers, and Gradle commands |
 | [host/packaging/udev/README.md](host/packaging/udev/README.md) | Non-root udev setup for `/dev/uinput` and `/dev/uhid` |
@@ -226,4 +227,4 @@ Press `Ctrl+C` (`SIGINT`/`SIGTERM`) on `thumbwaved` to shut down cleanly—activ
 
 Contributions and feedback are welcome—please read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [AGENTS.md](AGENTS.md) before opening a pull request, and keep Go (`gofmt`, `go vet`, `go test -race ./...`) and Android (`./gradlew testDebugUnitTest assembleDebug lintDebug`) checks green.
 
-> **License:** Not yet selected. Add a `LICENSE` file before publishing public releases.
+Licensed under the [MIT License](LICENSE).

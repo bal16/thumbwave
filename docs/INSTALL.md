@@ -1,0 +1,111 @@
+# Installing Thumbwave
+
+Thumbwave ships two independently versioned deliverables (`ADR-011`):
+- **Linux Host (`host-v*`)**: `thumbwaved` daemon, `thumbwavectl` CLI, udev rules, `systemd --user` unit, and bash/zsh completions.
+- **Android Client (`android-v*`)**: Android APK (`minSdk 30` / Android 11+).
+
+---
+
+## 1. Linux Host Installation
+
+### Option A: `.deb` (Debian / Ubuntu) or `.rpm` (Fedora / RHEL)
+
+Download the package for your architecture (`amd64` or `arm64`) from [GitHub Releases](https://github.com/bal16/thumbwave/releases):
+
+```bash
+# Debian / Ubuntu
+sudo apt install ./thumbwave_<version>_amd64.deb
+
+# Fedora
+sudo dnf install ./thumbwave-<version>-1.x86_64.rpm
+```
+
+Packages install binaries into `/usr/bin`, udev rules into `/usr/lib/udev/rules.d/99-thumbwave.rules`, the `systemd --user` service into `/usr/lib/systemd/user/thumbwaved.service`, and bash/zsh completions.
+
+Reload udev rules after installing:
+
+```bash
+sudo udevadm control --reload-rules
+sudo udevadm trigger /dev/uinput /dev/uhid
+```
+
+### Option B: Arch Linux / CachyOS (`PKGBUILD` or `.pkg.tar.zst`)
+
+Install the prebuilt `.pkg.tar.zst` from GitHub Releases:
+
+```bash
+sudo pacman -U ./thumbwave-<version>-1-x86_64.pkg.tar.zst
+```
+
+Or build from source with [host/packaging/arch/PKGBUILD](../host/packaging/arch/PKGBUILD):
+
+```bash
+makepkg -si
+```
+
+### Option C: Static `.tar.gz` Tarball
+
+Extract the archive and install binaries + manual udev rules into `/etc/udev/rules.d/`:
+
+```bash
+tar -xzf thumbwave-host-linux-amd64.tar.gz
+sudo install -m 0755 thumbwaved thumbwavectl /usr/local/bin/
+sudo install -m 0644 99-thumbwave.rules /etc/udev/rules.d/99-thumbwave.rules
+sudo modprobe uinput
+sudo udevadm control --reload-rules
+sudo udevadm trigger /dev/uinput /dev/uhid
+```
+
+> Note: Distribution packages install udev rules to `/usr/lib/udev/rules.d/` (managed by your package manager), whereas manual installs place them in `/etc/udev/rules.d/`.
+
+---
+
+## 2. Verify Permissions & Start `thumbwaved`
+
+Run `thumbwavectl doctor` as your regular user (never run `thumbwaved` as root):
+
+```bash
+thumbwavectl doctor
+```
+
+For headless or SSH sessions without a local seat (`uaccess`), add your user to the `input` group and re-login:
+
+```bash
+sudo usermod -aG input "$USER"
+```
+
+Start `thumbwaved` via `systemd --user` (or directly in a terminal):
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now thumbwaved
+systemctl --user status thumbwaved
+```
+
+If your host uses a firewall, allow TCP `47800`, UDP `47801`, and mDNS UDP `5353`.
+
+---
+
+## 3. Shell Completions
+
+Package installs enable completions automatically. For manual tarball installs:
+
+- **Bash:**
+  ```bash
+  thumbwavectl completion bash | sudo tee /usr/share/bash-completion/completions/thumbwavectl >/dev/null
+  ```
+- **Zsh:**
+  ```bash
+  thumbwavectl completion zsh | sudo tee /usr/local/share/zsh/site-functions/_thumbwavectl >/dev/null
+  ```
+
+---
+
+## 4. Android Client Installation
+
+1. Download the APK from [GitHub Releases](https://github.com/bal16/thumbwave/releases) (`android-v*`).
+2. Sideload on your phone or install via ADB:
+   ```bash
+   adb install -r thumbwave-android-<version>.apk
+   ```
+3. On your Linux host, run `thumbwavectl pair` and scan the terminal QR code (or paste the `thumbwave://pair?...` URI) in the app.

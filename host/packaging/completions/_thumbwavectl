@@ -1,0 +1,65 @@
+#compdef thumbwavectl
+
+_thumbwavectl_profiles() {
+    local -a profiles
+    profiles=(${(f)"$(thumbwavectl __complete profiles 2>/dev/null)"})
+    _describe -t profiles 'profile' profiles
+}
+
+_thumbwavectl_devices() {
+    local -a devices
+    devices=(${(f)"$(thumbwavectl __complete devices 2>/dev/null)"})
+    _describe -t devices 'device' devices
+}
+
+_thumbwavectl() {
+    local curcontext="$curcontext" state line
+    typeset -A opt_args
+
+    _arguments -C \
+        '-socket[path to thumbwaved Unix socket]:socket file:_files' \
+        '-version[print version and exit]' \
+        '--version[print version and exit]' \
+        '1:command:(status pair devices revoke profile doctor completion)' \
+        '*::arg:->args'
+
+    case "$line[1]" in
+        revoke)
+            _arguments '1:device:_thumbwavectl_devices'
+            ;;
+        completion)
+            _arguments '1:shell:(bash zsh)'
+            ;;
+        profile)
+            local -a profile_cmds
+            profile_cmds=(list use create delete)
+            _arguments -C \
+                "1:subcommand:(${profile_cmds[*]})" \
+                '*::profile_arg:->pargs'
+            case "$line[1]" in
+                use)
+                    _arguments \
+                        '--slot[target player slot (1..4)]:slot:(1 2 3 4)' \
+                        '-slot[target player slot (1..4)]:slot:(1 2 3 4)' \
+                        '1:profile:_thumbwavectl_profiles'
+                    ;;
+                delete)
+                    _arguments '1:profile:_thumbwavectl_profiles'
+                    ;;
+                create)
+                    _arguments \
+                        '-id[profile ID]:id:' \
+                        '-name[display name]:name:' \
+                        '-mode[controller mode]:mode:(generic generic_dsu dualsense)' \
+                        '-motion[enable motion]:bool:(true false)' \
+                        '-hz[motion rate]:hz:' \
+                        '-activation[motion activation]:activation:(always_on hold_lt off)' \
+                        '-sensitivity[motion sensitivity]:sensitivity:' \
+                        '-deadzone[motion deadzone]:deadzone:'
+                    ;;
+            esac
+            ;;
+    esac
+}
+
+_thumbwavectl "$@"

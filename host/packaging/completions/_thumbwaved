@@ -1,0 +1,18 @@
+#compdef thumbwaved
+
+_thumbwaved() {
+    _arguments \
+        '-name[host display name]:name:' \
+        '-tcp[TCP control listen address]:address:' \
+        '-udp[UDP data listen address]:address:' \
+        '-dsu-addr[Cemuhook DSU UDP listen address]:address:' \
+        '-socket[local Unix socket path]:socket file:_files' \
+        '-state-dir[directory for host key and trusted devices]:directory:_files -/' \
+        '-no-mdns[disable mDNS advertisement]' \
+        '-log-level[log level]:level:(debug info warn error)' \
+        '-max-slots[maximum concurrent player slots (1..4)]:slots:(1 2 3 4)' \
+        '-version[print version and exit]' \
+        '--version[print version and exit]'
+}
+
+_thumbwaved "$@"

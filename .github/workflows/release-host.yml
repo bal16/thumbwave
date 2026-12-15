@@ -1,0 +1,109 @@
+name: Release Host
+
+on:
+  push:
+    tags:
+      - "host-v[0-9]*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-host:
+    name: Build, verify, and publish Linux host release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: host/go.mod
+          cache-dependency-path: host/go.mod
+
+      - name: Check gofmt
+        working-directory: host
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.13
+          working-directory: host
+
+      - name: Vet and test (race)
+        working-directory: host
+        run: |
+          go vet ./...
+          go test -race ./...
+
+      - name: Install nfpm
+        uses: goreleaser/nfpm-action@v1
+        with:
+          version: latest
+
+      - name: Extract version
+        id: meta
+        run: |
+          VERSION="${GITHUB_REF_NAME#host-v}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Build static binaries and packages
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          mkdir -p dist
+          for ARCH in amd64 arm64; do
+            mkdir -p host/bin
+            (
+              cd host
+              CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o bin/thumbwaved ./cmd/thumbwaved
+              CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o bin/thumbwavectl ./cmd/thumbwavectl
+            )
+
+            STAGE="dist/thumbwave-host-${VERSION}-linux-${ARCH}"
+            mkdir -p "$STAGE"
+            install -m 0755 host/bin/thumbwaved "$STAGE/thumbwaved"
+            install -m 0755 host/bin/thumbwavectl "$STAGE/thumbwavectl"
+            install -m 0644 host/packaging/udev/99-thumbwave.rules "$STAGE/99-thumbwave.rules"
+            install -m 0644 host/packaging/systemd/thumbwaved.service "$STAGE/thumbwaved.service"
+            install -m 0644 LICENSE "$STAGE/LICENSE"
+            tar -C dist -czf "dist/thumbwave-host-${VERSION}-linux-${ARCH}.tar.gz" "thumbwave-host-${VERSION}-linux-${ARCH}"
+            rm -rf "$STAGE"
+
+            for PKGER in deb rpm archlinux; do
+              ARCH="${ARCH}" VERSION="${VERSION}" nfpm package \
+                --config host/packaging/nfpm/nfpm.yaml \
+                --packager "${PKGER}" \
+                --target dist/
+            done
+          done
+          (cd dist && sha256sum *.tar.gz *.deb *.rpm *.pkg.tar.zst > SHA256SUMS)
+
+      - name: Generate changelog
+        id: cliff
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: --latest --strip header --include-path "host/**" --tag-pattern "host-v[0-9].*"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Thumbwave Host v${{ steps.meta.outputs.version }}"
+          body: ${{ steps.cliff.outputs.content }}
+          files: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
+            dist/SHA256SUMS

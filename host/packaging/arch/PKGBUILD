@@ -1,0 +1,31 @@
+# Maintainer: bal16 <ahmadhamidbalya@gmail.com>
+pkgname=thumbwave
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Turn your Android phone into a wireless Linux game controller with bidirectional haptics"
+arch=('x86_64' 'aarch64')
+url="https://github.com/bal16/thumbwave"
+license=('MIT')
+makedepends=('go')
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/host-v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "${srcdir}/thumbwave-host-v${pkgver}/host"
+  export CGO_ENABLED=0
+  go build -trimpath -ldflags="-s -w -X main.version=${pkgver}" -o bin/thumbwaved ./cmd/thumbwaved
+  go build -trimpath -ldflags="-s -w -X main.version=${pkgver}" -o bin/thumbwavectl ./cmd/thumbwavectl
+}
+
+package() {
+  cd "${srcdir}/thumbwave-host-v${pkgver}"
+  install -Dm755 host/bin/thumbwaved "${pkgdir}/usr/bin/thumbwaved"
+  install -Dm755 host/bin/thumbwavectl "${pkgdir}/usr/bin/thumbwavectl"
+  install -Dm644 host/packaging/udev/99-thumbwave.rules "${pkgdir}/usr/lib/udev/rules.d/99-thumbwave.rules"
+  install -Dm644 host/packaging/systemd/thumbwaved.service "${pkgdir}/usr/lib/systemd/user/thumbwaved.service"
+  install -Dm644 host/packaging/completions/thumbwavectl.bash "${pkgdir}/usr/share/bash-completion/completions/thumbwavectl"
+  install -Dm644 host/packaging/completions/thumbwaved.bash "${pkgdir}/usr/share/bash-completion/completions/thumbwaved"
+  install -Dm644 host/packaging/completions/_thumbwavectl "${pkgdir}/usr/share/zsh/site-functions/_thumbwavectl"
+  install -Dm644 host/packaging/completions/_thumbwaved "${pkgdir}/usr/share/zsh/site-functions/_thumbwaved"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

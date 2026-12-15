@@ -18,6 +18,34 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        val keystoreFile = System.getenv("THUMBWAVE_KEYSTORE_FILE")
+        val keystorePassword = System.getenv("THUMBWAVE_KEYSTORE_PASSWORD")
+        val keyAliasEnv = System.getenv("THUMBWAVE_KEY_ALIAS")
+        val keyPasswordEnv = System.getenv("THUMBWAVE_KEY_PASSWORD")
+        if (!keystoreFile.isNullOrBlank() &&
+            !keystorePassword.isNullOrBlank() &&
+            !keyAliasEnv.isNullOrBlank() &&
+            !keyPasswordEnv.isNullOrBlank()
+        ) {
+            create("release") {
+                storeFile = file(keystoreFile)
+                storePassword = keystorePassword
+                keyAlias = keyAliasEnv
+                keyPassword = keyPasswordEnv
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            val releaseSigning = signingConfigs.findByName("release")
+            if (releaseSigning != null) {
+                signingConfig = releaseSigning
+            }
+        }
+    }
+
     buildFeatures {
         compose = true
     }

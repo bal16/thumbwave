@@ -1,0 +1,85 @@
+name: Release Android
+
+on:
+  push:
+    tags:
+      - "android-v[0-9]*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-android:
+    name: Build, verify, and publish Android APK release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Extract and verify version against build.gradle.kts
+        id: meta
+        run: |
+          VERSION="${GITHUB_REF_NAME#android-v}"
+          GRADLE_VERSION="$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)"/\1/p' android/app/build.gradle.kts | head -n1)"
+          if [ "$VERSION" != "$GRADLE_VERSION" ]; then
+            echo "Tag version ($VERSION) does not match android/app/build.gradle.kts versionName ($GRADLE_VERSION)" >&2
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Run ktlint, unit tests, and lint
+        working-directory: android
+        run: ./gradlew ktlintCheck testDebugUnitTest lintDebug
+
+      - name: Build signed release APK or fallback debug APK
+        id: apk
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          THUMBWAVE_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          THUMBWAVE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          THUMBWAVE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          mkdir -p dist
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$THUMBWAVE_KEYSTORE_PASSWORD" ] && [ -n "$THUMBWAVE_KEY_ALIAS" ] && [ -n "$THUMBWAVE_KEY_PASSWORD" ]; then
+            KEYSTORE_TMP="$(mktemp /tmp/thumbwave-keystore.XXXXXX.jks)"
+            trap 'rm -f "$KEYSTORE_TMP"' EXIT
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_TMP"
+            export THUMBWAVE_KEYSTORE_FILE="$KEYSTORE_TMP"
+            (cd android && ./gradlew assembleRelease)
+            cp android/app/build/outputs/apk/release/app-release.apk "dist/thumbwave-android-${VERSION}.apk"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          else
+            (cd android && ./gradlew assembleDebug)
+            cp android/app/build/outputs/apk/debug/app-debug.apk "dist/thumbwave-android-${VERSION}-debug.apk"
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          fi
+          (cd dist && sha256sum *.apk > SHA256SUMS)
+
+      - name: Generate changelog
+        id: cliff
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: --latest --strip header --include-path "android/**" --tag-pattern "android-v[0-9].*"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Thumbwave Android v${{ steps.meta.outputs.version }}"
+          body: ${{ steps.cliff.outputs.content }}
+          prerelease: ${{ steps.apk.outputs.prerelease }}
+          files: |
+            dist/*.apk
+            dist/SHA256SUMS

@@ -1,0 +1,62 @@
+name: thumbwave
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: utils
+priority: optional
+maintainer: bal16 <ahmadhamidbalya@gmail.com>
+description: |
+  Turn your Android phone into a wireless Linux game controller with bidirectional haptics.
+  Includes thumbwaved daemon, thumbwavectl CLI, udev rules, systemd user unit, and shell completions.
+homepage: https://github.com/bal16/thumbwave
+license: MIT
+
+contents:
+  - src: host/bin/thumbwaved
+    dst: /usr/bin/thumbwaved
+    file_info:
+      mode: 0755
+  - src: host/bin/thumbwavectl
+    dst: /usr/bin/thumbwavectl
+    file_info:
+      mode: 0755
+  - src: host/packaging/udev/99-thumbwave.rules
+    dst: /usr/lib/udev/rules.d/99-thumbwave.rules
+    file_info:
+      mode: 0644
+  - src: host/packaging/systemd/thumbwaved.service
+    dst: /usr/lib/systemd/user/thumbwaved.service
+    file_info:
+      mode: 0644
+  - src: host/packaging/completions/thumbwavectl.bash
+    dst: /usr/share/bash-completion/completions/thumbwavectl
+    file_info:
+      mode: 0644
+  - src: host/packaging/completions/thumbwaved.bash
+    dst: /usr/share/bash-completion/completions/thumbwaved
+    file_info:
+      mode: 0644
+  - src: host/packaging/completions/_thumbwavectl
+    dst: /usr/share/zsh/site-functions/_thumbwavectl
+    file_info:
+      mode: 0644
+  - src: host/packaging/completions/_thumbwaved
+    dst: /usr/share/zsh/site-functions/_thumbwaved
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/licenses/thumbwave/LICENSE
+    file_info:
+      mode: 0644
+
+overrides:
+  deb:
+    contents:
+      - src: host/packaging/completions/_thumbwavectl
+        dst: /usr/share/zsh/vendor-completions/_thumbwavectl
+        file_info:
+          mode: 0644
+      - src: host/packaging/completions/_thumbwaved
+        dst: /usr/share/zsh/vendor-completions/_thumbwaved
+        file_info:
+          mode: 0644
