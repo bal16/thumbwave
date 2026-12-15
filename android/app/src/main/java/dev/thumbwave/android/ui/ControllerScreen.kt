@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,10 +15,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,6 +31,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -48,11 +53,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.thumbwave.android.input.ButtonShape
+import dev.thumbwave.android.input.ControlGroup
 import dev.thumbwave.android.input.ControllerButtons
 import dev.thumbwave.android.input.ControllerInputMapper
 import dev.thumbwave.android.input.ControllerLayout
 import dev.thumbwave.android.input.ControllerLayoutBuilder
 import dev.thumbwave.android.input.ControllerSnapshot
+import dev.thumbwave.android.input.GroupLayoutOverride
+import dev.thumbwave.android.input.LayoutOverrides
 import dev.thumbwave.android.input.SafeInsets
 import dev.thumbwave.android.input.TouchpadPoint
 import dev.thumbwave.android.input.TouchpadZone
@@ -65,8 +73,10 @@ import dev.thumbwave.android.input.rtPressed
 import dev.thumbwave.android.session.ConnectUiMapper
 import dev.thumbwave.android.session.ControllerHudMapper
 import dev.thumbwave.android.session.HudSeverity
+import dev.thumbwave.android.session.LayoutEditState
 import dev.thumbwave.android.session.SessionState
 import dev.thumbwave.android.ui.theme.Dimens
+import java.util.Locale
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -85,6 +95,14 @@ fun ControllerScreen(
     onSnapshotChanged: (ControllerSnapshot) -> Unit,
     modifier: Modifier = Modifier,
     onDismissFallback: () -> Unit = {},
+    layoutOverrides: LayoutOverrides = LayoutOverrides.DEFAULT,
+    layoutEditState: LayoutEditState = LayoutEditState(),
+    onEnterEditLayout: () -> Unit = {},
+    onSaveEditLayout: () -> Unit = {},
+    onDiscardEditLayout: () -> Unit = {},
+    onResetEditLayout: () -> Unit = {},
+    onSelectEditGroup: (ControlGroup?) -> Unit = {},
+    onUpdateDraftGroup: (ControlGroup, GroupLayoutOverride) -> Unit = { _, _ -> },
 ) {
     val view = LocalView.current
     DisposableEffect(view) {
@@ -134,6 +152,33 @@ fun ControllerScreen(
         sessionStateFlow.map { (it as? SessionState.Active)?.fallbackReason }.distinctUntilChanged()
     }.collectAsState(null)
 
+    val isEditing = layoutEditState.isEditing
+    val latestOverrides by rememberUpdatedState(layoutOverrides)
+    val latestSelectedGroup by rememberUpdatedState(layoutEditState.selectedGroup)
+    val latestOnSelectGroup by rememberUpdatedState(onSelectEditGroup)
+    val latestOnUpdateGroup by rememberUpdatedState(onUpdateDraftGroup)
+
+    val pointerModifier = if (isEditing) {
+        Modifier.controllerEditPointerInput(
+            insets = safeInsets,
+            activeMode = activeMode,
+            overridesProvider = { latestOverrides },
+            selectedGroupProvider = { latestSelectedGroup },
+            onSelectGroup = { latestOnSelectGroup(it) },
+            onUpdateGroup = { g, ov -> latestOnUpdateGroup(g, ov) },
+        )
+    } else {
+        Modifier.controllerPointerInput(
+            insets = safeInsets,
+            activeMode = activeMode,
+            switching = switching,
+            overrides = layoutOverrides,
+            snapshot = snapshotState,
+            onSnapshotChanged = onSnapshotChanged,
+            mapper = mapper,
+        )
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         Canvas(
             modifier = Modifier
@@ -141,17 +186,10 @@ fun ControllerScreen(
                 .background(palette.surface)
                 .systemGestureExclusion()
                 .semantics { contentDescription = "Gamepad controller surface" }
-                .controllerPointerInput(
-                    insets = safeInsets,
-                    activeMode = activeMode,
-                    switching = switching,
-                    snapshot = snapshotState,
-                    onSnapshotChanged = onSnapshotChanged,
-                    mapper = mapper,
-                ),
+                .then(pointerModifier),
         ) {
-            val layout = drawCache.layoutFor(size.width, size.height, safeInsets, activeMode)
-            val snap = snapshotState.value
+            val layout = drawCache.layoutFor(size.width, size.height, safeInsets, activeMode, layoutOverrides)
+            val snap = if (isEditing) ControllerSnapshot.NEUTRAL else snapshotState.value
             drawController(
                 layout = layout,
                 snap = snap,
@@ -161,18 +199,53 @@ fun ControllerScreen(
                 lightbarHeightPx = lightbarHeightPx,
                 touchDotRadiusPx = touchDotRadiusPx,
             )
+            if (isEditing) {
+                drawEditOutlines(
+                    layout = layout,
+                    selectedGroup = layoutEditState.selectedGroup,
+                    palette = palette,
+                    stroke = drawCache.outlineStroke,
+                )
+            }
         }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding(),
         ) {
-            ControllerHudOverlay(
-                sessionStateFlow = sessionStateFlow,
-                modifier = Modifier.align(BiasAlignment(horizontalBias = 0f, verticalBias = -0.58f)),
-            )
+            if (isEditing) {
+                val selected = layoutEditState.selectedGroup
+                val barAlignment = if (selected in TOP_ROW_GROUPS) {
+                    Alignment.BottomCenter
+                } else {
+                    Alignment.TopCenter
+                }
+                LayoutEditBar(
+                    profileId = layoutEditState.activeProfileId,
+                    selectedGroup = selected,
+                    selectedOverride = selected?.let { layoutOverrides[it] },
+                    onScaleChange = { newScale ->
+                        if (selected != null) {
+                            val current = layoutOverrides[selected]
+                            onUpdateDraftGroup(selected, current.copy(scale = newScale))
+                        }
+                    },
+                    onReset = onResetEditLayout,
+                    onDiscard = onDiscardEditLayout,
+                    onSave = onSaveEditLayout,
+                    modifier = Modifier
+                        .align(barAlignment)
+                        .padding(Dimens.RowSpacing),
+                )
+            } else {
+                ControllerHudOverlay(
+                    sessionStateFlow = sessionStateFlow,
+                    onEditLayout = onEnterEditLayout,
+                    modifier = Modifier.align(BiasAlignment(horizontalBias = 0f, verticalBias = -0.58f)),
+                )
+            }
             val fbReason = fallbackReason
-            if (fbReason != null) {
+            if (!isEditing && fbReason != null) {
                 Surface(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -206,7 +279,11 @@ fun ControllerScreen(
 }
 
 @Composable
-private fun ControllerHudOverlay(sessionStateFlow: StateFlow<SessionState>, modifier: Modifier = Modifier) {
+private fun ControllerHudOverlay(
+    sessionStateFlow: StateFlow<SessionState>,
+    onEditLayout: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val sessionState by sessionStateFlow.collectAsState()
     val hud = remember(sessionState) { ControllerHudMapper.from(sessionState) }
     val (containerColor, contentColor) = when (hud.severity) {
@@ -220,62 +297,177 @@ private fun ControllerHudOverlay(sessionStateFlow: StateFlow<SessionState>, modi
     val summary = remember(hud) {
         listOfNotNull(hud.statusLabel, hud.modeLabel, hud.rttLabel).joinToString(" · ")
     }
-    Surface(
+    Row(
         modifier = modifier,
-        shape = RoundedCornerShape(999.dp),
-        color = containerColor,
-        contentColor = contentColor,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = Dimens.RowSpacing, vertical = Dimens.BadgePaddingV),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = containerColor,
+            contentColor = contentColor,
         ) {
-            Text(
-                text = summary,
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-            )
-            val ledMask = hud.playerLedMask
-            if (ledMask != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    for (bit in 0..4) {
-                        val lit = (ledMask.toInt() and (1 shl bit)) != 0
-                        Box(
-                            modifier = Modifier
-                                .size(4.dp)
-                                .clip(CircleShape)
-                                .background(if (lit) contentColor else contentColor.copy(alpha = 0.25f)),
-                        )
+            Row(
+                modifier = Modifier.padding(horizontal = Dimens.RowSpacing, vertical = Dimens.BadgePaddingV),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                )
+                val ledMask = hud.playerLedMask
+                if (ledMask != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        for (bit in 0..4) {
+                            val lit = (ledMask.toInt() and (1 shl bit)) != 0
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(if (lit) contentColor else contentColor.copy(alpha = 0.25f)),
+                            )
+                        }
                     }
+                }
+            }
+        }
+        Surface(
+            onClick = onEditLayout,
+            shape = RoundedCornerShape(999.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
+        ) {
+            Box(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Edit",
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LayoutEditBar(
+    profileId: String,
+    selectedGroup: ControlGroup?,
+    selectedOverride: GroupLayoutOverride?,
+    onScaleChange: (Float) -> Unit,
+    onReset: () -> Unit,
+    onDiscard: () -> Unit,
+    onSave: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.widthIn(max = 560.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 4.dp,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = Dimens.CardPadding, vertical = Dimens.BadgeSpacing),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (selectedGroup != null) {
+                        "$profileId · ${selectedGroup.displayName}"
+                    } else {
+                        "Edit Layout ($profileId) · Drag any control"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = onReset,
+                        modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
+                    ) {
+                        Text("Reset")
+                    }
+                    TextButton(
+                        onClick = onDiscard,
+                        modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
+                    ) {
+                        Text("Discard")
+                    }
+                    Button(
+                        onClick = onSave,
+                        modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
+                    ) {
+                        Text("Save")
+                    }
+                }
+            }
+            if (selectedGroup != null && selectedOverride != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
+                ) {
+                    Text(
+                        text = String.format(Locale.US, "Scale %.2fx", selectedOverride.scale),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    )
+                    Slider(
+                        value = selectedOverride.scale,
+                        onValueChange = onScaleChange,
+                        valueRange = GroupLayoutOverride.MIN_SCALE..GroupLayoutOverride.MAX_SCALE,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
     }
 }
 
+private val TOP_ROW_GROUPS = setOf(
+    ControlGroup.LEFT_SHOULDERS,
+    ControlGroup.RIGHT_SHOULDERS,
+    ControlGroup.SYSTEM_PILLS,
+)
+
 private fun Modifier.controllerPointerInput(
     insets: SafeInsets,
     activeMode: String,
     switching: Boolean,
+    overrides: LayoutOverrides,
     snapshot: State<ControllerSnapshot>,
     onSnapshotChanged: (ControllerSnapshot) -> Unit,
     mapper: ControllerInputMapper,
-): Modifier = pointerInput(insets, activeMode, switching) {
+): Modifier = pointerInput(insets, activeMode, switching, overrides) {
     var cachedPointerLayout = ControllerLayout.EMPTY
     var cachedW = -1f
     var cachedH = -1f
     var cachedInsets = SafeInsets.ZERO
     var cachedMode = ""
+    var cachedOverrides = LayoutOverrides.DEFAULT
 
     fun currentLayout(): ControllerLayout {
         val w = size.width.toFloat()
         val h = size.height.toFloat()
-        if (w != cachedW || h != cachedH || insets != cachedInsets || activeMode != cachedMode) {
+        if (w != cachedW ||
+            h != cachedH ||
+            insets != cachedInsets ||
+            activeMode != cachedMode ||
+            overrides != cachedOverrides
+        ) {
             cachedW = w
             cachedH = h
             cachedInsets = insets
             cachedMode = activeMode
-            cachedPointerLayout = ControllerLayoutBuilder.build(w, h, insets, activeMode)
+            cachedOverrides = overrides
+            cachedPointerLayout = ControllerLayoutBuilder.build(w, h, insets, activeMode, overrides)
         }
         return cachedPointerLayout
     }
@@ -340,11 +532,107 @@ private fun ControllerPalette.labelFor(pressed: Boolean): Int = if (pressed) lab
 private fun ControllerPalette.dpadArmColor(pressed: Boolean): Color =
     if (pressed) controlPressed else controlOutline.copy(alpha = ControllerMetrics.DpadIdleAlpha)
 
+private fun Modifier.controllerEditPointerInput(
+    insets: SafeInsets,
+    activeMode: String,
+    overridesProvider: () -> LayoutOverrides,
+    selectedGroupProvider: () -> ControlGroup?,
+    onSelectGroup: (ControlGroup?) -> Unit,
+    onUpdateGroup: (ControlGroup, GroupLayoutOverride) -> Unit,
+): Modifier = pointerInput(insets, activeMode) {
+    awaitPointerEventScope {
+        var draggingGroup: ControlGroup? = null
+        var dragPointerId: Long? = null
+        var lastX = 0f
+        var lastY = 0f
+
+        while (true) {
+            val event = awaitPointerEvent()
+            val safeW = (size.width.toFloat() - insets.left - insets.right).coerceAtLeast(1f)
+            val safeH = (size.height.toFloat() - insets.top - insets.bottom).coerceAtLeast(1f)
+
+            if (event.type == PointerEventType.Exit || event.changes.none { it.pressed }) {
+                draggingGroup = null
+                dragPointerId = null
+                for (i in event.changes.indices) {
+                    event.changes[i].consume()
+                }
+                continue
+            }
+
+            for (i in event.changes.indices) {
+                val change = event.changes[i]
+                val pid = change.id.value
+                if (change.pressed && !change.previousPressed && dragPointerId == null) {
+                    val layout = ControllerLayoutBuilder.build(
+                        width = size.width.toFloat(),
+                        height = size.height.toFloat(),
+                        insets = insets,
+                        activeMode = activeMode,
+                        overrides = overridesProvider(),
+                    )
+                    val hit = layout.hitTestGroup(change.position.x, change.position.y)
+                    onSelectGroup(hit)
+                    if (hit != null) {
+                        draggingGroup = hit
+                        dragPointerId = pid
+                        lastX = change.position.x
+                        lastY = change.position.y
+                    }
+                } else if (!change.pressed && change.previousPressed && pid == dragPointerId) {
+                    draggingGroup = null
+                    dragPointerId = null
+                } else if (change.pressed && pid == dragPointerId) {
+                    val group = draggingGroup ?: selectedGroupProvider()
+                    if (group != null) {
+                        val dxPx = change.position.x - lastX
+                        val dyPx = change.position.y - lastY
+                        lastX = change.position.x
+                        lastY = change.position.y
+                        if (dxPx != 0f || dyPx != 0f) {
+                            val current = overridesProvider()[group]
+                            onUpdateGroup(
+                                group,
+                                current.copy(
+                                    dx = (current.dx + dxPx / safeW).coerceIn(-0.9f, 0.9f),
+                                    dy = (current.dy + dyPx / safeH).coerceIn(-0.9f, 0.9f),
+                                ),
+                            )
+                        }
+                    }
+                }
+                change.consume()
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawEditOutlines(
+    layout: ControllerLayout,
+    selectedGroup: ControlGroup?,
+    palette: ControllerPalette,
+    stroke: Stroke,
+) {
+    val pad = 6f
+    for (group in ControlGroup.entries) {
+        val b = layout.groupBounds(group) ?: continue
+        val isSelected = group == selectedGroup
+        drawRoundRect(
+            color = if (isSelected) palette.controlPressed else palette.controlOutline.copy(alpha = 0.45f),
+            topLeft = Offset(b.left - pad, b.top - pad),
+            size = Size((b.right - b.left) + pad * 2f, (b.bottom - b.top) + pad * 2f),
+            cornerRadius = CornerRadius(12f, 12f),
+            style = stroke,
+        )
+    }
+}
+
 private class ControllerDrawCache(strokeWidthPx: Float) {
     var lastW = -1f
     var lastH = -1f
     var lastInsets = SafeInsets.ZERO
     var lastMode = ""
+    var lastOverrides = LayoutOverrides.DEFAULT
     var layout = ControllerLayout.EMPTY
 
     val outlineStroke = Stroke(width = strokeWidthPx)
@@ -353,13 +641,20 @@ private class ControllerDrawCache(strokeWidthPx: Float) {
         isFakeBoldText = true
     }
 
-    fun layoutFor(w: Float, h: Float, insets: SafeInsets, activeMode: String): ControllerLayout {
-        if (w != lastW || h != lastH || insets != lastInsets || activeMode != lastMode) {
+    fun layoutFor(
+        w: Float,
+        h: Float,
+        insets: SafeInsets,
+        activeMode: String,
+        overrides: LayoutOverrides = LayoutOverrides.DEFAULT,
+    ): ControllerLayout {
+        if (w != lastW || h != lastH || insets != lastInsets || activeMode != lastMode || overrides != lastOverrides) {
             lastW = w
             lastH = h
             lastInsets = insets
             lastMode = activeMode
-            layout = ControllerLayoutBuilder.build(w, h, insets, activeMode)
+            lastOverrides = overrides
+            layout = ControllerLayoutBuilder.build(w, h, insets, activeMode, overrides)
         }
         return layout
     }

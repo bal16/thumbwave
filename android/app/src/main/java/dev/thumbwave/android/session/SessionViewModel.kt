@@ -9,6 +9,9 @@ import dev.thumbwave.android.haptics.AndroidUiHapticDriver
 import dev.thumbwave.android.haptics.HapticCapabilities
 import dev.thumbwave.android.haptics.RumbleMixer
 import dev.thumbwave.android.haptics.UiHapticsEngine
+import dev.thumbwave.android.input.ControlGroup
+import dev.thumbwave.android.input.GroupLayoutOverride
+import dev.thumbwave.android.input.LayoutOverrides
 import dev.thumbwave.android.motion.AndroidMotionCapturer
 import dev.thumbwave.android.motion.MotionActivationMode
 import dev.thumbwave.android.motion.MotionConfig
@@ -18,9 +21,13 @@ import dev.thumbwave.android.session.ProfileSyncState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 enum class CalibrationStatus {
@@ -63,6 +70,7 @@ class AppSessionViewModel(
     wifiLock: WifiLockController,
     trustStore: TrustStore,
     private val settingsStore: DataStoreSettingsStore,
+    private val layoutStore: DataStoreLayoutStore,
 ) : ViewModel() {
 
     val hapticCapabilities: HapticCapabilities
@@ -79,6 +87,17 @@ class AppSessionViewModel(
     @Volatile
     private var syncedDeadzoneRadPerSec: Float = MotionSettings().deadzoneRadPerSec
     private var lastSyncedProfileId: String? = null
+
+    private val layoutEdit = LayoutEditController()
+    val layoutEditState: StateFlow<LayoutEditState> = layoutEdit.state
+    val effectiveLayoutOverrides: StateFlow<LayoutOverrides> =
+        combine(layoutEdit.state, layoutStore.overridesByProfile) { edit, saved ->
+            if (edit.isEditing) {
+                edit.draftOverrides
+            } else {
+                saved[edit.activeProfileId] ?: LayoutOverrides.DEFAULT
+            }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, LayoutOverrides.DEFAULT)
 
     val settings: StateFlow<HapticSettings> get() = settingsStore.settings
     val profileState: StateFlow<ProfileSyncState?> get() = controller.profileState
@@ -122,6 +141,7 @@ class AppSessionViewModel(
         }
         viewModelScope.launch {
             controller.profileState.collect { sync ->
+                layoutEdit.onHostProfileChanged(sync?.active?.id)
                 if (sync == null) {
                     lastSyncedProfileId = null
                     return@collect
@@ -150,10 +170,16 @@ class AppSessionViewModel(
             }
         }
         viewModelScope.launch {
-            combine(controller.motionConfig, isLifecycleActive, calibratingFlow) { cfg, active, cal ->
-                Triple(cfg, active, cal)
-            }.collect { (cfg, active, cal) ->
-                if (active && (cfg.enabled || cal)) {
+            val isEditingFlow = layoutEdit.state.map { it.isEditing }.distinctUntilChanged()
+            combine(controller.motionConfig, isLifecycleActive, calibratingFlow, isEditingFlow) {
+                    cfg,
+                    active,
+                    cal,
+                    editing,
+                ->
+                Pair(cfg, active && !editing && (cfg.enabled || cal))
+            }.collect { (cfg, shouldRun) ->
+                if (shouldRun) {
                     val hz = if (cfg.enabled) cfg.clampedTargetHz() else MotionConfig.DEFAULT_HZ
                     motionCapturer.start(hz)
                 } else {
@@ -185,6 +211,33 @@ class AppSessionViewModel(
 
     fun dismissFallbackReason() {
         controller.dismissFallbackReason()
+    }
+
+    fun enterLayoutEdit() {
+        val profileId = layoutEdit.state.value.activeProfileId
+        layoutEdit.enterEdit(layoutStore.forProfile(profileId))
+    }
+
+    fun saveLayoutEdit() {
+        layoutEdit.exitEdit(save = true) { profileId, overrides ->
+            layoutStore.save(profileId, overrides)
+        }
+    }
+
+    fun discardLayoutEdit() {
+        layoutEdit.exitEdit(save = false) { _, _ -> }
+    }
+
+    fun resetLayoutDraft() {
+        layoutEdit.resetDraft()
+    }
+
+    fun selectEditGroup(group: ControlGroup?) {
+        layoutEdit.selectGroup(group)
+    }
+
+    fun updateDraftGroup(group: ControlGroup, override: GroupLayoutOverride) {
+        layoutEdit.updateDraftGroup(group, override)
     }
 
     fun startGyroCalibration() {

@@ -51,6 +51,7 @@ fun SettingsScreen(
     calibrationState: CalibrationStatus = CalibrationStatus.IDLE,
     hasGyro: Boolean = true,
     onCalibrateGyro: () -> Unit = {},
+    onEditLayout: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -314,6 +315,37 @@ fun SettingsScreen(
                                 },
                             )
                         }
+                    }
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = Dimens.CardShape,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(Dimens.CardPadding),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Controller Layout",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = "Reposition and scale controls per active profile",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onEditLayout,
+                        modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
+                    ) {
+                        Text("Customize Layout")
                     }
                 }
             }

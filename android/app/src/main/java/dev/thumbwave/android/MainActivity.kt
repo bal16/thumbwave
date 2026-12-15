@@ -30,6 +30,7 @@ import dev.thumbwave.android.net.NsdMdnsDiscovery
 import dev.thumbwave.android.session.AppSessionViewModel
 import dev.thumbwave.android.session.ClientIdentity
 import dev.thumbwave.android.session.DataStoreClientStore
+import dev.thumbwave.android.session.DataStoreLayoutStore
 import dev.thumbwave.android.session.DataStoreSettingsStore
 import dev.thumbwave.android.session.HostEndpoint
 import dev.thumbwave.android.session.PairingUriParser
@@ -47,7 +48,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private class ProcessStores(val clientStore: DataStoreClientStore, val settingsStore: DataStoreSettingsStore)
+private class ProcessStores(
+    val clientStore: DataStoreClientStore,
+    val settingsStore: DataStoreSettingsStore,
+    val layoutStore: DataStoreLayoutStore,
+)
 
 private object ProcessStoreHolder {
     private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -61,6 +66,7 @@ private object ProcessStoreHolder {
             ProcessStores(
                 clientStore = DataStoreClientStore(ds, storeScope),
                 settingsStore = DataStoreSettingsStore(ds, storeScope),
+                layoutStore = DataStoreLayoutStore(ds, storeScope),
             ).also { instance = it }
         }
     }
@@ -79,6 +85,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var clientStore: DataStoreClientStore
     private lateinit var settingsStore: DataStoreSettingsStore
+    private lateinit var layoutStore: DataStoreLayoutStore
     private lateinit var mdnsDiscovery: NsdMdnsDiscovery
     private lateinit var sessionViewModel: AppSessionViewModel
     private lateinit var transmitter: InputTransmitter
@@ -99,6 +106,7 @@ class MainActivity : ComponentActivity() {
         val stores = ProcessStoreHolder.get(applicationContext)
         clientStore = stores.clientStore
         settingsStore = stores.settingsStore
+        layoutStore = stores.layoutStore
         mdnsDiscovery = NsdMdnsDiscovery(applicationContext)
 
         sessionViewModel = ViewModelProvider(
@@ -111,6 +119,7 @@ class MainActivity : ComponentActivity() {
                     wifiLock = AndroidWifiLockController(applicationContext),
                     trustStore = clientStore,
                     settingsStore = settingsStore,
+                    layoutStore = layoutStore,
                 ) as T
             },
         )[AppSessionViewModel::class.java]
@@ -119,6 +128,7 @@ class MainActivity : ComponentActivity() {
             runCatching {
                 clientStore.initialize()
                 settingsStore.initialize()
+                layoutStore.initialize()
                 clientStore.loadOrCreatePrivateKey()
             }
         }
@@ -160,18 +170,40 @@ class MainActivity : ComponentActivity() {
                     }
             }
 
+            LaunchedEffect(sessionViewModel) {
+                sessionViewModel.layoutEditState
+                    .map { it.isEditing }
+                    .distinctUntilChanged()
+                    .collect { editing ->
+                        if (editing) {
+                            val neutral = mapper.onCancel()
+                            snapshotState.value = neutral
+                            transmitter.resetToNeutral()
+                        }
+                    }
+            }
+
             ThumbwaveTheme {
                 when (currentScreen) {
                     AppScreen.CONTROLLER -> {
+                        val layoutEditState by sessionViewModel.layoutEditState.collectAsState()
+                        val effectiveLayoutOverrides by sessionViewModel.effectiveLayoutOverrides.collectAsState()
                         BackHandler {
-                            currentScreen = AppScreen.CONNECT
-                            configureSystemBars(immersive = false)
+                            if (layoutEditState.isEditing) {
+                                sessionViewModel.discardLayoutEdit()
+                            } else {
+                                currentScreen = AppScreen.CONNECT
+                                configureSystemBars(immersive = false)
+                            }
                         }
                         ControllerScreen(
                             mapper = mapper,
                             snapshotState = snapshotState,
                             sessionStateFlow = sessionViewModel.state,
                             onSnapshotChanged = { next ->
+                                if (sessionViewModel.layoutEditState.value.isEditing) {
+                                    return@ControllerScreen
+                                }
                                 val prev = snapshotState.value
                                 snapshotState.value = next
                                 sessionViewModel.rumbleMixer.onControllerSnapshot(prev, next)
@@ -182,6 +214,14 @@ class MainActivity : ComponentActivity() {
                                 transmitter.update(next)
                             },
                             onDismissFallback = sessionViewModel::dismissFallbackReason,
+                            layoutOverrides = effectiveLayoutOverrides,
+                            layoutEditState = layoutEditState,
+                            onEnterEditLayout = sessionViewModel::enterLayoutEdit,
+                            onSaveEditLayout = sessionViewModel::saveLayoutEdit,
+                            onDiscardEditLayout = sessionViewModel::discardLayoutEdit,
+                            onResetEditLayout = sessionViewModel::resetLayoutDraft,
+                            onSelectEditGroup = sessionViewModel::selectEditGroup,
+                            onUpdateDraftGroup = sessionViewModel::updateDraftGroup,
                         )
                     }
                     AppScreen.SETTINGS -> {
@@ -200,6 +240,11 @@ class MainActivity : ComponentActivity() {
                             calibrationState = calibrationState,
                             hasGyro = sessionViewModel.motionCapturer.hasGyro,
                             onCalibrateGyro = sessionViewModel::startGyroCalibration,
+                            onEditLayout = {
+                                sessionViewModel.enterLayoutEdit()
+                                currentScreen = AppScreen.CONTROLLER
+                                configureSystemBars(immersive = true)
+                            },
                         )
                     }
                     AppScreen.CONNECT -> {
