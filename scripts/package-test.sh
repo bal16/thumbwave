@@ -100,7 +100,7 @@ Self-contained test bundle for Thumbwave (Linux host + Android client).
 ## Contents
 
 - `thumbwaved` — Thumbwave Linux host daemon (static `CGO_ENABLED=0` binary)
-- `thumbwavectl` — Thumbwave host CLI (`pair`, `status`, `devices`, `revoke`, `profile`, `doctor`)
+- `thumbwavectl` — Thumbwave host CLI (`pair`, `status`, `devices`, `revoke`, `profile`, `doctor`, `completion`, `--version`)
 - `99-thumbwave.rules` — udev rules granting non-root access to `/dev/uinput` and `/dev/uhid`
 - `install.sh` — helper script to install `99-thumbwave.rules` and reload udev
 - `thumbwave-debug.apk` — Android debug client APK
@@ -149,7 +149,9 @@ Useful flags:
 - `-tcp <addr>` — TCP control listen address (default: `:47800`)
 - `-udp <addr>` — UDP data listen address (default: `:47801`)
 - `-dsu-addr <addr>` — Cemuhook DSU UDP listen address (default: `127.0.0.1:26760`, empty to disable)
+- `-max-slots <1..4>` — maximum concurrent player slots (default: `4`)
 - `-no-mdns` — disable mDNS advertisement
+- `-version` / `--version` — print version and exit
 
 ## 4. Pair Android Client
 
@@ -166,10 +168,12 @@ Scan the terminal QR code in the Thumbwave Android app, or copy-paste the printe
 - Check daemon status: `./thumbwavectl status`
 - List paired devices: `./thumbwavectl devices`
 - Revoke a device: `./thumbwavectl revoke <id>`
-- Switch controller mode/profile live (no reconnect needed):
+- Switch controller mode/profile live (no reconnect needed; up to 4 concurrent phones):
   - `./thumbwavectl profile list`
   - `./thumbwavectl profile use generic|generic_dsu|dualsense`
-- In-app features & Settings: toggle UI Haptics / Game Haptics, adjust Rumble Intensity, switch `RumbleStrategy` live, Motion/Gyro (DSU & DualSense), DualSense Touchpad + `TP Click` + Lightbar/Player LEDs, and `Adaptive Trigger Haptics` toggle.
+  - `./thumbwavectl profile use <id> --slot <1..4>` (per-slot switch for multiplayer)
+- Generate shell completions: `./thumbwavectl completion bash|zsh`
+- In-app features & Settings: toggle UI Haptics / Game Haptics, adjust Rumble Intensity, switch `RumbleStrategy` live, Motion/Gyro (DSU & DualSense), DualSense Touchpad + `TP Click` + Lightbar/Player LEDs, `Adaptive Trigger Haptics` toggle, and per-profile Layout Editor (long-press the HUD pill or open Settings -> `Customize Layout`, drag/scale `0.7x–1.4x`, Save/Discard/Reset).
 
 ## Troubleshooting
 
