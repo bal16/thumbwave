@@ -48,7 +48,8 @@ makepkg -si
 Extract the archive and install binaries + manual udev rules into `/etc/udev/rules.d/`:
 
 ```bash
-tar -xzf thumbwave-host-linux-amd64.tar.gz
+tar -xzf thumbwave-host-<version>-linux-amd64.tar.gz
+cd thumbwave-host-<version>-linux-amd64
 sudo install -m 0755 thumbwaved thumbwavectl /usr/local/bin/
 sudo install -m 0644 99-thumbwave.rules /etc/udev/rules.d/99-thumbwave.rules
 sudo modprobe uinput

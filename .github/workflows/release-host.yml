@@ -47,9 +47,7 @@ jobs:
           go test -race ./...
 
       - name: Install nfpm
-        uses: goreleaser/nfpm-action@v1
-        with:
-          version: latest
+        run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.2
 
       - name: Extract version
         id: meta
