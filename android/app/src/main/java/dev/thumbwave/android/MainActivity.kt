@@ -37,6 +37,7 @@ import dev.thumbwave.android.session.PairingUriParser
 import dev.thumbwave.android.session.SessionState
 import dev.thumbwave.android.ui.ConnectScreen
 import dev.thumbwave.android.ui.ControllerScreen
+import dev.thumbwave.android.ui.DiagnosticsScreen
 import dev.thumbwave.android.ui.QrPairingScanner
 import dev.thumbwave.android.ui.SettingsScreen
 import dev.thumbwave.android.ui.theme.ThumbwaveTheme
@@ -76,6 +77,7 @@ private enum class AppScreen {
     CONNECT,
     SETTINGS,
     CONTROLLER,
+    DIAGNOSTICS,
 }
 
 class MainActivity : ComponentActivity() {
@@ -245,6 +247,29 @@ class MainActivity : ComponentActivity() {
                                 currentScreen = AppScreen.CONTROLLER
                                 configureSystemBars(immersive = true)
                             },
+                            onOpenDiagnostics = {
+                                currentScreen = AppScreen.DIAGNOSTICS
+                            },
+                        )
+                    }
+                    AppScreen.DIAGNOSTICS -> {
+                        val sessionState by sessionViewModel.state.collectAsState()
+                        val sessionStats by sessionViewModel.sessionStats.collectAsState()
+                        val profileState by sessionViewModel.profileState.collectAsState()
+                        BackHandler {
+                            currentScreen = AppScreen.CONNECT
+                        }
+                        DiagnosticsScreen(
+                            capabilities = sessionViewModel.hapticCapabilities,
+                            hasGyro = sessionViewModel.motionCapturer.hasGyro,
+                            hasAccel = sessionViewModel.motionCapturer.hasAccel,
+                            sessionState = sessionState,
+                            sessionStats = sessionStats,
+                            profileId = profileState?.active?.id,
+                            onBack = { currentScreen = AppScreen.CONNECT },
+                            onTestPulse = sessionViewModel::playTestPulse,
+                            onTestUiClick = { sessionViewModel.playTestUiClick() },
+                            onResetStats = sessionViewModel::resetSessionStats,
                         )
                     }
                     AppScreen.CONNECT -> {
@@ -275,6 +300,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenSettings = {
                                 currentScreen = AppScreen.SETTINGS
+                            },
+                            onOpenDiagnostics = {
+                                currentScreen = AppScreen.DIAGNOSTICS
                             },
                             profileState = profileState,
                             onSelectProfile = sessionViewModel::selectProfile,

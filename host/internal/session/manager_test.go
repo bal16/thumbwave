@@ -1861,3 +1861,77 @@ func TestMultiSlotFourClientsFillAndRumbleRouting(t *testing.T) {
 	expectRumble(clients[1], backendB, 11, clients[0])
 	expectRumble(clients[0], backendA, 12, clients[1])
 }
+
+func TestSessionTelemetryCountersAndFallback(t *testing.T) {
+	hostKey, _ := transport.GenerateStaticKeypair(nil)
+	clientKey, _ := transport.GenerateStaticKeypair(nil)
+	demuxer, srvUDP := newTestUDPServer(t)
+
+	mgr, err := NewManager(Config{
+		BackendFactory: func(mode string) backend.Backend {
+			if mode == "dualsense" {
+				be := backend.NewFake("dualsense", 16)
+				be.CreateErr = errors.New("/dev/uhid: permission denied")
+				return be
+			}
+			return backend.NewFake("generic", 16)
+		},
+		Demuxer:         demuxer,
+		WatchdogTimeout: 2 * time.Second,
+		PingInterval:    500 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	defer mgr.Close()
+
+	sess, cli := attachTestClient(t, mgr, srvUDP, hostKey, clientKey)
+	sess.SetProfileID("dualsense")
+
+	// Live-switch to dualsense fails to create and falls back to generic.
+	switchErr := make(chan error, 1)
+	go func() { switchErr <- sess.SwitchMode("dualsense") }()
+	for range 3 { // StopAll, ModeChanged(switching=true), ModeChanged(switching=false, fallback)
+		if _, _, err := cli.nc.ReadControl(); err != nil {
+			t.Fatalf("client ReadControl during SwitchMode: %v", err)
+		}
+	}
+	if err := <-switchErr; err != nil {
+		t.Fatalf("SwitchMode(dualsense): %v", err)
+	}
+
+	tel := sess.Telemetry()
+	if tel.Slot != sess.Slot() || tel.Mode != "generic" || tel.ProfileID != "dualsense" {
+		t.Fatalf("Telemetry identity = %+v, want slot=%d mode=generic profile=dualsense", tel, sess.Slot())
+	}
+	if !strings.Contains(tel.FallbackReason, "permission denied") {
+		t.Fatalf("FallbackReason = %q, want persisted dualsense create failure", tel.FallbackReason)
+	}
+	if tel.RxPackets != 0 || tel.RxDropped != 0 {
+		t.Fatalf("initial counters = %+v, want rx=0 dropped=0", tel)
+	}
+
+	// Valid ping: rx++ and pong tx++.
+	cli.sendPing(t, 42, 1000)
+	hdr, _ := cli.readUDP(t, 2*time.Second)
+	if hdr.Type != transport.MsgPong {
+		t.Fatalf("got msg type 0x%02x, want MsgPong", hdr.Type)
+	}
+	waitUntil(t, func() bool {
+		tel = sess.Telemetry()
+		return tel.RxPackets >= 1 && tel.TxPackets >= 1
+	}, "rx/tx counters after ping")
+
+	// Forged packet: decrypt failure counts as dropped, not rx.
+	forged := makeRawUDPPacket(sess.ID(), make([]byte, transport.PingSize+transport.AEADTagSize))
+	if _, err := cli.udpConn.WriteToUDP(forged, srvUDP); err != nil {
+		t.Fatalf("forged write: %v", err)
+	}
+	waitUntil(t, func() bool { return sess.Telemetry().RxDropped >= 1 }, "rx_dropped after forged packet")
+	if got := sess.Telemetry().RxPackets; got != 1 {
+		t.Fatalf("RxPackets = %d after forged packet, want still 1", got)
+	}
+	if got := sess.Telemetry().UptimeSec; got < 0 || got > 60 {
+		t.Fatalf("UptimeSec = %d, want 0..60 for fresh session", got)
+	}
+}

@@ -292,6 +292,11 @@ func (m *Manager) Attach(nc *transport.NoiseConn, clientKey []byte, caps model.C
 	if activeMode == "" && be != nil {
 		activeMode = m.registry.ClampMode(mode, be.Name(), m.motionSink != nil)
 	}
+	if fallbackReason != "" {
+		sess.setFallbackReason(fallbackReason)
+	} else if superseded != nil {
+		sess.setFallbackReason(superseded.lastFallbackReason())
+	}
 	sess.SetMode(activeMode)
 
 	// Register UDP handler and start goroutines under sess.mu, then unlock BEFORE

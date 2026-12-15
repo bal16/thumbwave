@@ -24,11 +24,24 @@ type PairResponse struct {
 }
 
 type StatusResponse struct {
-	HostName       string `json:"host_name"`
-	TCPPort        int    `json:"tcp_port"`
-	UDPPort        int    `json:"udp_port"`
-	ActiveSessions int    `json:"active_sessions"`
-	TrustedDevices int    `json:"trusted_devices"`
+	HostName       string        `json:"host_name"`
+	TCPPort        int           `json:"tcp_port"`
+	UDPPort        int           `json:"udp_port"`
+	ActiveSessions int           `json:"active_sessions"`
+	TrustedDevices int           `json:"trusted_devices"`
+	Sessions       []SessionInfo `json:"sessions"`
+}
+
+// SessionInfo is per-Player-Slot telemetry reported by GET /v1/status.
+type SessionInfo struct {
+	Slot           int    `json:"slot"`
+	Mode           string `json:"mode"`
+	ProfileID      string `json:"profile_id"`
+	RxPackets      uint64 `json:"rx_packets"`
+	TxPackets      uint64 `json:"tx_packets"`
+	RxDropped      uint64 `json:"rx_dropped"`
+	FallbackReason string `json:"fallback_reason"`
+	UptimeSec      int64  `json:"uptime_sec"`
 }
 
 type DevicesResponse struct {

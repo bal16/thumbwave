@@ -52,6 +52,7 @@ fun SettingsScreen(
     hasGyro: Boolean = true,
     onCalibrateGyro: () -> Unit = {},
     onEditLayout: () -> Unit = {},
+    onOpenDiagnostics: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -346,6 +347,37 @@ fun SettingsScreen(
                         modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
                     ) {
                         Text("Customize Layout")
+                    }
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = Dimens.CardShape,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(Dimens.CardPadding),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Diagnostics",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = "Capabilities, vibration test bench, and session stats",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onOpenDiagnostics,
+                        modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
+                    ) {
+                        Text("Open Diagnostics")
                     }
                 }
             }

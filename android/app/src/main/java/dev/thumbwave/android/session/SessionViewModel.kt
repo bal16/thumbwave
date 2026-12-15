@@ -100,7 +100,18 @@ class AppSessionViewModel(
         }.stateIn(viewModelScope, SharingStarted.Eagerly, LayoutOverrides.DEFAULT)
 
     val settings: StateFlow<HapticSettings> get() = settingsStore.settings
+    val sessionStats: StateFlow<SessionStats> get() = settingsStore.sessionStats
     val profileState: StateFlow<ProfileSyncState?> get() = controller.profileState
+
+    fun playTestPulse(strong: Int, weak: Int, durationMs: Long) {
+        rumbleMixer.playTestPulse(strong, weak, durationMs)
+    }
+
+    fun playTestUiClick(): Boolean = uiHaptics.playTestClick()
+
+    fun resetSessionStats() {
+        settingsStore.resetSessionStats()
+    }
 
     init {
         val (vibrator, probedCaps) = AndroidHapticPlatform.probe(appContext.applicationContext)
@@ -121,6 +132,9 @@ class AppSessionViewModel(
             vibrator = rumbleMixer,
             wifiLock = wifiLock,
             trustStore = trustStore,
+            onSessionActive = { settingsStore.markSessionStarted() },
+            onCleanDisconnect = { settingsStore.markCleanDisconnect() },
+            onUnexpectedDrop = { settingsStore.recordUnexpectedDrop() },
         )
         motionCapturer = AndroidMotionCapturer(
             context = appContext.applicationContext,

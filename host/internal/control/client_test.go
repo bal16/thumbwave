@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -62,7 +63,7 @@ func TestClientRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
-	if st != api.statusResp {
+	if !reflect.DeepEqual(st, api.statusResp) {
 		t.Fatalf("Status got %+v, want %+v", st, api.statusResp)
 	}
 

@@ -57,6 +57,11 @@ type Session struct {
 	rumbleSeq  atomic.Uint32
 	pingToken  atomic.Uint32
 
+	rxPackets      atomic.Uint64
+	txPackets      atomic.Uint64
+	rxDropped      atomic.Uint64
+	fallbackReason atomic.Value // string, last creation-failure fallback root cause
+
 	inputMu      sync.Mutex
 	hasInput     bool
 	lastSeq      uint16
@@ -161,6 +166,56 @@ func (s *Session) SetProfileID(id string) {
 	s.modeMu.Lock()
 	s.profileID = id
 	s.modeMu.Unlock()
+}
+
+// SessionTelemetry is a point-in-time snapshot of per-session counters
+// for host status reporting (rx = valid decrypted UDP packets received,
+// tx = UDP packets sent, dropped = decrypt/anti-replay/decode failures).
+type SessionTelemetry struct {
+	Slot           int    `json:"slot"`
+	Mode           string `json:"mode"`
+	ProfileID      string `json:"profile_id"`
+	RxPackets      uint64 `json:"rx_packets"`
+	TxPackets      uint64 `json:"tx_packets"`
+	RxDropped      uint64 `json:"rx_dropped"`
+	FallbackReason string `json:"fallback_reason"`
+	UptimeSec      int64  `json:"uptime_sec"`
+}
+
+// Telemetry returns the session's current telemetry snapshot.
+func (s *Session) Telemetry() SessionTelemetry {
+	return SessionTelemetry{
+		Slot:           s.slot,
+		Mode:           s.Mode(),
+		ProfileID:      s.ProfileID(),
+		RxPackets:      s.rxPackets.Load(),
+		TxPackets:      s.txPackets.Load(),
+		RxDropped:      s.rxDropped.Load(),
+		FallbackReason: s.lastFallbackReason(),
+		UptimeSec:      int64(time.Since(s.startedAt).Seconds()),
+	}
+}
+
+func (s *Session) setFallbackReason(reason string) {
+	if reason != "" {
+		s.fallbackReason.Store(reason)
+	}
+}
+
+func (s *Session) lastFallbackReason() string {
+	if v := s.fallbackReason.Load(); v != nil {
+		return v.(string)
+	}
+	return ""
+}
+
+func (s *Session) sendUdpData(pkt []byte, addr net.Addr) {
+	if s.demuxer == nil || addr == nil {
+		return
+	}
+	if err := s.demuxer.SendTo(pkt, addr); err == nil {
+		s.txPackets.Add(1)
+	}
 }
 
 // SyncProfile clamps the profile's mode to the currently active backend without swapping
@@ -299,6 +354,9 @@ func (s *Session) switchModeLocked(targetMode string) error {
 	s.backendMu.Lock()
 	s.backend = newBe
 	s.backendMu.Unlock()
+	if fallbackReason != "" {
+		s.setFallbackReason(fallbackReason)
+	}
 
 	ack := make(chan struct{})
 	select {
@@ -337,7 +395,7 @@ func (s *Session) sendStopAllBestEffort() {
 			Op:        transport.RumbleOpStopAll,
 		}); err == nil {
 			if pkt, err := s.udpCipher.Seal(transport.MsgRumble, rbuf[:]); err == nil {
-				_ = s.demuxer.SendTo(pkt, addr)
+				s.sendUdpData(pkt, addr)
 			}
 		}
 	}
@@ -477,8 +535,10 @@ func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 	wasUnbound := s.udpCipher.RemoteAddr() == nil
 	hdr, pt, err := s.udpCipher.Open(pkt, from)
 	if err != nil {
+		s.rxDropped.Add(1)
 		return
 	}
+	s.rxPackets.Add(1)
 	s.touchLiveness()
 	if wasUnbound {
 		if boundAddr := s.udpCipher.RemoteAddr(); boundAddr != nil {
@@ -490,6 +550,7 @@ func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 	case transport.MsgPing:
 		ping, err := transport.DecodePing(pt)
 		if err != nil {
+			s.rxDropped.Add(1)
 			return
 		}
 		pong := transport.EncodePong(transport.PongPacket{
@@ -499,16 +560,19 @@ func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 		})
 		if addr := s.udpCipher.RemoteAddr(); addr != nil && s.demuxer != nil {
 			if out, err := s.udpCipher.Seal(transport.MsgPong, pong[:]); err == nil {
-				_ = s.demuxer.SendTo(out, addr)
+				s.sendUdpData(out, addr)
 			}
 		}
 
 	case transport.MsgPong:
-		_, _ = transport.DecodePong(pt)
+		if _, err := transport.DecodePong(pt); err != nil {
+			s.rxDropped.Add(1)
+		}
 
 	case transport.MsgInputState:
 		in, err := transport.DecodeInputState(pt)
 		if err != nil {
+			s.rxDropped.Add(1)
 			return
 		}
 		state := model.InputState{
@@ -526,6 +590,7 @@ func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 	case transport.MsgMotion:
 		mp, err := transport.DecodeMotion(pt)
 		if err != nil {
+			s.rxDropped.Add(1)
 			return
 		}
 		s.enqueueMotion(hdr.Counter, model.Motion{
@@ -538,6 +603,7 @@ func (s *Session) handleUDP(pkt []byte, from net.Addr) {
 	case transport.MsgTouchpad:
 		tp, err := transport.DecodeTouchpad(pt)
 		if err != nil {
+			s.rxDropped.Add(1)
 			return
 		}
 		var state model.TouchpadState
@@ -757,7 +823,7 @@ func (s *Session) sendFeedback(fb model.Feedback) {
 		})
 		if err == nil {
 			if pkt, err := s.udpCipher.Seal(transport.MsgRumble, rbuf[:]); err == nil {
-				_ = s.demuxer.SendTo(pkt, addr)
+				s.sendUdpData(pkt, addr)
 			}
 		}
 	}
@@ -815,7 +881,7 @@ func (s *Session) flushCachedLightbar(addr net.Addr, force bool) {
 
 func (s *Session) sendEncodedLightbar(addr net.Addr, lb [4]byte) {
 	if pkt, err := s.udpCipher.Seal(transport.MsgLightbar, lb[:]); err == nil {
-		_ = s.demuxer.SendTo(pkt, addr)
+		s.sendUdpData(pkt, addr)
 	}
 }
 
@@ -846,7 +912,7 @@ func (s *Session) watchdog() {
 						TimestampUs: s.monotonicMicros(),
 					})
 					if pkt, err := s.udpCipher.Seal(transport.MsgPing, pt[:]); err == nil {
-						_ = s.demuxer.SendTo(pkt, addr)
+						s.sendUdpData(pkt, addr)
 					}
 				}
 				lastPing = now

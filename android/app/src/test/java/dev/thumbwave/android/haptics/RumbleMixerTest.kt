@@ -402,4 +402,56 @@ class RumbleMixerTest {
         assertEquals(3, gameDriver.applied.size)
         assertEquals(gameDriver.applied[0], gameDriver.applied[2])
     }
+
+    @Test
+    fun playTestPulseBypassesGameHapticsSettingAndExpires() = runTest {
+        val (mixer, gameDriver, _) = newMixer()
+        mixer.setGameHapticsEnabled(false)
+
+        mixer.playTestPulse(strong = 65535, weak = 0, durationMs = 400)
+        runCurrent()
+        assertEquals(listOf(GameHapticPlan.Continuous(255)), gameDriver.applied)
+        assertEquals(0, gameDriver.cancelCount)
+
+        advanceTimeBy(400)
+        runCurrent()
+        assertEquals(1, gameDriver.cancelCount)
+    }
+
+    @Test
+    fun playTestPulseSurvivesStopAllButStopsOnPause() = runTest {
+        val (mixer, gameDriver, _) = newMixer()
+
+        mixer.playTestPulse(strong = 65535, weak = 65535, durationMs = 500)
+        runCurrent()
+        assertEquals(1, gameDriver.applied.size)
+
+        // Local stopAll (e.g. SessionController failsafe) must not kill the bench pulse.
+        mixer.stopAll()
+        runCurrent()
+        assertEquals(0, gameDriver.cancelCount)
+
+        advanceTimeBy(500)
+        runCurrent()
+        assertEquals(1, gameDriver.cancelCount)
+
+        mixer.playTestPulse(strong = 65535, weak = 0, durationMs = 500)
+        runCurrent()
+        mixer.onPause()
+        runCurrent()
+        assertEquals(2, gameDriver.cancelCount)
+
+        advanceTimeBy(500)
+        runCurrent()
+        assertEquals(2, gameDriver.cancelCount)
+    }
+
+    @Test
+    fun playTestPulseIgnoredWhilePaused() = runTest {
+        val (mixer, gameDriver, _) = newMixer()
+        mixer.onPause()
+        mixer.playTestPulse(strong = 65535, weak = 0, durationMs = 400)
+        runCurrent()
+        assertEquals(0, gameDriver.applied.size)
+    }
 }

@@ -388,16 +388,29 @@ func (d *Daemon) CreatePair() (control.PairResponse, error) {
 
 // Status implements control.API.
 func (d *Daemon) Status() control.StatusResponse {
-	active := 0
+	sessions := []control.SessionInfo{}
 	if d.sessions != nil {
-		active = d.sessions.ActiveSessions()
+		for _, sess := range d.sessions.Sessions() {
+			tel := sess.Telemetry()
+			sessions = append(sessions, control.SessionInfo{
+				Slot:           tel.Slot,
+				Mode:           tel.Mode,
+				ProfileID:      tel.ProfileID,
+				RxPackets:      tel.RxPackets,
+				TxPackets:      tel.TxPackets,
+				RxDropped:      tel.RxDropped,
+				FallbackReason: tel.FallbackReason,
+				UptimeSec:      tel.UptimeSec,
+			})
+		}
 	}
 	return control.StatusResponse{
 		HostName:       d.cfg.HostName,
 		TCPPort:        d.TCPPort(),
 		UDPPort:        d.UDPPort(),
-		ActiveSessions: active,
+		ActiveSessions: len(sessions),
 		TrustedDevices: len(d.store.List()),
+		Sessions:       sessions,
 	}
 }
 

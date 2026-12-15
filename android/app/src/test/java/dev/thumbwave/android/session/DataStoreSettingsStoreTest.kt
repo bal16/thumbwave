@@ -179,4 +179,68 @@ class DataStoreSettingsStoreTest {
         assertEquals(true, store2.settings.value.adaptiveTriggerHapticsEnabled)
         scope2.coroutineContext[Job]!!.cancelAndJoin()
     }
+
+    @Test
+    fun sessionInFlightAtStartupCountsAsCrashedSession() = runTest {
+        val file = File(tempFolder.newFolder(), "settings.preferences_pb")
+        val (store1, scope1) = openStore(file)
+        store1.initialize()
+        store1.markSessionStarted()
+        assertEquals(true, store1.sessionStats.value.sessionInFlight)
+        store1.awaitPendingWrites()
+        scope1.coroutineContext[Job]!!.cancelAndJoin()
+
+        val (store2, scope2) = openStore(file)
+        store2.initialize()
+        assertEquals(
+            SessionStats(sessionsStarted = 1, crashedSessions = 1),
+            store2.sessionStats.value,
+        )
+        scope2.coroutineContext[Job]!!.cancelAndJoin()
+    }
+
+    @Test
+    fun cleanDisconnectPreventsCrashCountAndUnexpectedDropCountsOnce() = runTest {
+        val file = File(tempFolder.newFolder(), "settings.preferences_pb")
+        val (store1, scope1) = openStore(file)
+        store1.initialize()
+
+        store1.markSessionStarted()
+        store1.markCleanDisconnect()
+        // Second clean call without an in-flight session is a no-op.
+        store1.markCleanDisconnect()
+        assertEquals(1, store1.sessionStats.value.cleanDisconnects)
+
+        store1.markSessionStarted()
+        store1.recordUnexpectedDrop()
+        store1.recordUnexpectedDrop()
+        assertEquals(
+            SessionStats(sessionsStarted = 2, cleanDisconnects = 1, unexpectedDrops = 1),
+            store1.sessionStats.value,
+        )
+        store1.awaitPendingWrites()
+        scope1.coroutineContext[Job]!!.cancelAndJoin()
+
+        val (store2, scope2) = openStore(file)
+        store2.initialize()
+        assertEquals(0, store2.sessionStats.value.crashedSessions)
+        scope2.coroutineContext[Job]!!.cancelAndJoin()
+    }
+
+    @Test
+    fun resetSessionStatsZeroesCountersAndInFlight() = runTest {
+        val file = File(tempFolder.newFolder(), "settings.preferences_pb")
+        val (store1, scope1) = openStore(file)
+        store1.initialize()
+        store1.markSessionStarted()
+        store1.resetSessionStats()
+        assertEquals(SessionStats(), store1.sessionStats.value)
+        store1.awaitPendingWrites()
+        scope1.coroutineContext[Job]!!.cancelAndJoin()
+
+        val (store2, scope2) = openStore(file)
+        store2.initialize()
+        assertEquals(SessionStats(), store2.sessionStats.value)
+        scope2.coroutineContext[Job]!!.cancelAndJoin()
+    }
 }

@@ -61,6 +61,7 @@ fun ConnectScreen(
     onOpenController: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDiagnostics: () -> Unit = {},
     profileState: ProfileSyncState? = null,
     onSelectProfile: (String) -> Unit = {},
     onDismissFallback: () -> Unit = {},
@@ -101,11 +102,19 @@ fun ConnectScreen(
                         text = "Thumbwave",
                         style = MaterialTheme.typography.headlineSmall,
                     )
-                    TextButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
-                    ) {
-                        Text("Settings")
+                    Row {
+                        TextButton(
+                            onClick = onOpenDiagnostics,
+                            modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
+                        ) {
+                            Text("Diagnostics")
+                        }
+                        TextButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
+                        ) {
+                            Text("Settings")
+                        }
                     }
                 }
             }

@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import dev.thumbwave.android.haptics.RumbleStrategy
 import dev.thumbwave.android.motion.MotionActivationMode
@@ -39,6 +40,14 @@ data class HapticSettings(
     )
 }
 
+data class SessionStats(
+    val sessionsStarted: Int = 0,
+    val cleanDisconnects: Int = 0,
+    val unexpectedDrops: Int = 0,
+    val crashedSessions: Int = 0,
+    val sessionInFlight: Boolean = false,
+)
+
 /**
  * App-private Jetpack DataStore persistence for user haptic settings.
  * Shares the process-scoped [DataStore] instance and preserves in-memory updates made
@@ -51,10 +60,14 @@ class DataStoreSettingsStore(private val dataStore: DataStore<Preferences>, priv
     private val _settings = MutableStateFlow(HapticSettings())
     val settings: StateFlow<HapticSettings> = _settings.asStateFlow()
 
+    private val _sessionStats = MutableStateFlow(SessionStats())
+    val sessionStats: StateFlow<SessionStats> = _sessionStats.asStateFlow()
+
     @Volatile
     private var initialized: Boolean = false
 
     private var locallyModified: Boolean = false
+    private var statsModified: Boolean = false
 
     @Volatile
     private var lastWriteJob: Job? = null
@@ -76,13 +89,84 @@ class DataStoreSettingsStore(private val dataStore: DataStore<Preferences>, priv
                 gyroBiasY = prefs[KEY_GYRO_BIAS_Y] ?: 0f,
                 gyroBiasZ = prefs[KEY_GYRO_BIAS_Z] ?: 0f,
             ).sanitized()
+            var loadedStats = SessionStats(
+                sessionsStarted = prefs[KEY_SESSIONS_STARTED] ?: 0,
+                cleanDisconnects = prefs[KEY_CLEAN_DISCONNECTS] ?: 0,
+                unexpectedDrops = prefs[KEY_UNEXPECTED_DROPS] ?: 0,
+                crashedSessions = prefs[KEY_CRASHED_SESSIONS] ?: 0,
+                sessionInFlight = prefs[KEY_SESSION_IN_FLIGHT] ?: false,
+            )
+            // Startup crash recovery: a session still marked in-flight at
+            // launch was never cleaned up (process died mid-session).
+            val recoveredCrash = loadedStats.sessionInFlight
+            if (recoveredCrash) {
+                loadedStats = loadedStats.copy(
+                    crashedSessions = loadedStats.crashedSessions + 1,
+                    sessionInFlight = false,
+                )
+            }
             synchronized(lock) {
                 if (!locallyModified) {
                     _settings.value = loaded
                 }
+                if (!statsModified) {
+                    _sessionStats.value = loadedStats
+                }
             }
             initialized = true
+            if (recoveredCrash && !statsModified) {
+                dataStore.edit { prefs ->
+                    prefs[KEY_CRASHED_SESSIONS] = loadedStats.crashedSessions
+                    prefs[KEY_SESSION_IN_FLIGHT] = false
+                }
+            }
         }
+    }
+
+    fun markSessionStarted() {
+        synchronized(lock) {
+            statsModified = true
+            val cur = _sessionStats.value
+            _sessionStats.value = cur.copy(
+                sessionsStarted = cur.sessionsStarted + 1,
+                sessionInFlight = true,
+            )
+        }
+        schedulePersist()
+    }
+
+    fun markCleanDisconnect() {
+        synchronized(lock) {
+            val cur = _sessionStats.value
+            if (!cur.sessionInFlight) return
+            statsModified = true
+            _sessionStats.value = cur.copy(
+                cleanDisconnects = cur.cleanDisconnects + 1,
+                sessionInFlight = false,
+            )
+        }
+        schedulePersist()
+    }
+
+    fun recordUnexpectedDrop() {
+        synchronized(lock) {
+            val cur = _sessionStats.value
+            if (!cur.sessionInFlight) return
+            statsModified = true
+            _sessionStats.value = cur.copy(
+                unexpectedDrops = cur.unexpectedDrops + 1,
+                sessionInFlight = false,
+            )
+        }
+        schedulePersist()
+    }
+
+    fun resetSessionStats() {
+        synchronized(lock) {
+            statsModified = true
+            _sessionStats.value = SessionStats()
+        }
+        schedulePersist()
     }
 
     fun update(transform: (HapticSettings) -> HapticSettings) {
@@ -102,6 +186,7 @@ class DataStoreSettingsStore(private val dataStore: DataStore<Preferences>, priv
         lastWriteJob = scope.launch {
             writeMutex.withLock {
                 val latest = synchronized(lock) { _settings.value }
+                val latestStats = _sessionStats.value
                 dataStore.edit { prefs ->
                     prefs[KEY_UI_HAPTICS_ENABLED] = latest.uiHapticsEnabled
                     prefs[KEY_GAME_HAPTICS_ENABLED] = latest.gameHapticsEnabled
@@ -113,6 +198,11 @@ class DataStoreSettingsStore(private val dataStore: DataStore<Preferences>, priv
                     prefs[KEY_GYRO_BIAS_X] = latest.gyroBiasX
                     prefs[KEY_GYRO_BIAS_Y] = latest.gyroBiasY
                     prefs[KEY_GYRO_BIAS_Z] = latest.gyroBiasZ
+                    prefs[KEY_SESSIONS_STARTED] = latestStats.sessionsStarted
+                    prefs[KEY_CLEAN_DISCONNECTS] = latestStats.cleanDisconnects
+                    prefs[KEY_UNEXPECTED_DROPS] = latestStats.unexpectedDrops
+                    prefs[KEY_CRASHED_SESSIONS] = latestStats.crashedSessions
+                    prefs[KEY_SESSION_IN_FLIGHT] = latestStats.sessionInFlight
                 }
             }
         }
@@ -138,5 +228,10 @@ class DataStoreSettingsStore(private val dataStore: DataStore<Preferences>, priv
         internal val KEY_GYRO_BIAS_X = floatPreferencesKey("gyro_bias_x")
         internal val KEY_GYRO_BIAS_Y = floatPreferencesKey("gyro_bias_y")
         internal val KEY_GYRO_BIAS_Z = floatPreferencesKey("gyro_bias_z")
+        internal val KEY_SESSIONS_STARTED = intPreferencesKey("sessions_started")
+        internal val KEY_CLEAN_DISCONNECTS = intPreferencesKey("clean_disconnects")
+        internal val KEY_UNEXPECTED_DROPS = intPreferencesKey("unexpected_drops")
+        internal val KEY_CRASHED_SESSIONS = intPreferencesKey("crashed_sessions")
+        internal val KEY_SESSION_IN_FLIGHT = booleanPreferencesKey("session_in_flight")
     }
 }

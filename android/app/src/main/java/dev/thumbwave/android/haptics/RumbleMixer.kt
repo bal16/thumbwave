@@ -56,6 +56,9 @@ class RumbleMixer(
     private var lastApplyMs: Long = NEVER_APPLIED
     private var throttleJob: Job? = null
     private var reassertJob: Job? = null
+    private var testPulseJob: Job? = null
+    private var testPulsePlan: GameHapticPlan? = null
+    private var testPulseGeneration: Int = 0
 
     fun setGameHapticsEnabled(enabled: Boolean) {
         synchronized(lock) {
@@ -104,7 +107,64 @@ class RumbleMixer(
     fun onPause() {
         synchronized(lock) {
             isForeground = false
+            testPulseGeneration++
+            testPulseJob?.cancel()
+            testPulseJob = null
+            testPulsePlan = null
             stopAllLocked(rumbleSeq = null)
+        }
+    }
+
+    /**
+     * Diagnostics bench pulse: bypasses [RumbleSeq] ordering and the
+     * game-haptics/intensity settings at full scale, drives the game
+     * driver directly for [durationMs], then restores the game plan
+     * (or stops). Local stopAll (SessionController failsafe) does not
+     * cancel it; [onPause] does.
+     */
+    fun playTestPulse(strong: Int, weak: Int, durationMs: Long) {
+        synchronized(lock) {
+            if (!isForeground || !capabilities.hasVibrator) return
+            val plan = RumbleMapper.map(
+                strong = strong,
+                weak = weak,
+                strategy = strategy,
+                hasAmplitudeControl = capabilities.hasAmplitudeControl,
+                intensity = 1.0f,
+            )
+            if (plan is GameHapticPlan.Stop) return
+            testPulseGeneration++
+            val generation = testPulseGeneration
+            testPulsePlan = plan
+            activePlan = plan
+            lastApplyMs = clockMs()
+            gameDriver.apply(plan)
+            testPulseJob?.cancel()
+            testPulseJob = scope.launch {
+                delay(durationMs.coerceIn(1L, maxDurationMs))
+                synchronized(lock) {
+                    if (!isActive ||
+                        testPulseGeneration != generation ||
+                        testPulseJob !== coroutineContext[Job]
+                    ) {
+                        return@launch
+                    }
+                    testPulseJob = null
+                    testPulsePlan = null
+                    val hasGameTarget = isForeground &&
+                        gameHapticsEnabled &&
+                        capabilities.hasVibrator &&
+                        effects.values.any { it.engaged }
+                    if (hasGameTarget) {
+                        activePlan = GameHapticPlan.Stop
+                        recomputeAndApplyLocked()
+                    } else {
+                        activePlan = GameHapticPlan.Stop
+                        lastApplyMs = NEVER_APPLIED
+                        gameDriver.cancel()
+                    }
+                }
+            }
         }
     }
 
@@ -281,9 +341,11 @@ class RumbleMixer(
                 reassertJob?.cancel()
                 reassertJob = null
                 pendingPlan = null
-                activePlan = GameHapticPlan.Stop
-                lastApplyMs = NEVER_APPLIED
-                gameDriver.cancel()
+                if (testPulsePlan == null) {
+                    activePlan = GameHapticPlan.Stop
+                    lastApplyMs = NEVER_APPLIED
+                    gameDriver.cancel()
+                }
             } else {
                 recomputeAndApplyLocked()
             }
@@ -304,8 +366,10 @@ class RumbleMixer(
         pendingPlan = null
         activePlan = GameHapticPlan.Stop
         lastApplyMs = NEVER_APPLIED
-        gameDriver.cancel()
-        uiHaptics.cancel()
+        if (testPulsePlan == null) {
+            gameDriver.cancel()
+            uiHaptics.cancel()
+        }
     }
 
     private fun recomputeAndApplyLocked() {

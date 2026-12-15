@@ -73,6 +73,13 @@ class UiHapticsEngine(
         return true
     }
 
+    /** Diagnostics bench click: bypasses the enabled/intensity settings gates at full scale. */
+    fun playTestClick(): Boolean {
+        if (!capabilities.hasVibrator) return false
+        driver.play(buildCommand(UiHapticStyle.CLICK, 1.0f))
+        return true
+    }
+
     fun cancel() {
         driver.cancel()
     }

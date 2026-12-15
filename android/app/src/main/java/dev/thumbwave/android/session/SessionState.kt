@@ -71,6 +71,7 @@ sealed interface SessionState {
         val sessionId: UInt,
         val failsafeTripped: Boolean = false,
         val rttMs: Int? = null,
+        val packetLossPercent: Float = 0f,
         val lightbarRgb: Triple<Int, Int, Int>? = null,
         val playerLedMask: UByte? = null,
         val switching: Boolean = false,

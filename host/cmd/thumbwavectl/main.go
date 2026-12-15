@@ -92,6 +92,14 @@ func run(args []string, stdout, stderr io.Writer, probe doctor.Probe) int {
 		_, _ = fmt.Fprintf(stdout, "UDP port:        %d\n", st.UDPPort)
 		_, _ = fmt.Fprintf(stdout, "Active sessions: %d\n", st.ActiveSessions)
 		_, _ = fmt.Fprintf(stdout, "Trusted devices: %d\n", st.TrustedDevices)
+		for _, s := range st.Sessions {
+			fallback := s.FallbackReason
+			if fallback == "" {
+				fallback = "-"
+			}
+			_, _ = fmt.Fprintf(stdout, "Session slot=%d: mode=%s profile=%s rx=%d tx=%d dropped=%d fallback=%s uptime=%ds\n",
+				s.Slot, s.Mode, s.ProfileID, s.RxPackets, s.TxPackets, s.RxDropped, fallback, s.UptimeSec)
+		}
 		return 0
 
 	case "devices":

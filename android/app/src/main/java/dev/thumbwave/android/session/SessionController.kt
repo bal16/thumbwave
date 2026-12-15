@@ -34,6 +34,9 @@ class SessionController(
     private val trustStore: TrustStore,
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val onSessionActive: () -> Unit = {},
+    private val onCleanDisconnect: () -> Unit = {},
+    private val onUnexpectedDrop: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow<SessionState>(SessionState.Disconnected())
     val state: StateFlow<SessionState> = _state.asStateFlow()
@@ -92,6 +95,7 @@ class SessionController(
         _profileState.value = null
         closeGracefully(code = "user_disconnect")
         wifiLock.release()
+        onCleanDisconnect()
         _state.value = SessionState.Disconnected(DisconnectReason.USER_DISCONNECT)
     }
 
@@ -210,6 +214,7 @@ class SessionController(
         }
         closeGracefully(code = "app_stopped")
         wifiLock.release()
+        onCleanDisconnect()
         if (_state.value !is SessionState.PairingRequired) {
             _state.value = SessionState.Disconnected(DisconnectReason.APP_STOPPED)
         }
@@ -264,15 +269,20 @@ class SessionController(
     ) {
         var token = initialPairingToken
         var attempt = 0
+        var wasActive = false
         while (sessionGen.get() == gen) {
             val outcome = runSingleAttempt(gen, host, identity, token) {
                 attempt = 0
                 token = null
+                wasActive = true
             }
             if (outcome == SessionOutcome.TERMINAL || sessionGen.get() != gen) return
             if (token != null || !trustStore.isTrusted(host.hostId)) {
                 if (sessionGen.get() == gen) {
                     wifiLock.release()
+                    if (wasActive) {
+                        onUnexpectedDrop()
+                    }
                     _state.value = SessionState.Disconnected(
                         if (token != null) DisconnectReason.PAIRING_FAILED else DisconnectReason.CONNECTION_LOST,
                     )
@@ -387,6 +397,7 @@ class SessionController(
                 sessionId = sessionId,
             )
             onActive()
+            onSessionActive()
 
             return runActiveLoops(gen, host, conn)
         } catch (e: CancellationException) {
@@ -436,7 +447,7 @@ class SessionController(
     private suspend fun runActiveLoops(gen: Long, host: HostEndpoint, conn: SessionConnection): SessionOutcome =
         coroutineScope {
             val pongReceived = AtomicBoolean(false)
-            val pendingPingToken = AtomicReference<UInt?>(null)
+            val pingTracker = PingLossTracker()
             val lastHostUdpMs = AtomicLong(clockMs())
             val failsafeTripped = AtomicBoolean(false)
             val outcome = AtomicReference(SessionOutcome.RETRY)
@@ -444,9 +455,17 @@ class SessionController(
             val pingJob = launch {
                 while (isActive) {
                     val tok = pingToken.getAndIncrement().toUInt()
-                    pendingPingToken.set(tok)
+                    val sentAtMs = clockMs()
+                    pingTracker.recordSent(tok, sentAtMs)
+                    _state.update { current ->
+                        if (current is SessionState.Active) {
+                            current.copy(packetLossPercent = pingTracker.packetLossPercent(sentAtMs))
+                        } else {
+                            current
+                        }
+                    }
                     runCatching {
-                        conn.sendUdp(UdpMessage.Ping(token = tok, tsUs = clockMs().toULong() * 1000UL))
+                        conn.sendUdp(UdpMessage.Ping(token = tok, tsUs = sentAtMs.toULong() * 1000UL))
                     }
                     delay(if (pongReceived.get()) RTT_PING_INTERVAL_MS else UDP_BIND_PING_INTERVAL_MS)
                 }
@@ -496,14 +515,20 @@ class SessionController(
                         }
                         is UdpMessage.Pong -> {
                             pongReceived.set(true)
-                            if (pendingPingToken.get() == msg.token) {
-                                val nowMs = clockMs()
-                                val sentMs = (msg.tsUs / 1000UL).toLong()
-                                if (sentMs in 0L..nowMs) {
-                                    val rtt = (nowMs - sentMs).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                                    _state.update { current ->
-                                        if (current is SessionState.Active) current.copy(rttMs = rtt) else current
-                                    }
+                            val nowMs = clockMs()
+                            val rtt = pingTracker.recordPong(
+                                token = msg.token,
+                                receivedAtMs = nowMs,
+                                echoedTsMs = (msg.tsUs / 1000UL).toLong(),
+                            )
+                            _state.update { current ->
+                                if (current is SessionState.Active) {
+                                    current.copy(
+                                        rttMs = rtt ?: current.rttMs,
+                                        packetLossPercent = pingTracker.packetLossPercent(nowMs),
+                                    )
+                                } else {
+                                    current
                                 }
                             }
                         }
@@ -571,12 +596,14 @@ class SessionController(
                         }
                         is ControlMessage.ControlError -> {
                             handleControlError(gen, host, msg, duringPairing = false)
+                            onUnexpectedDrop()
                             outcome.set(SessionOutcome.TERMINAL)
                             break
                         }
                         is ControlMessage.Disconnect -> {
                             if (sessionGen.get() == gen) {
                                 wifiLock.release()
+                                onCleanDisconnect()
                                 _state.value = SessionState.Disconnected(DisconnectReason.CONNECTION_LOST)
                             }
                             outcome.set(SessionOutcome.TERMINAL)

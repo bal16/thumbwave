@@ -98,6 +98,9 @@ func TestCLIPairStatusDevicesRevoke(t *testing.T) {
 			UDPPort:        47801,
 			ActiveSessions: 1,
 			TrustedDevices: 2,
+			Sessions: []control.SessionInfo{
+				{Slot: 1, Mode: "generic_dsu", ProfileID: "eden-motion", RxPackets: 123, TxPackets: 45, RxDropped: 2, FallbackReason: "/dev/uhid: permission denied", UptimeSec: 77},
+			},
 		},
 		devices: []session.TrustedDevice{
 			{ID: "0123456789abcdef", Name: "Pixel 8", PairedAt: exp},
@@ -127,6 +130,11 @@ func TestCLIPairStatusDevicesRevoke(t *testing.T) {
 	for _, want := range []string{"desk", "47800", "47801", "1", "2"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("status output missing %q:\n%s", want, out.String())
+		}
+	}
+	for _, want := range []string{"slot=1", "mode=generic_dsu", "profile=eden-motion", "rx=123", "tx=45", "dropped=2", "fallback=/dev/uhid: permission denied", "uptime=77s"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("status output missing session telemetry %q:\n%s", want, out.String())
 		}
 	}
 

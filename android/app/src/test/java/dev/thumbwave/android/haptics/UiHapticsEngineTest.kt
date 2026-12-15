@@ -164,4 +164,22 @@ class UiHapticsEngineTest {
         engine.trigger(UiHapticStyle.CLICK)
         assertEquals(1, driver.played.size)
     }
+
+    @Test
+    fun playTestClickBypassesEnabledAndIntensityGates() {
+        val driver = FakeHapticDriver()
+        val caps = HapticCapabilities.fromProbe(
+            hasVibrator = true,
+            hasAmplitudeControl = true,
+            primitivesMask = HapticPrimitives.CLICK or HapticPrimitives.TICK,
+        )
+        val engine = UiHapticsEngine(caps, driver, enabled = false, intensity = 0f)
+
+        assertEquals(false, engine.trigger(UiHapticStyle.CLICK))
+        assertEquals(0, driver.played.size)
+
+        assertEquals(true, engine.playTestClick())
+        assertEquals(1, driver.played.size)
+        assertEquals(UiHapticCommand.Primitive(HapticPrimitives.CLICK, 1.0f), driver.played[0])
+    }
 }
