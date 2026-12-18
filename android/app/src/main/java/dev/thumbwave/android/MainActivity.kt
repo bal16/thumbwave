@@ -21,6 +21,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import dev.thumbwave.android.core.scanner.QrPairingScanner
 import dev.thumbwave.android.input.ControllerInputMapper
 import dev.thumbwave.android.input.ControllerSnapshot
 import dev.thumbwave.android.input.InputTransmitter
@@ -38,7 +39,6 @@ import dev.thumbwave.android.session.SessionState
 import dev.thumbwave.android.ui.ConnectScreen
 import dev.thumbwave.android.ui.ControllerScreen
 import dev.thumbwave.android.ui.DiagnosticsScreen
-import dev.thumbwave.android.ui.QrPairingScanner
 import dev.thumbwave.android.ui.SettingsScreen
 import dev.thumbwave.android.ui.theme.ThumbwaveTheme
 import kotlinx.coroutines.CoroutineScope

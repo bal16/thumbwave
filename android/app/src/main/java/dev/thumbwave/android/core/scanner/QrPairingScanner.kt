@@ -1,4 +1,4 @@
-package dev.thumbwave.android.ui
+package dev.thumbwave.android.core.scanner
 
 import android.content.Context
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -7,7 +7,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 /**
  * Thin zero-permission wrapper around Google Code Scanner (ML Kit) for scanning `thumbwave://pair`
- * QR codes. Devices without Google Play Services fall back to manual URI paste on [ConnectScreen].
+ * QR codes. Devices without Google Play Services fall back to manual URI paste in the UI.
  */
 object QrPairingScanner {
     fun scan(context: Context, onResult: (String) -> Unit, onError: (String) -> Unit) {
