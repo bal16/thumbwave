@@ -122,6 +122,73 @@ fun ControllerScreen(
         }
     }
 
+    val activeMode by remember(sessionStateFlow) {
+        sessionStateFlow.map { (it as? SessionState.Active)?.activeMode ?: "generic" }.distinctUntilChanged()
+    }.collectAsState("generic")
+    val lightbarState = remember(sessionStateFlow) {
+        sessionStateFlow.map { (it as? SessionState.Active)?.lightbarRgb }.distinctUntilChanged()
+    }.collectAsState(null)
+    val switching by remember(sessionStateFlow) {
+        sessionStateFlow.map { (it as? SessionState.Active)?.switching == true }.distinctUntilChanged()
+    }.collectAsState(false)
+    val fallbackReason by remember(sessionStateFlow) {
+        sessionStateFlow.map { (it as? SessionState.Active)?.fallbackReason }.distinctUntilChanged()
+    }.collectAsState(null)
+
+    // Forwarded to ControllerContent unread: ControllerHudOverlay reads it in its own scope,
+    // so per-second RTT emissions recompose only the HUD pill, never the Canvas composition.
+    val sessionState = sessionStateFlow.collectAsState()
+
+    val isEditing = layoutEditState.isEditing
+    var isDraggingControl by remember(isEditing) { mutableStateOf(false) }
+
+    ControllerContent(
+        snapshotState = snapshotState,
+        sessionState = sessionState,
+        lightbarState = lightbarState,
+        activeMode = activeMode,
+        switching = switching,
+        fallbackReason = fallbackReason,
+        isDraggingControl = isDraggingControl,
+        onDraggingChanged = { isDraggingControl = it },
+        onSnapshotChanged = onSnapshotChanged,
+        mapper = mapper,
+        layoutOverrides = layoutOverrides,
+        layoutEditState = layoutEditState,
+        onEnterEditLayout = onEnterEditLayout,
+        onSaveEditLayout = onSaveEditLayout,
+        onDiscardEditLayout = onDiscardEditLayout,
+        onResetEditLayout = onResetEditLayout,
+        onSelectEditGroup = onSelectEditGroup,
+        onUpdateDraftGroup = onUpdateDraftGroup,
+        onDismissFallback = onDismissFallback,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ControllerContent(
+    snapshotState: State<ControllerSnapshot>,
+    sessionState: State<SessionState>,
+    lightbarState: State<Triple<Int, Int, Int>?>,
+    activeMode: String,
+    switching: Boolean,
+    fallbackReason: String?,
+    isDraggingControl: Boolean,
+    onDraggingChanged: (Boolean) -> Unit,
+    onSnapshotChanged: (ControllerSnapshot) -> Unit,
+    mapper: ControllerInputMapper,
+    layoutOverrides: LayoutOverrides,
+    layoutEditState: LayoutEditState,
+    onEnterEditLayout: () -> Unit,
+    onSaveEditLayout: () -> Unit,
+    onDiscardEditLayout: () -> Unit,
+    onResetEditLayout: () -> Unit,
+    onSelectEditGroup: (ControlGroup?) -> Unit,
+    onUpdateDraftGroup: (ControlGroup, GroupLayoutOverride) -> Unit,
+    onDismissFallback: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val safeDrawing = WindowInsets.safeDrawing
@@ -149,21 +216,8 @@ fun ControllerScreen(
     val lightbarHeightPx = density.density * 4f
     val touchDotRadiusPx = density.density * 14f
     val drawCache = remember(strokeWidthPx) { ControllerDrawCache(strokeWidthPx) }
-    val activeMode by remember(sessionStateFlow) {
-        sessionStateFlow.map { (it as? SessionState.Active)?.activeMode ?: "generic" }.distinctUntilChanged()
-    }.collectAsState("generic")
-    val lightbarState = remember(sessionStateFlow) {
-        sessionStateFlow.map { (it as? SessionState.Active)?.lightbarRgb }.distinctUntilChanged()
-    }.collectAsState(null)
-    val switching by remember(sessionStateFlow) {
-        sessionStateFlow.map { (it as? SessionState.Active)?.switching == true }.distinctUntilChanged()
-    }.collectAsState(false)
-    val fallbackReason by remember(sessionStateFlow) {
-        sessionStateFlow.map { (it as? SessionState.Active)?.fallbackReason }.distinctUntilChanged()
-    }.collectAsState(null)
 
     val isEditing = layoutEditState.isEditing
-    var isDraggingControl by remember(isEditing) { mutableStateOf(false) }
     val latestOverrides by rememberUpdatedState(layoutOverrides)
     val latestSelectedGroup by rememberUpdatedState(layoutEditState.selectedGroup)
     val latestOnSelectGroup by rememberUpdatedState(onSelectEditGroup)
@@ -177,7 +231,7 @@ fun ControllerScreen(
             selectedGroupProvider = { latestSelectedGroup },
             onSelectGroup = { latestOnSelectGroup(it) },
             onUpdateGroup = { g, ov -> latestOnUpdateGroup(g, ov) },
-            onDraggingChanged = { isDraggingControl = it },
+            onDraggingChanged = onDraggingChanged,
         )
     } else {
         Modifier.controllerPointerInput(
@@ -226,68 +280,100 @@ fun ControllerScreen(
                 .safeDrawingPadding(),
         ) {
             if (isEditing) {
-                val selected = layoutEditState.selectedGroup
-                var barOffset by remember(isEditing) { mutableStateOf(Offset.Zero) }
-                val cardAlpha by animateFloatAsState(
-                    targetValue = if (isDraggingControl) 0.25f else 0.94f,
-                    label = "editBarAlpha",
-                )
-                LayoutEditBar(
-                    profileId = layoutEditState.activeProfileId,
-                    selectedGroup = selected,
-                    selectedOverride = selected?.let { layoutOverrides[it] },
-                    onScaleChange = { newScale ->
-                        if (selected != null) {
-                            val current = layoutOverrides[selected]
-                            onUpdateDraftGroup(selected, current.copy(scale = newScale))
-                        }
-                    },
-                    onReset = onResetEditLayout,
-                    onDiscard = onDiscardEditLayout,
-                    onSave = onSaveEditLayout,
-                    alphaProvider = { cardAlpha },
-                    offsetProvider = { IntOffset(barOffset.x.roundToInt(), barOffset.y.roundToInt()) },
-                    onDragBar = { delta -> barOffset += delta },
+                ControllerEditOverlay(
+                    layoutEditState = layoutEditState,
+                    layoutOverrides = layoutOverrides,
+                    isDraggingControl = isDraggingControl,
+                    onUpdateDraftGroup = onUpdateDraftGroup,
+                    onResetEditLayout = onResetEditLayout,
+                    onDiscardEditLayout = onDiscardEditLayout,
+                    onSaveEditLayout = onSaveEditLayout,
                     modifier = Modifier
                         .align(BiasAlignment(horizontalBias = 0f, verticalBias = -0.15f))
                         .padding(Dimens.RowSpacing),
                 )
             } else {
                 ControllerHudOverlay(
-                    sessionStateFlow = sessionStateFlow,
+                    sessionState = sessionState,
                     onEditLayout = onEnterEditLayout,
                     modifier = Modifier.align(BiasAlignment(horizontalBias = 0f, verticalBias = -0.58f)),
                 )
             }
             val fbReason = fallbackReason
             if (!isEditing && fbReason != null) {
-                Surface(
+                ControllerFallbackBanner(
+                    reason = fbReason,
+                    onDismiss = onDismissFallback,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth(0.75f)
                         .padding(top = Dimens.RowSpacing),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.92f),
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = Dimens.RowSpacing, vertical = Dimens.BadgePaddingV),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
-                    ) {
-                        Text(
-                            text = ConnectUiMapper.fallbackBannerMessage(fbReason),
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            onClick = onDismissFallback,
-                            modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
-                        ) {
-                            Text("Dismiss")
-                        }
-                    }
-                }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ControllerEditOverlay(
+    layoutEditState: LayoutEditState,
+    layoutOverrides: LayoutOverrides,
+    isDraggingControl: Boolean,
+    onUpdateDraftGroup: (ControlGroup, GroupLayoutOverride) -> Unit,
+    onResetEditLayout: () -> Unit,
+    onDiscardEditLayout: () -> Unit,
+    onSaveEditLayout: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val selected = layoutEditState.selectedGroup
+    var barOffset by remember(layoutEditState.isEditing) { mutableStateOf(Offset.Zero) }
+    val cardAlpha by animateFloatAsState(
+        targetValue = if (isDraggingControl) 0.25f else 0.94f,
+        label = "editBarAlpha",
+    )
+    LayoutEditBar(
+        profileId = layoutEditState.activeProfileId,
+        selectedGroup = selected,
+        selectedOverride = selected?.let { layoutOverrides[it] },
+        onScaleChange = { newScale ->
+            if (selected != null) {
+                val current = layoutOverrides[selected]
+                onUpdateDraftGroup(selected, current.copy(scale = newScale))
+            }
+        },
+        onReset = onResetEditLayout,
+        onDiscard = onDiscardEditLayout,
+        onSave = onSaveEditLayout,
+        alphaProvider = { cardAlpha },
+        offsetProvider = { IntOffset(barOffset.x.roundToInt(), barOffset.y.roundToInt()) },
+        onDragBar = { delta -> barOffset += delta },
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ControllerFallbackBanner(reason: String, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.92f),
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = Dimens.RowSpacing, vertical = Dimens.BadgePaddingV),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
+        ) {
+            Text(
+                text = ConnectUiMapper.fallbackBannerMessage(reason),
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
+            ) {
+                Text("Dismiss")
             }
         }
     }
@@ -295,12 +381,12 @@ fun ControllerScreen(
 
 @Composable
 private fun ControllerHudOverlay(
-    sessionStateFlow: StateFlow<SessionState>,
+    sessionState: State<SessionState>,
     onEditLayout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val sessionState by sessionStateFlow.collectAsState()
-    val hud = remember(sessionState) { ControllerHudMapper.from(sessionState) }
+    val state by sessionState
+    val hud = remember(state) { ControllerHudMapper.from(state) }
     val (containerColor, contentColor) = when (hud.severity) {
         HudSeverity.WARNING ->
             MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f) to
