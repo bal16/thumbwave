@@ -11,11 +11,11 @@
     <img src="https://shieldcn.dev/github/ci/bal16/thumbwave.svg?workflow=ci.yml&branch=main&variant=outline&animate=pulse&font=geist-mono" alt="Host CI" />
   </a>
   <!-- Updated by `just release-host <version>` / `just release-android <version>` -->
-  <a href="https://github.com/bal16/thumbwave/releases/tag/host-v0.1.0">
-    <img src="https://shieldcn.dev/badge/host%20release-v0.1.0-06B6D4.svg?logo=linux&variant=outline&font=geist-mono" alt="Host Release v0.1.0" />
+  <a href="https://github.com/bal16/thumbwave/releases/tag/host-v0.1.1">
+    <img src="https://shieldcn.dev/badge/host%20release-v0.1.1-06B6D4.svg?logo=linux&variant=outline&font=geist-mono" alt="Host Release v0.1.1" />
   </a>
-  <a href="https://github.com/bal16/thumbwave/releases/tag/android-v0.1.0">
-    <img src="https://shieldcn.dev/badge/android%20release-v0.1.0-3DDC84.svg?logo=android&variant=outline&font=geist-mono" alt="Android Release v0.1.0" />
+  <a href="https://github.com/bal16/thumbwave/releases/tag/android-v0.1.2">
+    <img src="https://shieldcn.dev/badge/android%20release-v0.1.2-3DDC84.svg?logo=android&variant=outline&font=geist-mono" alt="Android Release v0.1.2" />
   </a>
   <a href="LICENSE">
     <img src="https://shieldcn.dev/github/license/bal16/thumbwave.svg?variant=outline&font=geist-mono" alt="License" />
@@ -37,7 +37,7 @@
 ---
 
 > [!NOTE]
-> **Status:** Phases 0–3 and Phase 4 milestones `T4.1` (Android per-profile layout editor), `T4.2` (up to 4-player per-slot profile isolation), `T4.2a` (backend Registry/ModeSpec refactor), `T4.3` (local diagnostics, vibration test bench, and host session telemetry), and `T4.7` (MIT license, `systemd --user`, bash/zsh completions, `nfpm`/Arch `PKGBUILD` packaging, and `git-cliff` release CI) are complete, and the `0.1.0` host/Android releases are published. Remaining: `T4.8` end-to-end verification and release sign-off on hardware; `T4.4`–`T4.6` are optional post-`0.1.0` backlog. See the [roadmap](docs/ROADMAP.md).
+> **Status:** Phases 0–3 and Phase 4 milestones `T4.1` (Android per-profile layout editor), `T4.2` (up to 4-player per-slot profile isolation), `T4.2a` (backend Registry/ModeSpec refactor), `T4.3` (local diagnostics, vibration test bench, and host session telemetry), and `T4.7` (MIT license, `systemd --user`, bash/zsh completions, `nfpm`/Arch `PKGBUILD` packaging, and `git-cliff` release CI) are complete, and the `0.1.0` host/Android releases are published, followed by patch releases (Host `0.1.1`; Android `0.1.1` and `0.1.2` with the D5 icon and R8 optimization). Remaining: `T4.8` end-to-end verification and release sign-off on hardware; `T4.4`–`T4.6` are optional post-`0.1.0` backlog. See the [roadmap](docs/ROADMAP.md).
 
 ## Why Thumbwave
 

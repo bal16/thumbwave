@@ -1,6 +1,6 @@
 # Maintainer: bal16 <ahmadhamidbalya@gmail.com>
 pkgname=thumbwave
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc="Turn your Android phone into a wireless Linux game controller with bidirectional haptics"
 arch=('x86_64' 'aarch64')
