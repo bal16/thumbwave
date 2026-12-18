@@ -71,314 +71,305 @@ fun SettingsScreen(
         },
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { innerPadding ->
-        Column(
+        SettingsContent(
+            settings = settings,
+            onUpdateSettings = onUpdateSettings,
+            profileState = profileState,
+            onSelectProfile = onSelectProfile,
+            calibrationState = calibrationState,
+            hasGyro = hasGyro,
+            onCalibrateGyro = onCalibrateGyro,
+            onEditLayout = onEditLayout,
+            onOpenDiagnostics = onOpenDiagnostics,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Dimens.ScreenPadding, vertical = Dimens.ScreenPaddingTop),
+                .consumeWindowInsets(innerPadding),
+        )
+    }
+}
+
+@Composable
+private fun SettingsContent(
+    settings: HapticSettings,
+    onUpdateSettings: ((HapticSettings) -> HapticSettings) -> Unit,
+    profileState: ProfileSyncState?,
+    onSelectProfile: (String) -> Unit,
+    calibrationState: CalibrationStatus,
+    hasGyro: Boolean,
+    onCalibrateGyro: () -> Unit,
+    onEditLayout: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Dimens.ScreenPadding, vertical = Dimens.ScreenPaddingTop),
+        verticalArrangement = Arrangement.spacedBy(Dimens.ListItemSpacing),
+    ) {
+        HapticsTogglesCard(
+            uiHapticsEnabled = settings.uiHapticsEnabled,
+            gameHapticsEnabled = settings.gameHapticsEnabled,
+            adaptiveTriggerHapticsEnabled = settings.adaptiveTriggerHapticsEnabled,
+            onUiHapticsChange = { checked -> onUpdateSettings { it.copy(uiHapticsEnabled = checked) } },
+            onGameHapticsChange = { checked -> onUpdateSettings { it.copy(gameHapticsEnabled = checked) } },
+            onAdaptiveTriggerChange = { checked ->
+                onUpdateSettings { it.copy(adaptiveTriggerHapticsEnabled = checked) }
+            },
+        )
+        RumbleIntensityCard(
+            intensity = settings.rumbleIntensity,
+            enabled = settings.gameHapticsEnabled,
+            onIntensityChange = { value -> onUpdateSettings { it.copy(rumbleIntensity = value) } },
+        )
+        RumbleStrategyCard(
+            selectedStrategy = settings.rumbleStrategy,
+            onStrategyChange = { strategy -> onUpdateSettings { it.copy(rumbleStrategy = strategy) } },
+        )
+        if (profileState != null) {
+            ProfileSelectorCard(
+                title = "Host Profile",
+                profileState = profileState,
+                onSelectProfile = onSelectProfile,
+            )
+        }
+        MotionCard(
+            activationMode = settings.motionActivationMode,
+            sensitivity = settings.motionSensitivity,
+            calibrationState = calibrationState,
+            calibrationText = calibrationFeedbackText(calibrationState, hasGyro, settings),
+            hasGyro = hasGyro,
+            onActivationChange = { mode -> onUpdateSettings { it.copy(motionActivationMode = mode) } },
+            onSensitivityChange = { value -> onUpdateSettings { it.copy(motionSensitivity = value) } },
+            onCalibrateGyro = onCalibrateGyro,
+        )
+        SettingsLinkCard(
+            title = "Controller Layout",
+            subtitle = "Reposition and scale controls per active profile",
+            buttonText = "Customize Layout",
+            onClick = onEditLayout,
+        )
+        SettingsLinkCard(
+            title = "Diagnostics",
+            subtitle = "Capabilities, vibration test bench, and session stats",
+            buttonText = "Open Diagnostics",
+            onClick = onOpenDiagnostics,
+        )
+    }
+}
+
+@Composable
+private fun HapticsTogglesCard(
+    uiHapticsEnabled: Boolean,
+    gameHapticsEnabled: Boolean,
+    adaptiveTriggerHapticsEnabled: Boolean,
+    onUiHapticsChange: (Boolean) -> Unit,
+    onGameHapticsChange: (Boolean) -> Unit,
+    onAdaptiveTriggerChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = Dimens.CardShape,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Dimens.CardPadding),
             verticalArrangement = Arrangement.spacedBy(Dimens.ListItemSpacing),
         ) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = Dimens.CardShape,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(Dimens.CardPadding),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.ListItemSpacing),
-                ) {
-                    SettingsToggleRow(
-                        title = "UI Haptics",
-                        subtitle = "Local button press feedback",
-                        checked = settings.uiHapticsEnabled,
-                        onCheckedChange = { checked ->
-                            onUpdateSettings { it.copy(uiHapticsEnabled = checked) }
-                        },
-                    )
-                    SettingsToggleRow(
-                        title = "Game Haptics",
-                        subtitle = "In-game force feedback from Host",
-                        checked = settings.gameHapticsEnabled,
-                        onCheckedChange = { checked ->
-                            onUpdateSettings { it.copy(gameHapticsEnabled = checked) }
-                        },
-                    )
-                    SettingsToggleRow(
-                        title = "Adaptive Trigger Haptics",
-                        subtitle = "DualSense trigger resistance pulse (experimental)",
-                        checked = settings.adaptiveTriggerHapticsEnabled,
-                        onCheckedChange = { checked ->
-                            onUpdateSettings { it.copy(adaptiveTriggerHapticsEnabled = checked) }
-                        },
-                    )
-                }
-            }
+            SettingsToggleRow(
+                title = "UI Haptics",
+                subtitle = "Local button press feedback",
+                checked = uiHapticsEnabled,
+                onCheckedChange = onUiHapticsChange,
+            )
+            SettingsToggleRow(
+                title = "Game Haptics",
+                subtitle = "In-game force feedback from Host",
+                checked = gameHapticsEnabled,
+                onCheckedChange = onGameHapticsChange,
+            )
+            SettingsToggleRow(
+                title = "Adaptive Trigger Haptics",
+                subtitle = "DualSense trigger resistance pulse (experimental)",
+                checked = adaptiveTriggerHapticsEnabled,
+                onCheckedChange = onAdaptiveTriggerChange,
+            )
+        }
+    }
+}
 
-            Card(
+@Composable
+private fun RumbleIntensityCard(
+    intensity: Float,
+    enabled: Boolean,
+    onIntensityChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = Dimens.CardShape,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Dimens.CardPadding),
+            verticalArrangement = Arrangement.spacedBy(Dimens.SectionSpacing),
+        ) {
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                shape = Dimens.CardShape,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(Dimens.CardPadding),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.SectionSpacing),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Rumble Intensity",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            text = "${(settings.rumbleIntensity * 100f).roundToInt()}%",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Slider(
-                        value = settings.rumbleIntensity,
-                        onValueChange = { value ->
-                            onUpdateSettings { it.copy(rumbleIntensity = value) }
-                        },
-                        valueRange = 0f..1f,
-                        enabled = settings.gameHapticsEnabled,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = Dimens.CardShape,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(Dimens.CardPadding)
-                        .selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.SectionSpacing),
-                ) {
-                    Text(
-                        text = "Rumble Mapping Strategy",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    for (option in STRATEGY_OPTIONS) {
-                        val selected = settings.rumbleStrategy == option.strategy
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = Dimens.MinTouchTarget)
-                                .selectable(
-                                    selected = selected,
-                                    onClick = {
-                                        onUpdateSettings { it.copy(rumbleStrategy = option.strategy) }
-                                    },
-                                    role = Role.RadioButton,
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
-                        ) {
-                            RadioButton(
-                                selected = selected,
-                                onClick = null,
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = option.title,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                )
-                                Text(
-                                    text = option.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (profileState != null) {
-                ProfileSelectorCard(
-                    title = "Host Profile",
-                    profileState = profileState,
-                    onSelectProfile = onSelectProfile,
+                Text(
+                    text = "Rumble Intensity",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = "${(intensity * 100f).roundToInt()}%",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-
-            Card(
+            Slider(
+                value = intensity,
+                onValueChange = onIntensityChange,
+                valueRange = 0f..1f,
+                enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
-                shape = Dimens.CardShape,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(Dimens.CardPadding),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.SectionSpacing),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectableGroup(),
-                        verticalArrangement = Arrangement.spacedBy(Dimens.SectionSpacing),
-                    ) {
-                        Text(
-                            text = "Motion Activation",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        for (option in MOTION_ACTIVATION_OPTIONS) {
-                            val selected = settings.motionActivationMode == option.mode
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = Dimens.MinTouchTarget)
-                                    .selectable(
-                                        selected = selected,
-                                        onClick = {
-                                            onUpdateSettings { it.copy(motionActivationMode = option.mode) }
-                                        },
-                                        role = Role.RadioButton,
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
-                            ) {
-                                RadioButton(selected = selected, onClick = null)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = option.title, style = MaterialTheme.typography.bodyLarge)
-                                    Text(
-                                        text = option.subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
+            )
+        }
+    }
+}
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Motion Sensitivity",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            text = String.format(Locale.US, "%.2fx", settings.motionSensitivity),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Slider(
-                        value = settings.motionSensitivity,
-                        onValueChange = { value ->
-                            onUpdateSettings { it.copy(motionSensitivity = value) }
-                        },
-                        valueRange = 0.2f..2.5f,
-                        enabled = settings.motionActivationMode != MotionActivationMode.OFF,
-                        modifier = Modifier.fillMaxWidth(),
+@Composable
+private fun RumbleStrategyCard(
+    selectedStrategy: RumbleStrategy,
+    onStrategyChange: (RumbleStrategy) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = Dimens.CardShape,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Dimens.CardPadding)
+                .selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(Dimens.SectionSpacing),
+        ) {
+            Text(
+                text = "Rumble Mapping Strategy",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            for (option in STRATEGY_OPTIONS) {
+                SettingsRadioRow(
+                    title = option.title,
+                    subtitle = option.subtitle,
+                    selected = selectedStrategy == option.strategy,
+                    onClick = { onStrategyChange(option.strategy) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MotionCard(
+    activationMode: MotionActivationMode,
+    sensitivity: Float,
+    calibrationState: CalibrationStatus,
+    calibrationText: String,
+    hasGyro: Boolean,
+    onActivationChange: (MotionActivationMode) -> Unit,
+    onSensitivityChange: (Float) -> Unit,
+    onCalibrateGyro: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = Dimens.CardShape,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Dimens.CardPadding),
+            verticalArrangement = Arrangement.spacedBy(Dimens.SectionSpacing),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(Dimens.SectionSpacing),
+            ) {
+                Text(
+                    text = "Motion Activation",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                for (option in MOTION_ACTIVATION_OPTIONS) {
+                    SettingsRadioRow(
+                        title = option.title,
+                        subtitle = option.subtitle,
+                        selected = activationMode == option.mode,
+                        onClick = { onActivationChange(option.mode) },
                     )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Gyro Calibration",
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Text(
-                                text = calibrationFeedbackText(calibrationState, hasGyro, settings),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = onCalibrateGyro,
-                            enabled = hasGyro && calibrationState != CalibrationStatus.CALIBRATING,
-                            modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
-                        ) {
-                            Text(
-                                if (calibrationState == CalibrationStatus.CALIBRATING) {
-                                    "Calibrating..."
-                                } else {
-                                    "Calibrate Gyro"
-                                },
-                            )
-                        }
-                    }
                 }
             }
 
-            Card(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                shape = Dimens.CardShape,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(Dimens.CardPadding),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Controller Layout",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            text = "Reposition and scale controls per active profile",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onEditLayout,
-                        modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
-                    ) {
-                        Text("Customize Layout")
-                    }
-                }
+                Text(
+                    text = "Motion Sensitivity",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = String.format(Locale.US, "%.2fx", sensitivity),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-
-            Card(
+            Slider(
+                value = sensitivity,
+                onValueChange = onSensitivityChange,
+                valueRange = 0.2f..2.5f,
+                enabled = activationMode != MotionActivationMode.OFF,
                 modifier = Modifier.fillMaxWidth(),
-                shape = Dimens.CardShape,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(Dimens.CardPadding),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Gyro Calibration",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = calibrationText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onCalibrateGyro,
+                    enabled = hasGyro && calibrationState != CalibrationStatus.CALIBRATING,
+                    modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Diagnostics",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            text = "Capabilities, vibration test bench, and session stats",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onOpenDiagnostics,
-                        modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
-                    ) {
-                        Text("Open Diagnostics")
-                    }
+                    Text(
+                        if (calibrationState == CalibrationStatus.CALIBRATING) {
+                            "Calibrating..."
+                        } else {
+                            "Calibrate Gyro"
+                        },
+                    )
                 }
             }
         }
@@ -386,9 +377,90 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsToggleRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun SettingsLinkCard(
+    title: String,
+    subtitle: String,
+    buttonText: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = Dimens.CardShape,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Dimens.CardPadding),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            OutlinedButton(
+                onClick = onClick,
+                modifier = Modifier.heightIn(min = Dimens.MinTouchTarget),
+            ) {
+                Text(buttonText)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsRadioRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        modifier = Modifier
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = Dimens.MinTouchTarget)
+            .selectable(
+                selected = selected,
+                onClick = onClick,
+                role = Role.RadioButton,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.RowSpacing),
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = null,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = Dimens.MinTouchTarget),
         horizontalArrangement = Arrangement.SpaceBetween,

@@ -67,6 +67,49 @@ fun ConnectScreen(
     onDismissFallback: () -> Unit = {},
 ) {
     var manualUri by rememberSaveable { mutableStateOf("") }
+    ConnectContent(
+        sessionState = sessionState,
+        pairedHosts = pairedHosts,
+        discoveredHosts = discoveredHosts,
+        pairingError = pairingError,
+        onScanQr = onScanQr,
+        onPairUri = onPairUri,
+        onConnectHost = onConnectHost,
+        onForgetHost = onForgetHost,
+        onDisconnect = onDisconnect,
+        onOpenController = onOpenController,
+        onOpenSettings = onOpenSettings,
+        manualUri = manualUri,
+        onManualUriChange = { manualUri = it },
+        modifier = modifier,
+        onOpenDiagnostics = onOpenDiagnostics,
+        profileState = profileState,
+        onSelectProfile = onSelectProfile,
+        onDismissFallback = onDismissFallback,
+    )
+}
+
+@Composable
+private fun ConnectContent(
+    sessionState: SessionState,
+    pairedHosts: List<HostEndpoint>,
+    discoveredHosts: List<DiscoveredHost>,
+    pairingError: String?,
+    onScanQr: () -> Unit,
+    onPairUri: (String) -> Unit,
+    onConnectHost: (HostEndpoint) -> Unit,
+    onForgetHost: (String) -> Unit,
+    onDisconnect: () -> Unit,
+    onOpenController: () -> Unit,
+    onOpenSettings: () -> Unit,
+    manualUri: String,
+    onManualUriChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenDiagnostics: () -> Unit = {},
+    profileState: ProfileSyncState? = null,
+    onSelectProfile: (String) -> Unit = {},
+    onDismissFallback: () -> Unit = {},
+) {
     val banner = remember(sessionState) { ConnectUiMapper.statusBanner(sessionState) }
     val fallbackReason = (sessionState as? SessionState.Active)?.fallbackReason
     val merged = remember(pairedHosts, discoveredHosts) {
@@ -151,7 +194,7 @@ fun ConnectScreen(
             item(key = "pair", contentType = "pair") {
                 PairHostCard(
                     uri = manualUri,
-                    onUriChange = { manualUri = it },
+                    onUriChange = onManualUriChange,
                     error = pairingError,
                     onScanQr = onScanQr,
                     onPair = { onPairUri(manualUri) },
@@ -213,9 +256,9 @@ fun ConnectScreen(
 }
 
 @Composable
-private fun FallbackBannerCard(reason: String, onDismiss: () -> Unit) {
+private fun FallbackBannerCard(reason: String, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = Dimens.CardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -245,8 +288,14 @@ private fun FallbackBannerCard(reason: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun PairedHostRow(item: PairedHostItem, onConnect: () -> Unit, onForget: () -> Unit) {
+private fun PairedHostRow(
+    item: PairedHostItem,
+    onConnect: () -> Unit,
+    onForget: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     HostCard(
+        modifier = modifier,
         title = item.endpoint.hostName,
         subtitle = formatAddresses(item.endpoint.addresses),
         badge = { if (item.isOnline) LanBadge() },
@@ -268,8 +317,9 @@ private fun PairedHostRow(item: PairedHostItem, onConnect: () -> Unit, onForget:
 }
 
 @Composable
-private fun DiscoveredHostRow(host: DiscoveredHost, onScanQr: () -> Unit) {
+private fun DiscoveredHostRow(host: DiscoveredHost, onScanQr: () -> Unit, modifier: Modifier = Modifier) {
     HostCard(
+        modifier = modifier,
         title = host.hostName,
         subtitle = formatAddresses(host.addresses) + " • Run thumbwavectl pair to connect",
         actions = {
