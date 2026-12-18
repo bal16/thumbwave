@@ -14,7 +14,11 @@ Native Kotlin + Jetpack Compose Android client (`minSdk 30` / Android 11+, `targ
 ./gradlew ktlintFormat   # auto-fix Kotlin style (rules in .editorconfig)
 ```
 
-Pure-JVM unit tests cover session/transport/mDNS/pairing/DataStore (`DataStoreClientStore`, `DataStoreSettingsStore`, `DataStoreLayoutStore`), `ProfileSyncCodec`, `LayoutEditController`, `ControllerInputMapper`/`ControllerLayoutBuilder`/`LayoutOverrides`/`InputTransmitter`, `HapticCapabilities`/`UiHapticsEngine`/`RumbleMixer`, `MotionProcessor`, `TOUCHPAD (0x03)`/`LIGHTBAR (0x11)`, and bit-for-bit parity against all four shared vector files in `../protocol/testdata/`:
+Pure-JVM unit tests cover session/transport/mDNS/pairing/DataStore (`DataStoreClientStore`, `DataStoreSettingsStore`, `DataStoreLayoutStore`), `ProfileSyncCodec`, `LayoutEditController`, `ControllerInputMapper`/`ControllerLayoutBuilder`/`LayoutOverrides`/`InputTransmitter`, `HapticCapabilities`/`UiHapticsEngine`/`RumbleMixer`, `MotionProcessor`, `TOUCHPAD (0x03)`/`LIGHTBAR (0x11)`, and bit-for-bit parity against all four shared vector files in `../protocol/testdata/`.
+
+Headless Compose UI tests (`Robolectric` + `ui-test-junit4`, no emulator) characterize every screen and shared component in `src/test/.../ui/`: `ConnectScreen`, `SettingsScreen`, `DiagnosticsScreen`, `ControllerScreen` (including `Canvas` touch-to-snapshot wiring), and all `ui/components/*`.
+
+The four shared vector files:
 - `udp_vectors.json`
 - `control_vectors.json`
 - `replay_vectors.json`
@@ -31,7 +35,8 @@ Pure-JVM unit tests cover session/transport/mDNS/pairing/DataStore (`DataStoreCl
 | `input/` | Implemented (`T1.11`, `T3.3`, `T3.6`, `T4.1`) | `ControllerLayoutBuilder` (with per-group `LayoutOverrides` & `SafeInsets` clamping), `LayoutOverrides` / `ControlGroup`, `ControllerInputMapper` (single-surface pointer-ID multitouch + DualSense-only 2-finger touchpad zone, `TP Click` `0x8000u`, `SHARE` `0x10000u`), `InputTransmitter` (60–120 Hz + immediate button changes + 2× 10 ms all-up touchpad retransmit) |
 | `haptics/` | Implemented (`T1.12`–`T1.13`, `T3.4`) | Startup capability detection (`HapticCapabilities`, `AndroidHapticPlatform`), local UI haptics (`UiHapticsEngine`), and `RumbleMixer` (`SPLIT_BY_CHARACTER`, `SUPPRESS_UI_OVER_THRESHOLD`, and `adaptiveTriggerHapticsEnabled` gating for `0xFF01`/`0xFF02` trigger pulses) |
 | `motion/` | Implemented (`T2.1`, `T2.4`) | `MotionConfig`, `MotionProcessor` (1 s bias calibration, deadzone, sensitivity, Always-On/Hold-LT/Off activation), and `AndroidMotionCapturer` (`HandlerThread`) |
-| `ui/` | Implemented (`T1.11`, `T1.14`–`T1.15`, `T2.4`, `T3.3`–`T3.6`, `T4.1`) | Landscape `ControllerScreen` (`Canvas` + `pointerInput`, RTT HUD pill with long-press Edit Mode entry, draggable auto-dimming Edit Mode card with `0.7x–1.4x` scale slider + Save/Discard/Reset, DualSense touchpad/RGB accent bar/5 Player LEDs, switching gating, fallback banner), `ConnectScreen` (QR + manual pairing, mDNS/paired hosts, live profile selector, fallback banner), `SettingsScreen` (haptics, adaptive trigger haptics, motion activation/sensitivity/1 s calibration, profile selector, `Customize Layout`), and `ui/components/ProfileSelectorCard` |
+| `ui/` | Implemented (`T1.11`, `T1.14`–`T1.15`, `T2.4`, `T3.3`–`T3.6`, `T4.1`) | Landscape `ControllerScreen` (`Canvas` + `pointerInput`, RTT HUD pill with long-press Edit Mode entry, draggable auto-dimming Edit Mode card with `0.7x–1.4x` scale slider + Save/Discard/Reset, DualSense touchpad/RGB accent bar/5 Player LEDs, switching gating, fallback banner), `ConnectScreen` (QR + manual pairing, mDNS/paired hosts, live profile selector, fallback banner), `SettingsScreen` (haptics, adaptive trigger haptics, motion activation/sensitivity/1 s calibration, profile selector, `Customize Layout`), and shared `ui/components/*`. Each screen is split into a stateful `<Feature>Screen` entry point and a stateless `<Feature>Content` (§7 Compose conventions) |
+| `core/scanner/` | Implemented (`T1.14`) | `QrPairingScanner`: zero-permission Google Code Scanner wrapper; UI only receives parsed results or error strings |
 
 ## Key Dependencies
 
@@ -41,5 +46,6 @@ Pure-JVM unit tests cover session/transport/mDNS/pairing/DataStore (`DataStoreCl
 - **Persistence:** `androidx.datastore:datastore-preferences:1.1.1` (app-private X25519 keypair & paired Host list)
 - **QR Scanner:** `com.google.android.gms:play-services-code-scanner:16.1.0` (zero-permission ML Kit scanner + manual URI paste fallback)
 - **UDP AEAD & HKDF:** Android/JDK `javax.crypto.Cipher` (`ChaCha20-Poly1305`, with `ChaCha20/Poly1305/NoPadding` fallback) and `javax.crypto.Mac` (`HmacSHA256`)
+- **Test-only (never shipped):** `org.robolectric:robolectric:4.15.1`, `androidx.compose.ui:ui-test-junit4` (Compose BOM), and debug-only `androidx.compose.ui:ui-test-manifest` for headless Compose UI tests (`ADR-014`)
 
 See [../docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) and [../docs/ROADMAP.md](../docs/ROADMAP.md) for design decisions and upcoming Android milestones.
