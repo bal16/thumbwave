@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Thumbwave concept A12 — symmetric dual sticks with thumbprint caps</title>
+  <!-- A12: A5 symmetric layout, larger discs (r27/19); each cap carries an
+       oval fingerprint whorl (two ellipses). Detail dies at tiny sizes
+       gracefully into plain A5 discs. -->
+  <path d="M104 64 L152 64 C170 64 184 62 196 74 C214 90 224 118 228 148
+           C231 172 222 190 204 190 C190 190 181 179 172 165
+           C166 156 160 154 150 154 L106 154 C96 154 90 156 84 165
+           C75 179 66 190 52 190 C34 190 25 172 28 148
+           C32 118 42 90 60 74 C72 62 86 64 104 64 Z" fill="#000"/>
+  <path d="M58.6 146.6 A36 36 0 0 1 58.6 105.4" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+  <path d="M197.4 146.6 A36 36 0 0 0 197.4 105.4" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="88" cy="126" r="27" fill="#fff"/>
+  <circle cx="88" cy="126" r="19" fill="#000"/>
+  <ellipse cx="88" cy="126" rx="10" ry="12.5" fill="none" stroke="#fff" stroke-width="3.2"/>
+  <ellipse cx="88" cy="126" rx="5" ry="6.5" fill="none" stroke="#fff" stroke-width="3.2"/>
+  <circle cx="168" cy="126" r="27" fill="#fff"/>
+  <circle cx="168" cy="126" r="19" fill="#000"/>
+  <ellipse cx="168" cy="126" rx="10" ry="12.5" fill="none" stroke="#fff" stroke-width="3.2"/>
+  <ellipse cx="168" cy="126" rx="5" ry="6.5" fill="none" stroke="#fff" stroke-width="3.2"/>
+</svg>

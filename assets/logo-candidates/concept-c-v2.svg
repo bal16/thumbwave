@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Thumbwave concept C — W-Grips</title>
+  <!-- C v2: thinner W (25), disc nestled between the two peaks, smaller ring, no dot. -->
+  <path d="M38 64 C47 112 56 150 68 184 L100 84 L128 172 L156 84 L188 184
+           C200 150 209 112 218 64" fill="none" stroke="#000" stroke-width="25"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="128" cy="100" r="22" fill="#fff"/>
+  <circle cx="128" cy="100" r="13" fill="#000"/>
+</svg>

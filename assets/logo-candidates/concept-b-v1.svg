@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- B: Waveform Pad. Rounded controller capsule whose bottom edge IS the
+       rumble waveform (troughs down, crests up). Disc is negative space. -->
+  <path d="M56 60 L200 60 C218 60 230 72 230 90 L230 128
+           C216 154 202 154 188 128 C174 104 160 104 146 128
+           C132 154 118 154 104 128 C90 104 76 104 62 128
+           C48 154 34 154 26 128 L26 90 C26 72 38 60 56 60 Z" fill="#000"/>
+  <circle cx="128" cy="98" r="27" fill="#fff"/>
+  <circle cx="128" cy="98" r="13" fill="#000"/>
+</svg>

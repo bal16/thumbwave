@@ -1,0 +1,3 @@
+# Render dumps from exploration/compaison iterations (regenerable with the
+# build scripts in each folder); sources, SVGs and key previews are tracked.
+renders*/

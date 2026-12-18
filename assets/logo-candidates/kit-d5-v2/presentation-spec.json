@@ -1,0 +1,56 @@
+{
+  "brand": "Thumbwave",
+  "tagline": "Your phone is the controller \u2014 rumble included.",
+  "brief": "Thumbwave turns an Android phone into a wireless Linux PC game controller with bidirectional haptics: input out, rumble back. For PC/Linux gamers and emulator users (Steam Deck, home PC).",
+  "adjectives": [
+    "precise-technical",
+    "warm-human",
+    "energetic/playful"
+  ],
+  "criteria": "Success: reads as a controller at 32px, exchange signature survives at 48px (16-unit gap), one-colour and themed versions work, distinct from generic dual-stick pictograms.",
+  "industry": "software",
+  "mockups": [
+    "readme",
+    "app-icon",
+    "website",
+    "terminal",
+    "sticker",
+    "social"
+  ],
+  "nav": [
+    "Features",
+    "Pairing",
+    "Download"
+  ],
+  "brand_color": "#141E2C",
+  "tile_color": "#141E2C",
+  "greyscale": false,
+  "final": true,
+  "round": 3,
+  "designer": "Thumbwave project",
+  "concepts": [
+    {
+      "name": "D5 v2 \u2014 Unequal Exchange, refined on a shared grid",
+      "symbol": "masters/thumbwave-symbol-mono-black.svg",
+      "symbol_on_tile": "masters/thumbwave-symbol-color-transparent.svg",
+      "symbol_on_dark": "masters/thumbwave-symbol-mono-white.svg",
+      "lockup": "lockups/thumbwave-horizontal.svg",
+      "lockup_on_dark": "lockups/thumbwave-horizontal-dark.svg",
+      "stacked": "lockups/thumbwave-stacked.svg",
+      "stacked_on_dark": "lockups/thumbwave-stacked-dark.svg",
+      "idea": "Two unequal thumbsticks on a shared diagonal axis face each other; their ripples meet mid-gap, split by the colour seam: input out, rumble back.",
+      "rationale": [
+        "One system for both sticks: ring thickness 9, arc gap 8, arc stroke 10, arc span 76 degrees measured around the inter-disc axis",
+        "Centres 100 units apart (7-24-25 triangle), symmetric +/-48 around the colour seam; signature gap exactly 16 units so it survives at 48px",
+        "Flat shipped palette; small-size cut drops the arcs at <=24dp; caps simplified to one flat steel (#2E4159)",
+        "Lockups crop the symbol to its bounding box and space by rule (gap = 1x small-disc diameter)"
+      ]
+    }
+  ],
+  "recommendation": "Adopt D5 v2 as the Thumbwave mark pending final approval. Apply by regenerating the Android icon set from masters/thumbwave-symbol-color-transparent.svg (see app-icon/README.md); the APK still ships the previous master until then.",
+  "next_steps": [
+    "Approve this kit",
+    "Apply: regenerate launcher/themed/notification icons",
+    "Outline the wordmark with a licensed rounded font"
+  ]
+}

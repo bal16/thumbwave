@@ -1,0 +1,56 @@
+{
+  "brand": "Thumbwave",
+  "tagline": "Your phone is the controller \u2014 rumble included.",
+  "brief": "Thumbwave turns an Android phone into a wireless Linux PC game controller with bidirectional haptics: input out, rumble back. For PC/Linux gamers and emulator users (Steam Deck, home PC).",
+  "adjectives": [
+    "precise-technical",
+    "warm-human",
+    "energetic/playful"
+  ],
+  "criteria": "Success: reads as a controller at 32px, one-colour and themed-icon versions work, distinct from generic dual-stick pictograms, navy/blue equity kept.",
+  "industry": "software",
+  "mockups": [
+    "readme",
+    "app-icon",
+    "website",
+    "terminal",
+    "sticker",
+    "social"
+  ],
+  "nav": [
+    "Features",
+    "Pairing",
+    "Download"
+  ],
+  "brand_color": "#141E2C",
+  "tile_color": "#141E2C",
+  "greyscale": false,
+  "final": true,
+  "round": 2,
+  "designer": "Thumbwave project",
+  "concepts": [
+    {
+      "name": "D5 \u2014 Unequal Exchange",
+      "symbol": "masters/thumbwave-symbol-mono-black.svg",
+      "symbol_on_tile": "masters/thumbwave-symbol-color-transparent.svg",
+      "symbol_on_dark": "masters/thumbwave-symbol-mono-white.svg",
+      "lockup": "lockups/thumbwave-horizontal.svg",
+      "lockup_on_dark": "lockups/thumbwave-horizontal-dark.svg",
+      "stacked": "lockups/thumbwave-stacked.svg",
+      "stacked_on_dark": "lockups/thumbwave-stacked-dark.svg",
+      "idea": "Two unequal thumbsticks face each other, their ripples meeting mid-gap: input out, rumble back.",
+      "rationale": [
+        "Unequal hero/partner sticks (r28/r20) break the generic symmetric dual-stick layout and the 'eyes' reading",
+        "Facing exchange arcs are the bidirectional-haptics story, ownable in pictogram space",
+        "Flat shipped palette (navy/blue/white/steel); small-size cut drops the arcs at <=24dp",
+        "Clean geometry: audit 91/100 greyscale, 98/100 colour mock"
+      ]
+    }
+  ],
+  "recommendation": "Adopt D5 as the Thumbwave mark pending final approval. Apply by regenerating the Android icon set from masters/thumbwave-symbol-color-transparent.svg (see app-icon/README.md); the APK still ships the previous master until then.",
+  "next_steps": [
+    "Approve this kit",
+    "Apply: regenerate launcher/themed/notification icons",
+    "Outline the wordmark with a licensed rounded font"
+  ]
+}

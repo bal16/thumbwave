@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- C: W-Grips. Bold W (Thumbwave) whose outer arms curve down into grips;
+       the centre peak is interrupted by the thumbstick disc. -->
+  <path d="M34 58 C44 110 54 150 66 188 L98 92 L128 176 L158 92 L190 188
+           C202 150 212 110 222 58" fill="none" stroke="#000" stroke-width="30"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="128" cy="104" r="26" fill="#fff"/>
+  <circle cx="128" cy="104" r="17" fill="#000"/>
+  <circle cx="128" cy="104" r="6" fill="#fff"/>
+</svg>

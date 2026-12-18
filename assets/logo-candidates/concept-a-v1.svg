@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- A: Split Ripple. Geometric pad (wide body, two grips), centre thumbstick
+       disc is the haptic source; two ripple arcs per grip radiate west/east.
+       Black first; two-tone split applied only if this direction is picked. -->
+  <path d="M152 68 L104 68 C96 68 92 58 80 58 C56 58 40 78 34 108 L24 152
+           C20 172 30 190 48 190 C62 190 70 180 80 166 C86 158 92 156 102 156
+           L154 156 C164 156 170 158 176 166 C186 180 194 190 208 190
+           C226 190 236 172 232 152 L222 108 C216 78 200 58 176 58
+           C164 58 160 68 152 68 Z" fill="#000"/>
+  <!-- ripple arcs, concentric on the disc centre (128,112), west & east -->
+  <path d="M89.7 144.1 A50 50 0 0 1 89.7 79.9" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M78.9 156.2 A66 66 0 0 1 78.9 67.8" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M166.3 144.1 A50 50 0 0 0 166.3 79.9" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M177.1 156.2 A66 66 0 0 0 177.1 67.8" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <!-- thumbstick disc: white ring = negative space, black cap, centre dot -->
+  <circle cx="128" cy="112" r="33" fill="#fff"/>
+  <circle cx="128" cy="112" r="19" fill="#000"/>
+  <circle cx="128" cy="112" r="6" fill="#fff"/>
+</svg>

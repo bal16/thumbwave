@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Thumbwave concept A — Split Ripple</title>
+  <!-- A v2: smoothed shoulders (no bumps, no straight side segments), ripples
+       shortened/inset from the grip edges, plain thumbstick cap (no dot). -->
+  <path d="M152 68 L104 68 C97 68 93 60 82 60 C58 60 42 80 35 110
+           C30 132 25 150 29 168 C33 184 44 192 57 190
+           C68 188 75 178 83 166 C88 158 94 156 104 156
+           L152 156 C162 156 168 158 173 166 C181 178 188 188 199 190
+           C212 192 223 184 227 168 C231 150 226 132 221 110
+           C214 80 198 60 174 60 C163 60 159 68 152 68 Z" fill="#000"/>
+  <path d="M92.5 140.6 A50 50 0 0 1 92.5 83.4" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M82.9 150.5 A62 62 0 0 1 82.9 73.5" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M163.5 140.6 A50 50 0 0 0 163.5 83.4" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M173.1 150.5 A62 62 0 0 0 173.1 73.5" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <circle cx="128" cy="112" r="31" fill="#fff"/>
+  <circle cx="128" cy="112" r="18" fill="#000"/>
+</svg>

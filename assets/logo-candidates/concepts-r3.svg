@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="840" viewBox="0 0 1600 840"><defs><filter id="grey"><feColorMatrix type="saturate" values="0"/></filter></defs><rect width="1600" height="840" fill="#f7f7f4"/><text x="60" y="78" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="40" font-weight="700" fill="#161616">Thumbwave — eksplorasi keluarga A ronde 3 (greyscale, review only)</text><text x="60" y="116" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="20" fill="#6b6b6b">Belum diterapkan ke APK · A8 wave-slice ditolak internal — terbaca wajah (disc=hidung, wave=mulut)</text><rect x="60" y="150" width="474.667" height="630" rx="18" fill="#fff" stroke="#e4e4e0" stroke-width="1"/><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="90" y="190" width="414.667" height="300" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept A5 — dual symmetric analog sticks</title>
+  <!-- A5: A3 pad body; centre disc replaced by TWO symmetric thumbsticks,
+       each radiating one outward ripple arc into its grip. -->
+  <path d="M104 64 L152 64 C170 64 184 62 196 74 C214 90 224 118 228 148
+           C231 172 222 190 204 190 C190 190 181 179 172 165
+           C166 156 160 154 150 154 L106 154 C96 154 90 156 84 165
+           C75 179 66 190 52 190 C34 190 25 172 28 148
+           C32 118 42 90 60 74 C72 62 86 64 104 64 Z" fill="#000"/>
+  <path d="M58.9 147.8 A38 38 0 0 1 58.9 104.2" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M197.1 147.8 A38 38 0 0 0 197.1 104.2" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <circle cx="90" cy="126" r="24" fill="#fff"/>
+  <circle cx="90" cy="126" r="15" fill="#000"/>
+  <circle cx="166" cy="126" r="24" fill="#fff"/>
+  <circle cx="166" cy="126" r="15" fill="#000"/>
+</svg>
+</g><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="90" y="516" width="64" height="64" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept A5 — dual symmetric analog sticks</title>
+  <!-- A5: A3 pad body; centre disc replaced by TWO symmetric thumbsticks,
+       each radiating one outward ripple arc into its grip. -->
+  <path d="M104 64 L152 64 C170 64 184 62 196 74 C214 90 224 118 228 148
+           C231 172 222 190 204 190 C190 190 181 179 172 165
+           C166 156 160 154 150 154 L106 154 C96 154 90 156 84 165
+           C75 179 66 190 52 190 C34 190 25 172 28 148
+           C32 118 42 90 60 74 C72 62 86 64 104 64 Z" fill="#000"/>
+  <path d="M58.9 147.8 A38 38 0 0 1 58.9 104.2" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M197.1 147.8 A38 38 0 0 0 197.1 104.2" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <circle cx="90" cy="126" r="24" fill="#fff"/>
+  <circle cx="90" cy="126" r="15" fill="#000"/>
+  <circle cx="166" cy="126" r="24" fill="#fff"/>
+  <circle cx="166" cy="126" r="15" fill="#000"/>
+</svg>
+</g><text x="122" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">64px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="180" y="548" width="32" height="32" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept A5 — dual symmetric analog sticks</title>
+  <!-- A5: A3 pad body; centre disc replaced by TWO symmetric thumbsticks,
+       each radiating one outward ripple arc into its grip. -->
+  <path d="M104 64 L152 64 C170 64 184 62 196 74 C214 90 224 118 228 148
+           C231 172 222 190 204 190 C190 190 181 179 172 165
+           C166 156 160 154 150 154 L106 154 C96 154 90 156 84 165
+           C75 179 66 190 52 190 C34 190 25 172 28 148
+           C32 118 42 90 60 74 C72 62 86 64 104 64 Z" fill="#000"/>
+  <path d="M58.9 147.8 A38 38 0 0 1 58.9 104.2" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M197.1 147.8 A38 38 0 0 0 197.1 104.2" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <circle cx="90" cy="126" r="24" fill="#fff"/>
+  <circle cx="90" cy="126" r="15" fill="#000"/>
+  <circle cx="166" cy="126" r="24" fill="#fff"/>
+  <circle cx="166" cy="126" r="15" fill="#000"/>
+</svg>
+</g><text x="196" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">32px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="238" y="564" width="16" height="16" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept A5 — dual symmetric analog sticks</title>
+  <!-- A5: A3 pad body; centre disc replaced by TWO symmetric thumbsticks,
+       each radiating one outward ripple arc into its grip. -->
+  <path d="M104 64 L152 64 C170 64 184 62 196 74 C214 90 224 118 228 148
+           C231 172 222 190 204 190 C190 190 181 179 172 165
+           C166 156 160 154 150 154 L106 154 C96 154 90 156 84 165
+           C75 179 66 190 52 190 C34 190 25 172 28 148
+           C32 118 42 90 60 74 C72 62 86 64 104 64 Z" fill="#000"/>
+  <path d="M58.9 147.8 A38 38 0 0 1 58.9 104.2" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M197.1 147.8 A38 38 0 0 0 197.1 104.2" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <circle cx="90" cy="126" r="24" fill="#fff"/>
+  <circle cx="90" cy="126" r="15" fill="#000"/>
+  <circle cx="166" cy="126" r="24" fill="#fff"/>
+  <circle cx="166" cy="126" r="15" fill="#000"/>
+</svg>
+</g><text x="246" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">16px</text><text x="90.0" y="636" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="26" font-weight="700" fill="#161616">A · A5 — Dual Analog, symmetric</text><text x="90.0" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">Two symmetric thumbsticks, each radiating</text><text x="90.0" y="696" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">one ripple — instant modern-controller</text><text x="90.0" y="722" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">read; watch for an &#x27;eyes&#x27; pareidolia.</text><rect x="562.667" y="150" width="474.667" height="630" rx="18" fill="#fff" stroke="#161616" stroke-width="2"/><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="592.667" y="190" width="414.667" height="300" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept A6 — dual asymmetric analog sticks (diagonal)</title>
+  <!-- A6: asymmetric sticks on a diagonal (upper-left / lower-right), each
+       with one outward ripple. Dynamic, less symmetric than A5. -->
+  <path d="M104 64 L152 64 C170 64 184 62 196 74 C214 90 224 118 228 148
+           C231 172 222 190 204 190 C190 190 181 179 172 165
+           C166 156 160 154 150 154 L106 154 C96 154 90 156 84 165
+           C75 179 66 190 52 190 C34 190 25 172 28 148
+           C32 118 42 90 60 74 C72 62 86 64 104 64 Z" fill="#000"/>
+  <path d="M64.5 122.6 A36 36 0 0 1 64.5 81.4" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+  <path d="M192.5 146.6 A36 36 0 0 0 192.5 105.4" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="94" cy="102" r="24" fill="#fff"/>
+  <circle cx="94" cy="102" r="15" fill="#000"/>
+  <circle cx="162" cy="126" r="23" fill="#fff"/>
+  <circle cx="162" cy="126" r="14" fill="#000"/>
+</svg>
+</g><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="592.667" y="516" width="64" height="64" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept A6 — dual asymmetric analog sticks (diagonal)</title>
+  <!-- A6: asymmetric sticks on a diagonal (upper-left / lower-right), each
+       with one outward ripple. Dynamic, less symmetric than A5. -->
+  <path d="M104 64 L152 64 C170 64 184 62 196 74 C214 90 224 118 228 148
+           C231 172 222 190 204 190 C190 190 181 179 172 165
+           C166 156 160 154 150 154 L106 154 C96 154 90 156 84 165
+           C75 179 66 190 52 190 C34 190 25 172 28 148
+           C32 118 42 90 60 74 C72 62 86 64 104 64 Z" fill="#000"/>
+  <path d="M64.5 122.6 A36 36 0 0 1 64.5 81.4" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+  <path d="M192.5 146.6 A36 36 0 0 0 192.5 105.4" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="94" cy="102" r="24" fill="#fff"/>
+  <circle cx="94" cy="102" r="15" fill="#000"/>
+  <circle cx="162" cy="126" r="23" fill="#fff"/>
+  <circle cx="162" cy="126" r="14" fill="#000"/>
+</svg>
+</g><text x="624.667" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">64px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="682.667" y="548" width="32" height="32" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept A6 — dual asymmetric analog sticks (diagonal)</title>
+  <!-- A6: asymmetric sticks on a diagonal (upper-left / lower-right), each
+       with one outward ripple. Dynamic, less symmetric than A5. -->
+  <path d="M104 64 L152 64 C170 64 184 62 196 74 C214 90 224 118 228 148
+           C231 172 222 190 204 190 C190 190 181 179 172 165
+           C166 156 160 154 150 154 L106 154 C96 154 90 156 84 165
+           C75 179 66 190 52 190 C34 190 25 172 28 148
+           C32 118 42 90 60 74 C72 62 86 64 104 64 Z" fill="#000"/>
+  <path d="M64.5 122.6 A36 36 0 0 1 64.5 81.4" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+  <path d="M192.5 146.6 A36 36 0 0 0 192.5 105.4" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="94" cy="102" r="24" fill="#fff"/>
+  <circle cx="94" cy="102" r="15" fill="#000"/>
+  <circle cx="162" cy="126" r="23" fill="#fff"/>
+  <circle cx="162" cy="126" r="14" fill="#000"/>
+</svg>
+</g><text x="698.667" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">32px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="740.667" y="564" width="16" height="16" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept A6 — dual asymmetric analog sticks (diagonal)</title>
+  <!-- A6: asymmetric sticks on a diagonal (upper-left / lower-right), each
+       with one outward ripple. Dynamic, less symmetric than A5. -->
+  <path d="M104 64 L152 64 C170 64 184 62 196 74 C214 90 224 118 228 148
+           C231 172 222 190 204 190 C190 190 181 179 172 165
+           C166 156 160 154 150 154 L106 154 C96 154 90 156 84 165
+           C75 179 66 190 52 190 C34 190 25 172 28 148
+           C32 118 42 90 60 74 C72 62 86 64 104 64 Z" fill="#000"/>
+  <path d="M64.5 122.6 A36 36 0 0 1 64.5 81.4" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+  <path d="M192.5 146.6 A36 36 0 0 0 192.5 105.4" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="94" cy="102" r="24" fill="#fff"/>
+  <circle cx="94" cy="102" r="15" fill="#000"/>
+  <circle cx="162" cy="126" r="23" fill="#fff"/>
+  <circle cx="162" cy="126" r="14" fill="#000"/>
+</svg>
+</g><text x="748.667" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">16px</text><text x="592.6666666666667" y="636" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="26" font-weight="700" fill="#161616">B · A6 — Dual Analog, diagonal</text><text x="592.6666666666667" y="664" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#161616" letter-spacing="1.5">RECOMMENDED</text><text x="592.6666666666667" y="698" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">Asymmetric sticks on a diagonal: upper-left</text><text x="592.6666666666667" y="724" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">/ lower-right, each with its ripple —</text><text x="592.6666666666667" y="750" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">dynamic, no face reading.</text><rect x="1065.33" y="150" width="474.667" height="630" rx="18" fill="#fff" stroke="#e4e4e0" stroke-width="1"/><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="1095.33" y="190" width="414.667" height="300" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept A7 — thumbprint thumbstick disc</title>
+  <!-- A7 v2: closed concentric whorl ellipses (fingerprint) inside the cap
+       instead of open arcs, which read as a rainbow in v1. -->
+  <path d="M104 64 L152 64 C170 64 184 62 196 74 C214 90 224 118 228 148
+           C231 172 222 190 204 190 C190 190 181 179 172 165
+           C166 156 160 154 150 154 L106 154 C96 154 90 156 84 165
+           C75 179 66 190 52 190 C34 190 25 172 28 148
+           C32 118 42 90 60 74 C72 62 86 64 104 64 Z" fill="#000"/>
+  <path d="M77.1 141.8 A60 60 0 0 1 77.1 78.2" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round"/>
+  <path d="M178.9 141.8 A60 60 0 0 0 178.9 78.2" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="128" cy="110" r="32" fill="#fff"/>
+  <circle cx="128" cy="110" r="25" fill="#000"/>
+  <ellipse cx="128" cy="111" rx="17" ry="21" fill="none" stroke="#fff" stroke-width="4"/>
+  <ellipse cx="128" cy="111" rx="11" ry="14" fill="none" stroke="#fff" stroke-width="4"/>
+  <ellipse cx="128" cy="111" rx="5.5" ry="7" fill="none" stroke="#fff" stroke-width="4"/>
+</svg>
+</g><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="1095.33" y="516" width="64" height="64" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept A7 — thumbprint thumbstick disc</title>
+  <!-- A7 v2: closed concentric whorl ellipses (fingerprint) inside the cap
+       instead of open arcs, which read as a rainbow in v1. -->
+  <path d="M104 64 L152 64 C170 64 184 62 196 74 C214 90 224 118 228 148
+           C231 172 222 190 204 190 C190 190 181 179 172 165
+           C166 156 160 154 150 154 L106 154 C96 154 90 156 84 165
+           C75 179 66 190 52 190 C34 190 25 172 28 148
+           C32 118 42 90 60 74 C72 62 86 64 104 64 Z" fill="#000"/>
+  <path d="M77.1 141.8 A60 60 0 0 1 77.1 78.2" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round"/>
+  <path d="M178.9 141.8 A60 60 0 0 0 178.9 78.2" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="128" cy="110" r="32" fill="#fff"/>
+  <circle cx="128" cy="110" r="25" fill="#000"/>
+  <ellipse cx="128" cy="111" rx="17" ry="21" fill="none" stroke="#fff" stroke-width="4"/>
+  <ellipse cx="128" cy="111" rx="11" ry="14" fill="none" stroke="#fff" stroke-width="4"/>
+  <ellipse cx="128" cy="111" rx="5.5" ry="7" fill="none" stroke="#fff" stroke-width="4"/>
+</svg>
+</g><text x="1127.33" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">64px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="1185.33" y="548" width="32" height="32" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept A7 — thumbprint thumbstick disc</title>
+  <!-- A7 v2: closed concentric whorl ellipses (fingerprint) inside the cap
+       instead of open arcs, which read as a rainbow in v1. -->
+  <path d="M104 64 L152 64 C170 64 184 62 196 74 C214 90 224 118 228 148
+           C231 172 222 190 204 190 C190 190 181 179 172 165
+           C166 156 160 154 150 154 L106 154 C96 154 90 156 84 165
+           C75 179 66 190 52 190 C34 190 25 172 28 148
+           C32 118 42 90 60 74 C72 62 86 64 104 64 Z" fill="#000"/>
+  <path d="M77.1 141.8 A60 60 0 0 1 77.1 78.2" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round"/>
+  <path d="M178.9 141.8 A60 60 0 0 0 178.9 78.2" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="128" cy="110" r="32" fill="#fff"/>
+  <circle cx="128" cy="110" r="25" fill="#000"/>
+  <ellipse cx="128" cy="111" rx="17" ry="21" fill="none" stroke="#fff" stroke-width="4"/>
+  <ellipse cx="128" cy="111" rx="11" ry="14" fill="none" stroke="#fff" stroke-width="4"/>
+  <ellipse cx="128" cy="111" rx="5.5" ry="7" fill="none" stroke="#fff" stroke-width="4"/>
+</svg>
+</g><text x="1201.33" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">32px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="1243.33" y="564" width="16" height="16" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept A7 — thumbprint thumbstick disc</title>
+  <!-- A7 v2: closed concentric whorl ellipses (fingerprint) inside the cap
+       instead of open arcs, which read as a rainbow in v1. -->
+  <path d="M104 64 L152 64 C170 64 184 62 196 74 C214 90 224 118 228 148
+           C231 172 222 190 204 190 C190 190 181 179 172 165
+           C166 156 160 154 150 154 L106 154 C96 154 90 156 84 165
+           C75 179 66 190 52 190 C34 190 25 172 28 148
+           C32 118 42 90 60 74 C72 62 86 64 104 64 Z" fill="#000"/>
+  <path d="M77.1 141.8 A60 60 0 0 1 77.1 78.2" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round"/>
+  <path d="M178.9 141.8 A60 60 0 0 0 178.9 78.2" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="128" cy="110" r="32" fill="#fff"/>
+  <circle cx="128" cy="110" r="25" fill="#000"/>
+  <ellipse cx="128" cy="111" rx="17" ry="21" fill="none" stroke="#fff" stroke-width="4"/>
+  <ellipse cx="128" cy="111" rx="11" ry="14" fill="none" stroke="#fff" stroke-width="4"/>
+  <ellipse cx="128" cy="111" rx="5.5" ry="7" fill="none" stroke="#fff" stroke-width="4"/>
+</svg>
+</g><text x="1251.33" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">16px</text><text x="1095.3333333333335" y="636" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="26" font-weight="700" fill="#161616">C · A7 — Thumbprint Disc</text><text x="1095.3333333333335" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">A3 pad whose centre cap carries fingerprint</text><text x="1095.3333333333335" y="696" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">whorls — the warm human thumb; busy</text><text x="1095.3333333333335" y="722" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">target-like centre up close.</text></svg>

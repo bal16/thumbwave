@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Thumbwave concept A4 — Split halves, geometric pad</title>
+  <!-- A4 v2: outer ripples shortened (162-198 deg) so they stay inside the
+       silhouette; disc ring thinned (32/22). -->
+  <path d="M123 64 L88 64 C72 64 60 76 52 98 L38 140 C32 160 38 182 56 188
+           C70 192 80 184 90 170 L100 156 L123 156 Z" fill="#000"/>
+  <path d="M133 64 L168 64 C184 64 196 76 204 98 L218 140 C224 160 218 182 200 188
+           C186 192 176 184 166 170 L156 156 L133 156 Z" fill="#000"/>
+  <path d="M82.2 138.6 A54 54 0 0 1 82.2 81.4" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round"/>
+  <path d="M63.3 131 A68 68 0 0 1 63.3 89" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round"/>
+  <path d="M173.8 138.6 A54 54 0 0 0 173.8 81.4" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round"/>
+  <path d="M192.7 131 A68 68 0 0 0 192.7 89" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="128" cy="110" r="32" fill="#fff"/>
+  <circle cx="128" cy="110" r="22" fill="#000"/>
+</svg>

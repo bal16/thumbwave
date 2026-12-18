@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="840" viewBox="0 0 1600 840"><defs><filter id="grey"><feColorMatrix type="saturate" values="0"/></filter></defs><rect width="1600" height="840" fill="#f7f7f4"/><text x="60" y="78" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="40" font-weight="700" fill="#161616">Thumbwave — logo concepts (greyscale, review only)</text><text x="60" y="116" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="20" fill="#6b6b6b">Evolusi terkontrol dari master sekarang · belum diterapkan ke APK</text><rect x="60" y="150" width="474.667" height="630" rx="18" fill="#fff" stroke="#161616" stroke-width="2"/><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="90" y="190" width="414.667" height="300" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept A — Split Ripple</title>
+  <!-- A v2: smoothed shoulders (no bumps, no straight side segments), ripples
+       shortened/inset from the grip edges, plain thumbstick cap (no dot). -->
+  <path d="M152 68 L104 68 C97 68 93 60 82 60 C58 60 42 80 35 110
+           C30 132 25 150 29 168 C33 184 44 192 57 190
+           C68 188 75 178 83 166 C88 158 94 156 104 156
+           L152 156 C162 156 168 158 173 166 C181 178 188 188 199 190
+           C212 192 223 184 227 168 C231 150 226 132 221 110
+           C214 80 198 60 174 60 C163 60 159 68 152 68 Z" fill="#000"/>
+  <path d="M92.5 140.6 A50 50 0 0 1 92.5 83.4" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M82.9 150.5 A62 62 0 0 1 82.9 73.5" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M163.5 140.6 A50 50 0 0 0 163.5 83.4" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M173.1 150.5 A62 62 0 0 0 173.1 73.5" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <circle cx="128" cy="112" r="31" fill="#fff"/>
+  <circle cx="128" cy="112" r="18" fill="#000"/>
+</svg>
+</g><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="90" y="516" width="64" height="64" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept A — Split Ripple</title>
+  <!-- A v2: smoothed shoulders (no bumps, no straight side segments), ripples
+       shortened/inset from the grip edges, plain thumbstick cap (no dot). -->
+  <path d="M152 68 L104 68 C97 68 93 60 82 60 C58 60 42 80 35 110
+           C30 132 25 150 29 168 C33 184 44 192 57 190
+           C68 188 75 178 83 166 C88 158 94 156 104 156
+           L152 156 C162 156 168 158 173 166 C181 178 188 188 199 190
+           C212 192 223 184 227 168 C231 150 226 132 221 110
+           C214 80 198 60 174 60 C163 60 159 68 152 68 Z" fill="#000"/>
+  <path d="M92.5 140.6 A50 50 0 0 1 92.5 83.4" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M82.9 150.5 A62 62 0 0 1 82.9 73.5" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M163.5 140.6 A50 50 0 0 0 163.5 83.4" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M173.1 150.5 A62 62 0 0 0 173.1 73.5" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <circle cx="128" cy="112" r="31" fill="#fff"/>
+  <circle cx="128" cy="112" r="18" fill="#000"/>
+</svg>
+</g><text x="122" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">64px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="180" y="548" width="32" height="32" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept A — Split Ripple</title>
+  <!-- A v2: smoothed shoulders (no bumps, no straight side segments), ripples
+       shortened/inset from the grip edges, plain thumbstick cap (no dot). -->
+  <path d="M152 68 L104 68 C97 68 93 60 82 60 C58 60 42 80 35 110
+           C30 132 25 150 29 168 C33 184 44 192 57 190
+           C68 188 75 178 83 166 C88 158 94 156 104 156
+           L152 156 C162 156 168 158 173 166 C181 178 188 188 199 190
+           C212 192 223 184 227 168 C231 150 226 132 221 110
+           C214 80 198 60 174 60 C163 60 159 68 152 68 Z" fill="#000"/>
+  <path d="M92.5 140.6 A50 50 0 0 1 92.5 83.4" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M82.9 150.5 A62 62 0 0 1 82.9 73.5" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M163.5 140.6 A50 50 0 0 0 163.5 83.4" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M173.1 150.5 A62 62 0 0 0 173.1 73.5" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <circle cx="128" cy="112" r="31" fill="#fff"/>
+  <circle cx="128" cy="112" r="18" fill="#000"/>
+</svg>
+</g><text x="196" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">32px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="238" y="564" width="16" height="16" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept A — Split Ripple</title>
+  <!-- A v2: smoothed shoulders (no bumps, no straight side segments), ripples
+       shortened/inset from the grip edges, plain thumbstick cap (no dot). -->
+  <path d="M152 68 L104 68 C97 68 93 60 82 60 C58 60 42 80 35 110
+           C30 132 25 150 29 168 C33 184 44 192 57 190
+           C68 188 75 178 83 166 C88 158 94 156 104 156
+           L152 156 C162 156 168 158 173 166 C181 178 188 188 199 190
+           C212 192 223 184 227 168 C231 150 226 132 221 110
+           C214 80 198 60 174 60 C163 60 159 68 152 68 Z" fill="#000"/>
+  <path d="M92.5 140.6 A50 50 0 0 1 92.5 83.4" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M82.9 150.5 A62 62 0 0 1 82.9 73.5" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M163.5 140.6 A50 50 0 0 0 163.5 83.4" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M173.1 150.5 A62 62 0 0 0 173.1 73.5" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+  <circle cx="128" cy="112" r="31" fill="#fff"/>
+  <circle cx="128" cy="112" r="18" fill="#000"/>
+</svg>
+</g><text x="246" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">16px</text><text x="90.0" y="636" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="26" font-weight="700" fill="#161616">A · Split Ripple</text><text x="90.0" y="664" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#161616" letter-spacing="1.5">RECOMMENDED</text><text x="90.0" y="698" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">Thumbstick disc is the haptic source:</text><text x="90.0" y="724" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">bidirectional ripples radiate into both</text><text x="90.0" y="750" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">grips of a geometric pad.</text><rect x="562.667" y="150" width="474.667" height="630" rx="18" fill="#fff" stroke="#e4e4e0" stroke-width="1"/><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="592.667" y="190" width="414.667" height="300" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept B — Waveform Pad</title>
+  <!-- B v3: shallow fast waveform (amplitude 8, ~19px half-period) between the
+       grips = haptic buzz; degrades to a straight edge at tiny sizes. -->
+  <path d="M104 66 L152 66 C162 66 166 56 178 56 C202 56 218 76 224 106
+           C227 122 230 138 231 152 C233 174 225 190 208 190
+           C194 190 185 180 176 166
+           C170 174 163 174 157 166 C151 158 145 158 138 166
+           C132 174 125 174 119 166 C113 158 107 158 100 166
+           C95 174 87 174 80 166
+           C74 180 65 190 52 190 C38 190 28 176 27 156
+           C28 140 30 122 33 106 C39 76 55 56 79 56
+           C91 56 95 66 104 66 Z" fill="#000"/>
+  <circle cx="128" cy="104" r="28" fill="#fff"/>
+  <circle cx="128" cy="104" r="14" fill="#000"/>
+</svg>
+</g><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="592.667" y="516" width="64" height="64" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept B — Waveform Pad</title>
+  <!-- B v3: shallow fast waveform (amplitude 8, ~19px half-period) between the
+       grips = haptic buzz; degrades to a straight edge at tiny sizes. -->
+  <path d="M104 66 L152 66 C162 66 166 56 178 56 C202 56 218 76 224 106
+           C227 122 230 138 231 152 C233 174 225 190 208 190
+           C194 190 185 180 176 166
+           C170 174 163 174 157 166 C151 158 145 158 138 166
+           C132 174 125 174 119 166 C113 158 107 158 100 166
+           C95 174 87 174 80 166
+           C74 180 65 190 52 190 C38 190 28 176 27 156
+           C28 140 30 122 33 106 C39 76 55 56 79 56
+           C91 56 95 66 104 66 Z" fill="#000"/>
+  <circle cx="128" cy="104" r="28" fill="#fff"/>
+  <circle cx="128" cy="104" r="14" fill="#000"/>
+</svg>
+</g><text x="624.667" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">64px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="682.667" y="548" width="32" height="32" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept B — Waveform Pad</title>
+  <!-- B v3: shallow fast waveform (amplitude 8, ~19px half-period) between the
+       grips = haptic buzz; degrades to a straight edge at tiny sizes. -->
+  <path d="M104 66 L152 66 C162 66 166 56 178 56 C202 56 218 76 224 106
+           C227 122 230 138 231 152 C233 174 225 190 208 190
+           C194 190 185 180 176 166
+           C170 174 163 174 157 166 C151 158 145 158 138 166
+           C132 174 125 174 119 166 C113 158 107 158 100 166
+           C95 174 87 174 80 166
+           C74 180 65 190 52 190 C38 190 28 176 27 156
+           C28 140 30 122 33 106 C39 76 55 56 79 56
+           C91 56 95 66 104 66 Z" fill="#000"/>
+  <circle cx="128" cy="104" r="28" fill="#fff"/>
+  <circle cx="128" cy="104" r="14" fill="#000"/>
+</svg>
+</g><text x="698.667" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">32px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="740.667" y="564" width="16" height="16" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept B — Waveform Pad</title>
+  <!-- B v3: shallow fast waveform (amplitude 8, ~19px half-period) between the
+       grips = haptic buzz; degrades to a straight edge at tiny sizes. -->
+  <path d="M104 66 L152 66 C162 66 166 56 178 56 C202 56 218 76 224 106
+           C227 122 230 138 231 152 C233 174 225 190 208 190
+           C194 190 185 180 176 166
+           C170 174 163 174 157 166 C151 158 145 158 138 166
+           C132 174 125 174 119 166 C113 158 107 158 100 166
+           C95 174 87 174 80 166
+           C74 180 65 190 52 190 C38 190 28 176 27 156
+           C28 140 30 122 33 106 C39 76 55 56 79 56
+           C91 56 95 66 104 66 Z" fill="#000"/>
+  <circle cx="128" cy="104" r="28" fill="#fff"/>
+  <circle cx="128" cy="104" r="14" fill="#000"/>
+</svg>
+</g><text x="748.667" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">16px</text><text x="592.6666666666667" y="636" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="26" font-weight="700" fill="#161616">B · Waveform Pad</text><text x="592.6666666666667" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">The pad&#x27;s lower edge is a shallow rumble</text><text x="592.6666666666667" y="696" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">waveform — the buzz between the grips.</text><rect x="1065.33" y="150" width="474.667" height="630" rx="18" fill="#fff" stroke="#e4e4e0" stroke-width="1"/><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="1095.33" y="190" width="414.667" height="300" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept C — W-Grips</title>
+  <!-- C v2: thinner W (25), disc nestled between the two peaks, smaller ring, no dot. -->
+  <path d="M38 64 C47 112 56 150 68 184 L100 84 L128 172 L156 84 L188 184
+           C200 150 209 112 218 64" fill="none" stroke="#000" stroke-width="25"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="128" cy="100" r="22" fill="#fff"/>
+  <circle cx="128" cy="100" r="13" fill="#000"/>
+</svg>
+</g><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="1095.33" y="516" width="64" height="64" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept C — W-Grips</title>
+  <!-- C v2: thinner W (25), disc nestled between the two peaks, smaller ring, no dot. -->
+  <path d="M38 64 C47 112 56 150 68 184 L100 84 L128 172 L156 84 L188 184
+           C200 150 209 112 218 64" fill="none" stroke="#000" stroke-width="25"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="128" cy="100" r="22" fill="#fff"/>
+  <circle cx="128" cy="100" r="13" fill="#000"/>
+</svg>
+</g><text x="1127.33" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">64px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="1185.33" y="548" width="32" height="32" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept C — W-Grips</title>
+  <!-- C v2: thinner W (25), disc nestled between the two peaks, smaller ring, no dot. -->
+  <path d="M38 64 C47 112 56 150 68 184 L100 84 L128 172 L156 84 L188 184
+           C200 150 209 112 218 64" fill="none" stroke="#000" stroke-width="25"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="128" cy="100" r="22" fill="#fff"/>
+  <circle cx="128" cy="100" r="13" fill="#000"/>
+</svg>
+</g><text x="1201.33" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">32px</text><g filter="url(#grey)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" x="1243.33" y="564" width="16" height="16" preserveAspectRatio="xMidYMid meet">
+  <title>Thumbwave concept C — W-Grips</title>
+  <!-- C v2: thinner W (25), disc nestled between the two peaks, smaller ring, no dot. -->
+  <path d="M38 64 C47 112 56 150 68 184 L100 84 L128 172 L156 84 L188 184
+           C200 150 209 112 218 64" fill="none" stroke="#000" stroke-width="25"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="128" cy="100" r="22" fill="#fff"/>
+  <circle cx="128" cy="100" r="13" fill="#000"/>
+</svg>
+</g><text x="1251.33" y="600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8a8a8a" text-anchor="middle">16px</text><text x="1095.3333333333335" y="636" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="26" font-weight="700" fill="#161616">C · W-Grips</text><text x="1095.3333333333335" y="670" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">A bold W (Thumbwave) whose arms become</text><text x="1095.3333333333335" y="696" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">grips; the thumbstick disc sits in its</text><text x="1095.3333333333335" y="722" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#555">centre notch.</text></svg>
