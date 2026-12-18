@@ -14,8 +14,8 @@ android {
         applicationId = "dev.thumbwave.android"
         minSdk = 30
         targetSdk = 35
-        versionCode = 101
-        versionName = "0.1.1"
+        versionCode = 102
+        versionName = "0.1.2"
     }
 
     signingConfigs {
@@ -43,6 +43,15 @@ android {
             if (releaseSigning != null) {
                 signingConfig = releaseSigning
             }
+            // R8 + resource shrinking (same pattern as the vol project):
+            // without this the release APK ships unminified library code
+            // (Compose/GMS) and unused resources.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 
