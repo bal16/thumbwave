@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Generate monochrome/notification silhouettes from logo_solid.svg.
+"""Generate monochrome/notification silhouettes from logo_solid.svg (D5 master).
 
 The coloured icon is rendered from `assets/logo_solid.svg` as PNG layers
 (see README.md). The themed-icon layer and the notification small icon are
-solid-white derivatives of the same geometry:
+solid-white derivatives of the same D5 geometry (256-space):
 
-* controller body in white, split seam disappears (single colour);
-* grip ripples become transparent negative-space bands (evenOdd holes);
-* the thumbstick disc becomes a transparent hole, with its four tick
-  marks kept as white shapes inside the hole at 108dp (dropped at 24dp,
-  where they would vanish, and the ripple bands are thickened).
+* controller body in white, colour seam disappears (single colour);
+* the two exchange-arc bands and the two stick disc rings become
+  transparent negative-space holes (evenOdd);
+* each stick cap is kept as a white island inside its ring hole at 108dp;
+  at 24dp the arcs are dropped entirely (small-size cut) because they
+  would merge into a blob, leaving the two unequal discs.
 
-One evenOdd path does all of this: body (filled) + ripple bands and disc
-(holes) + ticks (filled again inside the disc hole).
+Geometry system (see kit-d5-v2/GUIDELINES.md): centres (80,108) / (176,136),
+radii 28 / 20, ring thickness 9 (caps 19 / 11), arc centreline radii 41 / 33
+(gap 8 from the rings, shared stroke 10), spans +/-38 degrees around the
+inter-centre axis.
 
 Output: the two SVG masters in assets/ and the two VectorDrawables in
 android/app/src/main/res/drawable/.
@@ -23,46 +26,32 @@ import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES = os.path.join(ROOT, "android/app/src/main/res/drawable")
 
-# Controller body outline from logo_solid.svg (1024-space), centre ~(512, 510).
-BODY = ("M512 350L448 350C424 350 412 326 382 326C322 326 286 374 268 446"
-        "L240 572C228 634 250 694 304 694C340 694 366 662 392 630"
-        "C408 610 424 606 454 606L570 606C600 606 616 610 632 630"
-        "C658 662 684 694 720 694C774 694 796 634 784 572L756 446"
-        "C738 374 702 326 642 326C612 326 600 350 576 350Z")
+# Controller body outline in 256-space (same path as logo_solid.svg).
+BODY = ("M104 64L152 64C170 64 184 62 196 74C214 90 224 118 228 148"
+        "C231 172 222 190 204 190C190 190 181 179 172 165"
+        "C166 156 160 154 150 154L106 154C96 154 90 156 84 165"
+        "C75 179 66 190 52 190C34 190 25 172 28 148"
+        "C32 118 42 90 60 74C72 62 86 64 104 64Z")
 
-STICK_CX, STICK_CY, STICK_R = 512, 488, 74
+# Optical centre of the glyph bbox on the 256 canvas.
+CX, CY = 128, 127
+GLYPH_W = 201.2  # bbox width in 256-space
 
-# Ripple centreline beziers (start, control, end) from logo_solid.svg arcs.
-RIPPLES = [
-    ((332, 504), (298, 570), (368, 594)),   # left outer
-    ((372, 508), (335, 550), (398, 572)),   # left inner
-    ((692, 504), (726, 570), (656, 594)),   # right outer (mirror)
-    ((652, 508), (689, 550), (626, 572)),   # right inner (mirror)
+# (centre, ring radius, cap radius) per stick.
+DISCS = [((80, 108), 28, 19), ((176, 136), 20, 11)]
+
+# Exchange arcs: (centre, centreline radius, start deg, end deg), angles in
+# screen coordinates (0 = +x, positive clockwise), ordered lower -> upper.
+AXIS_DEG = math.degrees(math.atan2(28, 96))  # 16.26, direction big -> small stick
+ARCS = [
+    ((80, 108), 41, AXIS_DEG + 38, AXIS_DEG - 38),
+    ((176, 136), 33, AXIS_DEG + 180 - 38, AXIS_DEG + 180 + 38),
 ]
-
-# Thumbstick ticks: identical 18x9 rects at radius 38..56 from stick centre.
-TICKS = [
-    (507.5, 432, 9, 18),    # top
-    (507.5, 526, 9, 18),    # bottom
-    (456, 483.5, 18, 9),    # left
-    (550, 483.5, 18, 9),    # right
-]
+ARC_WIDTH = 10
 
 
-def bezier_points(p0, p1, p2, n=14):
-    pts = []
-    for i in range(n + 1):
-        t = i / n
-        mt = 1 - t
-        x = mt * mt * p0[0] + 2 * mt * t * p1[0] + t * t * p2[0]
-        y = mt * mt * p0[1] + 2 * mt * t * p1[1] + t * t * p2[1]
-        pts.append((x, y))
-    return pts
-
-
-def band_path(p0, p1, p2, width):
-    """Filled band with round caps around a quadratic bezier centreline."""
-    pts = bezier_points(p0, p1, p2)
+def band_from_points(pts, width):
+    """Filled band with round caps around a polyline centreline."""
     hw = width / 2.0
     left, right, tangents = [], [], []
     for i, (x, y) in enumerate(pts):
@@ -77,8 +66,7 @@ def band_path(p0, p1, p2, width):
         left.append((x + nx * hw, y + ny * hw))
         right.append((x - nx * hw, y - ny * hw))
         tangents.append((dx / norm, dy / norm))
-    # Round caps: semicircle from one side of the band around the endpoint
-    # (through the tangent direction) to the other side.
+
     def cap(centre, normal, tangent, flip):
         out = []
         for k in range(1, 4):
@@ -94,32 +82,33 @@ def band_path(p0, p1, p2, width):
     end_normal = (-tangents[-1][1], tangents[-1][0])
     outline += cap(pts[-1], end_normal, tangents[-1], flip=False)
     outline += list(reversed(right))
-    # Start cap: from the right side around behind the start point, where
-    # the outward direction is opposite the start tangent.
     neg_tan = (-tangents[0][0], -tangents[0][1])
     start_normal = (-tangents[0][1], tangents[0][0])
     outline += cap(pts[0], start_normal, neg_tan, flip=True)
-    d = "M" + "L".join("%.1f %.1f" % p for p in outline) + "Z"
-    return d
+    return "M" + "L".join("%.1f %.1f" % p for p in outline) + "Z"
+
+
+def arc_band_path(centre, radius, start_deg, end_deg, width, steps=24):
+    pts = []
+    for i in range(steps + 1):
+        a = math.radians(start_deg + (end_deg - start_deg) * i / steps)
+        pts.append((centre[0] + radius * math.cos(a), centre[1] + radius * math.sin(a)))
+    return band_from_points(pts, width)
 
 
 def circle_path(cx, cy, r):
-    return ("M%d %dA%d %d 0 1 0 %d %dA%d %d 0 1 0 %d %dZ"
+    return ("M%g %gA%g %g 0 1 0 %g %gA%g %g 0 1 0 %g %gZ"
             % (cx - r, cy, r, r, cx + r, cy, r, r, cx - r, cy))
 
 
-def rect_path(x, y, w, h):
-    return "M%g %gH%gV%gH%gZ" % (x, y, x + w, y + h, x)
-
-
-def silhouette_path(ripple_width, with_ticks):
+def silhouette_path(with_arcs):
     parts = [BODY]
-    for p0, p1, p2 in RIPPLES:
-        parts.append(band_path(p0, p1, p2, ripple_width))
-    parts.append(circle_path(STICK_CX, STICK_CY, STICK_R))  # disc hole
-    if with_ticks:
-        for x, y, w, h in TICKS:
-            parts.append(rect_path(x, y, w, h))
+    if with_arcs:
+        for centre, radius, a0, a1 in ARCS:
+            parts.append(arc_band_path(centre, radius, a0, a1, ARC_WIDTH))
+    for (cx, cy), ring_r, cap_r in DISCS:
+        parts.append(circle_path(cx, cy, ring_r))   # ring hole
+        parts.append(circle_path(cx, cy, cap_r))    # cap island inside the hole
     return "".join(parts)
 
 
@@ -133,12 +122,12 @@ def render_svg(viewport, path_data, scale, tx, ty):
 
 def render_xml(viewport, path_data, scale, tx, ty, themed):
     comment = ("<!-- Themed-icon (Android 13+) monochrome layer: solid-white silhouette\n"
-               "     derived from assets/logo_solid.svg (body + negative-space ripples\n"
-               "     and thumbstick disc, tick marks kept inside the disc hole).\n"
+               "     derived from assets/logo_solid.svg (D5): body + negative-space\n"
+               "     exchange arcs and two stick disc rings, caps kept as islands.\n"
                "     Same envelope as the coloured foreground so both layers register. -->"
                if themed else
-               "<!-- Notification small icon (24dp): solid-white silhouette derived\n"
-               "       from assets/logo_solid.svg; tinted by the system. -->")
+               "<!-- Notification small icon (24dp): solid-white small-size cut derived\n"
+               "       from assets/logo_solid.svg (arcs dropped); tinted by the system. -->")
     return ('<?xml version="1.0" encoding="utf-8"?>\n%s\n'
             '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
             '    android:width="%ddp"\n'
@@ -161,15 +150,18 @@ def render_xml(viewport, path_data, scale, tx, ty, themed):
 
 
 def main():
-    # Themed icon: same 1.05x envelope as the coloured foreground (see README).
-    scale = 108 / 1024 * 1.05
-    tx, ty = 54 - 512 * scale, 54 - 510 * scale
-    mono_path = silhouette_path(ripple_width=16, with_ticks=True)
+    # Themed icon: same envelope as the coloured foreground (74% of the
+    # 108dp layer, see README) so both layers register. The factor fits the
+    # farthest glyph point (108.7 units from the bbox centre, grip tips)
+    # inside the 66dp keyline circle with margin at every density.
+    scale = 108 / 256 * 0.74
+    tx, ty = 54 - CX * scale, 54 - CY * scale
+    mono_path = silhouette_path(with_arcs=True)
 
-    # Notification: glyph scaled to ~20dp wide; ripples thickened, ticks dropped.
-    stat_scale = 24 / 1024 * 1.5
-    stat_tx, stat_ty = 12 - 512 * stat_scale, 12 - 510 * stat_scale
-    stat_path = silhouette_path(ripple_width=30, with_ticks=False)
+    # Notification: small-size cut (no arcs), glyph ~20dp wide in 24dp.
+    stat_scale = 20.0 / GLYPH_W
+    stat_tx, stat_ty = 12 - CX * stat_scale, 12 - CY * stat_scale
+    stat_path = silhouette_path(with_arcs=False)
 
     outputs = {
         os.path.join(ROOT, "assets/ic_launcher_monochrome.svg"):
