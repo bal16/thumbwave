@@ -1,0 +1,7 @@
+# Keep GitHub language stats representative of the app itself: installed
+# agent skills, docs, throwaway spikes, and icon exploration assets are
+# tooling/notes/artifacts, not product source.
+.agents/skills/** linguist-vendored
+docs/** linguist-documentation
+spikes/** linguist-documentation
+assets/logo-candidates/** linguist-generated
