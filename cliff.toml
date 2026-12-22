@@ -14,7 +14,7 @@ body = """
 {% for group, commits in commits | group_by(attribute="group") %}
 ### {{ group | striptags | trim | upper_first }}
 {% for commit in commits %}
-- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | upper_first }} ([`{{ commit.id | truncate(length=7, end="") }}`](https://github.com/bal16/thumbwave/commit/{{ commit.id }}))
+- {% if commit.scope %}{{ commit.scope }}: {% endif %}{{ commit.message | upper_first }}
 {%- endfor %}
 {% endfor %}
 """
@@ -29,12 +29,8 @@ commit_parsers = [
   { message = "^feat", group = "Features" },
   { message = "^fix", group = "Bug Fixes" },
   { message = "^perf", group = "Performance" },
-  { message = "^refactor", group = "Refactor" },
-  { message = "^docs", group = "Documentation" },
-  { message = "^test", group = "Tests" },
-  { message = "^build|^ci", group = "Build & CI" },
-  { message = "^chore\\(release\\)", skip = true },
-  { message = "^chore", group = "Maintenance" },
+  { message = "^(docs|test|refactor|build|ci|chore)", skip = true },
+  { message = "^.*", skip = true },
 ]
 protect_breaking_commits = false
 filter_commits = false

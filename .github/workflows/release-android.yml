@@ -84,11 +84,25 @@ jobs:
           config: cliff.toml
           args: --latest --tag "${{ github.ref_name }}" --strip header --include-path "android/**" --tag-pattern "android-v[0-9].*"
 
+      - name: Assemble release notes
+        env:
+          TAG: ${{ github.ref_name }}
+          CHANGELOG: ${{ steps.cliff.outputs.content }}
+        run: |
+          RELEASE_COMMIT="$(git rev-parse "${TAG}^{commit}")"
+          RELEASE_SUMMARY="$(git log -1 --format=%b "$RELEASE_COMMIT")"
+          NOTES_FILE="release-notes.md"
+          : > "$NOTES_FILE"
+          if [ -n "${RELEASE_SUMMARY//[[:space:]]/}" ]; then
+            printf '%s\n\n' "$RELEASE_SUMMARY" >> "$NOTES_FILE"
+          fi
+          printf '%s\n' "$CHANGELOG" >> "$NOTES_FILE"
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: "Thumbwave Android v${{ steps.meta.outputs.version }}"
-          body: ${{ steps.cliff.outputs.content }}
+          body_path: release-notes.md
           prerelease: ${{ steps.apk.outputs.prerelease }}
           files: |
             dist/*.apk

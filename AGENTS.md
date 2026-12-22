@@ -85,7 +85,9 @@ Toolchain: Go `1.26.0` (`host/go.mod`), JDK 17, `minSdk` 30, `compileSdk`/`targe
 - SemVer per deliverable (host and Android), independent of the protocol version integer in `docs/PROTOCOL.md`.
 - Android `versionCode = major*10000 + minor*100 + patch` (`0.1.0` = `100`); never reuse a code.
 - Stay in `0.y.z` until the protocol is frozen. Never tie `versionName` to `ProtocolVersion`.
-- No git tags, changelogs, `--version` flags, or release CI before MVP (`T4.7`).
+- Release tags use the per-deliverable format `host-vX.Y.Z` or `android-vX.Y.Z`, and the tag version MUST match the deliverable's version source (`host/packaging/arch/PKGBUILD` `pkgver` for host; `android/app/build.gradle.kts` `versionName`/`versionCode` for Android).
+- Release commits use `chore(release): bump <deliverable> to vX.Y.Z` and MUST carry a user-facing release summary in the commit body via `--notes-file`; the workflow prepends that body to the generated changelog in the GitHub Release notes.
+- Only `feat`, `fix`, and `perf` commits appear in generated release notes (`cliff.toml`). Internal commit types (`docs`, `test`, `refactor`, `build`, `ci`, `chore`, including `chore(release)`) are excluded.
 
 ## Git Commit Conventions
 

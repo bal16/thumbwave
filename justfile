@@ -102,10 +102,10 @@ package-test: host-build android-build
 
 # --- Release ---
 
-# Bump host version (PKGBUILD + README badge), commit, and tag host-v<version> (flags: --dry-run, --push)
+# Bump host version (PKGBUILD + README badge), commit, and tag host-v<version> (flags: --notes-file <path> (required), --dry-run, --push)
 release-host version *flags:
     ./scripts/release.sh host {{version}} {{flags}}
 
-# Bump Android version (build.gradle.kts + README badge), commit, and tag android-v<version> (flags: --dry-run, --push)
+# Bump Android version (build.gradle.kts + README badge), commit, and tag android-v<version> (flags: --notes-file <path> (required), --dry-run, --push)
 release-android version *flags:
     ./scripts/release.sh android {{version}} {{flags}}

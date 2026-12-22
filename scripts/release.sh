@@ -3,17 +3,18 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
-Usage: scripts/release.sh <host|android> <X.Y.Z> [--dry-run] [--push]
+Usage: scripts/release.sh <host|android> <X.Y.Z> --notes-file <path> [--dry-run] [--push]
 
 Bump component version + README release badge, commit, and create an annotated tag.
 
 Arguments:
-  host|android   Deliverable to release
-  X.Y.Z          SemVer version without leading 'v' (e.g. 0.2.0)
+  host|android         Deliverable to release
+  X.Y.Z                SemVer version without leading 'v' (e.g. 0.2.0)
 
 Flags:
-  --dry-run      Validate and print planned changes without modifying files or git state
-  --push         Push the release commit and tag to origin (defaults to local commit + tag only)
+  --notes-file <path>  User-facing release summary (required; becomes the commit body and release notes intro)
+  --dry-run            Validate and print planned changes without modifying files or git state
+  --push               Push the release commit and tag to origin (defaults to local commit + tag only)
 EOF
 }
 
@@ -28,20 +29,32 @@ shift 2
 
 DRY_RUN=0
 PUSH=0
-for arg in "$@"; do
-  case "$arg" in
+NOTES_FILE=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
     --dry-run) DRY_RUN=1 ;;
     --push) PUSH=1 ;;
+    --notes-file)
+      shift
+      if [ "$#" -eq 0 ] || [ -z "$1" ]; then
+        echo "Error: --notes-file requires a path." >&2
+        usage
+        exit 1
+      fi
+      NOTES_FILE="$1"
+      ;;
+    --notes-file=*) NOTES_FILE="${1#*=}" ;;
     -h|--help)
       usage
       exit 0
       ;;
     *)
-      echo "Error: unknown flag '$arg'" >&2
+      echo "Error: unknown flag '$1'" >&2
       usage
       exit 1
       ;;
   esac
+  shift
 done
 
 case "$TARGET" in
@@ -60,6 +73,21 @@ fi
 MAJOR="${BASH_REMATCH[1]}"
 MINOR="${BASH_REMATCH[2]}"
 PATCH="${BASH_REMATCH[3]}"
+
+if [ -z "$NOTES_FILE" ]; then
+  echo "Error: --notes-file <path> is required (user-facing release summary for the commit body and release notes)." >&2
+  usage
+  exit 1
+fi
+if [ ! -f "$NOTES_FILE" ]; then
+  echo "Error: notes file '$NOTES_FILE' does not exist." >&2
+  exit 1
+fi
+SUMMARY="$(cat "$NOTES_FILE")"
+if [ -z "${SUMMARY//[[:space:]]/}" ]; then
+  echo "Error: notes file '$NOTES_FILE' is empty." >&2
+  exit 1
+fi
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
@@ -169,6 +197,8 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "[dry-run] README.md: update ${TARGET} release badge & link to v${VERSION}"
   echo "[dry-run] Files: ${FILES[*]}"
   echo "[dry-run] Commit: ${COMMIT_MSG}"
+  echo "[dry-run] Commit body (from ${NOTES_FILE}):"
+  printf '%s\n' "$SUMMARY" | sed 's/^/[dry-run]   /'
   echo "[dry-run] Tag: ${TAG} (${TAG_MSG})"
   if [ "$PUSH" -eq 1 ]; then
     echo "[dry-run] Push: git push origin HEAD ${TAG}"
@@ -180,7 +210,7 @@ fi
 
 apply_updates "apply"
 git add -- "${FILES[@]}"
-git commit -m "$COMMIT_MSG"
+git commit --cleanup=whitespace -m "$COMMIT_MSG" -m "$SUMMARY"
 git tag -a "$TAG" -m "$TAG_MSG"
 
 if [ "$PUSH" -eq 1 ]; then

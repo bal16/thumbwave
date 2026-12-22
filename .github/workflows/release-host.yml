@@ -49,10 +49,15 @@ jobs:
       - name: Install nfpm
         run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.2
 
-      - name: Extract version
+      - name: Extract and verify version against PKGBUILD
         id: meta
         run: |
           VERSION="${GITHUB_REF_NAME#host-v}"
+          PKGVER="$(sed -n 's/^pkgver=\(.*\)$/\1/p' host/packaging/arch/PKGBUILD | head -n1)"
+          if [ "$VERSION" != "$PKGVER" ]; then
+            echo "Tag version ($VERSION) does not match host/packaging/arch/PKGBUILD pkgver ($PKGVER)" >&2
+            exit 1
+          fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Build static binaries and packages
@@ -94,11 +99,25 @@ jobs:
           config: cliff.toml
           args: --latest --tag "${{ github.ref_name }}" --strip header --include-path "host/**" --tag-pattern "host-v[0-9].*"
 
+      - name: Assemble release notes
+        env:
+          TAG: ${{ github.ref_name }}
+          CHANGELOG: ${{ steps.cliff.outputs.content }}
+        run: |
+          RELEASE_COMMIT="$(git rev-parse "${TAG}^{commit}")"
+          RELEASE_SUMMARY="$(git log -1 --format=%b "$RELEASE_COMMIT")"
+          NOTES_FILE="release-notes.md"
+          : > "$NOTES_FILE"
+          if [ -n "${RELEASE_SUMMARY//[[:space:]]/}" ]; then
+            printf '%s\n\n' "$RELEASE_SUMMARY" >> "$NOTES_FILE"
+          fi
+          printf '%s\n' "$CHANGELOG" >> "$NOTES_FILE"
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: "Thumbwave Host v${{ steps.meta.outputs.version }}"
-          body: ${{ steps.cliff.outputs.content }}
+          body_path: release-notes.md
           files: |
             dist/*.tar.gz
             dist/*.deb
