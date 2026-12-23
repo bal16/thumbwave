@@ -4,6 +4,16 @@
 
 ## Install
 
+From a release tarball or this directory, the helper installs the rule into
+`/etc/udev/rules.d/`, loads missing kernel modules, and reloads udev (uses
+`sudo` when not root):
+
+```bash
+./install.sh
+```
+
+Or install the rule manually:
+
 ```bash
 sudo install -m 0644 host/packaging/udev/99-thumbwave.rules /etc/udev/rules.d/99-thumbwave.rules
 sudo udevadm control --reload-rules

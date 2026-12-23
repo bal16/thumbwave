@@ -78,6 +78,7 @@ jobs:
             install -m 0755 host/bin/thumbwaved "$STAGE/thumbwaved"
             install -m 0755 host/bin/thumbwavectl "$STAGE/thumbwavectl"
             install -m 0644 host/packaging/udev/99-thumbwave.rules "$STAGE/99-thumbwave.rules"
+            install -m 0755 host/packaging/udev/install.sh "$STAGE/install.sh"
             install -m 0644 host/packaging/systemd/thumbwaved.service "$STAGE/thumbwaved.service"
             install -m 0644 LICENSE "$STAGE/LICENSE"
             tar -C dist -czf "dist/thumbwave-host-${VERSION}-linux-${ARCH}.tar.gz" "thumbwave-host-${VERSION}-linux-${ARCH}"

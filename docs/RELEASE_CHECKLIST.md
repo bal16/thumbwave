@@ -130,13 +130,16 @@ Confirm the dry-run output:
      `thumbwave-<X.Y.Z>-1.{x86_64,aarch64}.rpm`,
      `thumbwave-<X.Y.Z>-1-{x86_64,aarch64}.pkg.tar.zst`,
      and `SHA256SUMS`.
+   - [ ] Tarballs include `install.sh` alongside `99-thumbwave.rules`; packages
+     include the post-install hook that reloads udev.
    - [ ] `SHA256SUMS` verifies with `sha256sum -c SHA256SUMS` on the downloaded
      files.
 
 4. Smoke-test the published artifacts (at least on the local architecture):
 
    - [ ] `tar -xzf ...`, then `./thumbwaved --version` and
-     `./thumbwavectl --version` print the new version.
+     `./thumbwavectl --version` print the new version; `./install.sh`
+     installs the udev rule and reloads udev.
    - [ ] Package install/start smoke (e.g. `.deb`/`.pkg.tar.zst`): daemon starts
      as a regular user, `thumbwavectl doctor` reports expected status, and
      `systemctl --user` unit works after install. Follow `docs/INSTALL.md`.

@@ -20,9 +20,9 @@ sudo apt install ./thumbwave_<version>_amd64.deb
 sudo dnf install ./thumbwave-<version>-1.x86_64.rpm
 ```
 
-Packages install binaries into `/usr/bin`, udev rules into `/usr/lib/udev/rules.d/99-thumbwave.rules`, the `systemd --user` service into `/usr/lib/systemd/user/thumbwaved.service`, and bash/zsh completions.
+Packages install binaries into `/usr/bin`, udev rules into `/usr/lib/udev/rules.d/99-thumbwave.rules`, the `systemd --user` service into `/usr/lib/systemd/user/thumbwaved.service`, and bash/zsh completions. A post-install hook loads the controller kernel modules if needed and reloads/triggers udev automatically.
 
-Reload udev rules after installing:
+If udev was unavailable during package installation or permissions still look wrong, reload manually:
 
 ```bash
 sudo udevadm control --reload-rules
@@ -37,7 +37,7 @@ Install the prebuilt `.pkg.tar.zst` from GitHub Releases:
 sudo pacman -U ./thumbwave-<version>-1-x86_64.pkg.tar.zst
 ```
 
-Or build from source with [host/packaging/arch/PKGBUILD](../host/packaging/arch/PKGBUILD):
+Or build from source with [host/packaging/arch/PKGBUILD](../host/packaging/arch/PKGBUILD) (the `thumbwave.install` hook reloads udev on install/upgrade):
 
 ```bash
 makepkg -si
@@ -45,19 +45,18 @@ makepkg -si
 
 ### Option C: Static `.tar.gz` Tarball
 
-Extract the archive and install binaries + manual udev rules into `/etc/udev/rules.d/`:
+Extract the archive, install binaries, and run the bundled udev helper (installs the rule into `/etc/udev/rules.d/`, loads missing kernel modules, and reloads udev):
 
 ```bash
 tar -xzf thumbwave-host-<version>-linux-amd64.tar.gz
 cd thumbwave-host-<version>-linux-amd64
 sudo install -m 0755 thumbwaved thumbwavectl /usr/local/bin/
-sudo install -m 0644 99-thumbwave.rules /etc/udev/rules.d/99-thumbwave.rules
-sudo modprobe uinput
-sudo udevadm control --reload-rules
-sudo udevadm trigger /dev/uinput /dev/uhid
+./install.sh
 ```
 
-> Note: Distribution packages install udev rules to `/usr/lib/udev/rules.d/` (managed by your package manager), whereas manual installs place them in `/etc/udev/rules.d/`.
+To remove the udev rule later, run `./install.sh --uninstall` from the extracted archive.
+
+> Note: Distribution packages install udev rules to `/usr/lib/udev/rules.d/` (managed by your package manager), whereas manual tarball installs place them in `/etc/udev/rules.d/`. Package removal leaves the user-installed `/etc/udev/rules.d/99-thumbwave.rules` untouched; use `./install.sh --uninstall` for tarball installs.
 
 ---
 

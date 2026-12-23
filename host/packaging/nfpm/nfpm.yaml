@@ -11,6 +11,9 @@ description: |
 homepage: https://github.com/bal16/thumbwave
 license: MIT
 
+scripts:
+  postinstall: host/packaging/scripts/postinstall.sh
+
 contents:
   - src: host/bin/thumbwaved
     dst: /usr/bin/thumbwaved
