@@ -103,9 +103,20 @@ Package installs enable completions automatically. For manual tarball installs:
 
 ## 4. Android Client Installation
 
+### Obtainium (recommended: add, install, and update)
+
+1. Install [Obtainium](https://github.com/ImranR98/Obtainium) on an Android 11+ phone.
+2. Add the repository URL: `https://github.com/bal16/thumbwave`.
+3. Keep **Fallback to older releases** enabled (default) so Obtainium skips `host-v*` releases without APKs and picks the latest `android-v*` release.
+4. Install `thumbwave-android-<version>.apk` from Obtainium; new `android-v*` releases are offered as updates automatically.
+
+### Manual download or ADB
+
 1. Download the APK from [GitHub Releases](https://github.com/bal16/thumbwave/releases) (`android-v*`).
 2. Sideload on your phone or install via ADB:
    ```bash
    adb install -r thumbwave-android-<version>.apk
    ```
 3. On your Linux host, run `thumbwavectl pair` and scan the terminal QR code (or paste the `thumbwave://pair?...` URI) in the app.
+
+> **Upgrading from a debug build:** release APKs use the release signing key. If a debug build (`just android-install` / `./gradlew installDebug`) is installed, uninstall `dev.thumbwave.android` first (`adb uninstall dev.thumbwave.android`), then install the release APK and re-pair. Otherwise Android fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE` (signature mismatch).

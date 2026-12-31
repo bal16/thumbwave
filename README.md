@@ -144,6 +144,17 @@ sequenceDiagram
 
 > For prebuilt `.deb`, `.rpm`, `.pkg.tar.zst`, Arch `PKGBUILD`, static `.tar.gz`, and `systemd --user` setup, see [docs/INSTALL.md](docs/INSTALL.md). To build from source, follow the steps below.
 
+### Android client via Obtainium (recommended)
+
+Add, install, and update the Android app with [Obtainium](https://github.com/ImranR98/Obtainium):
+
+1. Install Obtainium on an Android 11+ phone.
+2. Tap **Add App** and enter the repository URL: `https://github.com/bal16/thumbwave`.
+3. Keep **Fallback to older releases** enabled (the default). Obtainium skips `host-v*` releases (which have no APK) and selects the latest `android-v*` release with `thumbwave-android-<version>.apk`.
+4. Install from Obtainium; future `android-v*` releases appear there automatically for updates.
+
+Release APKs are signed with the release key. If you previously installed a debug build via `just android-install`, uninstall it once before installing the release APK (`adb uninstall dev.thumbwave.android`), otherwise Android rejects the install with a signature mismatch (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`). Uninstalling clears app data, so you will need to re-pair the host.
+
 ### 1. Grant non-root `/dev/uinput` and `/dev/uhid` access
 
 Install the canonical udev rules from [host/packaging/udev/99-thumbwave.rules](host/packaging/udev/99-thumbwave.rules) (covers `/dev/uinput` and `/dev/uhid`; see [host/packaging/udev/README.md](host/packaging/udev/README.md) for details):
