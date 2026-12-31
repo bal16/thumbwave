@@ -105,8 +105,10 @@ Package installs enable completions automatically. For manual tarball installs:
 
 ### Obtainium (recommended: add, install, and update)
 
+[![Get it on Obtainium](assets/obtainium-badge.png)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.thumbwave.android%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fbal16%2Fthumbwave%22%2C%22author%22%3A%22bal16%22%2C%22name%22%3A%22Thumbwave%22%2C%22additionalSettings%22%3A%22%7B%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22%5EThumbwave%20Android%20v%5C%22%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5Ethumbwave-android-%5B0-9%5D%2B%5C%5C%5C%5C.%5B0-9%5D%2B%5C%5C%5C%5C.%5B0-9%5D%2B%5C%5C%5C%5C.apk%24%5C%22%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22%5Eandroid-v%28.%2B%29%24%5C%22%2C%5C%22matchGroupToUse%5C%22%3A%5C%221%5C%22%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%7D%22%7D)
+
 1. Install [Obtainium](https://github.com/ImranR98/Obtainium) on an Android 11+ phone.
-2. Add the repository URL: `https://github.com/bal16/thumbwave`.
+2. Tap **Get it on Obtainium** above to prefill the complete app config (release title/APK filters and version extraction regex included), or add the repository URL manually: `https://github.com/bal16/thumbwave`.
 3. Keep **Fallback to older releases** enabled (default) so Obtainium skips `host-v*` releases without APKs and picks the latest `android-v*` release.
 4. Install `thumbwave-android-<version>.apk` from Obtainium; new `android-v*` releases are offered as updates automatically.
 

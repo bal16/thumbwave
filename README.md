@@ -26,6 +26,12 @@
 </p>
 
 <p align="center">
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.thumbwave.android%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fbal16%2Fthumbwave%22%2C%22author%22%3A%22bal16%22%2C%22name%22%3A%22Thumbwave%22%2C%22additionalSettings%22%3A%22%7B%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22%5EThumbwave%20Android%20v%5C%22%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5Ethumbwave-android-%5B0-9%5D%2B%5C%5C%5C%5C.%5B0-9%5D%2B%5C%5C%5C%5C.%5B0-9%5D%2B%5C%5C%5C%5C.apk%24%5C%22%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22%5Eandroid-v%28.%2B%29%24%5C%22%2C%5C%22matchGroupToUse%5C%22%3A%5C%221%5C%22%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%7D%22%7D">
+    <img src="docs/assets/obtainium-badge.png" alt="Get it on Obtainium" width="161" height="48" />
+  </a>
+</p>
+
+<p align="center">
   <a href="#why-thumbwave">Why Thumbwave</a> •
   <a href="#features">Features</a> •
   <a href="#architecture">Architecture</a> •
@@ -149,7 +155,7 @@ sequenceDiagram
 Add, install, and update the Android app with [Obtainium](https://github.com/ImranR98/Obtainium):
 
 1. Install Obtainium on an Android 11+ phone.
-2. Tap **Add App** and enter the repository URL: `https://github.com/bal16/thumbwave`.
+2. Tap **Add App** and enter the repository URL: `https://github.com/bal16/thumbwave`, or tap the **Get it on Obtainium** badge above to prefill the full app config and confirm the dialog once.
 3. Keep **Fallback to older releases** enabled (the default). Obtainium skips `host-v*` releases (which have no APK) and selects the latest `android-v*` release with `thumbwave-android-<version>.apk`.
 4. Install from Obtainium; future `android-v*` releases appear there automatically for updates.
 
